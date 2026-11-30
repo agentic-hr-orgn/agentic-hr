@@ -17,7 +17,7 @@ Status: Stages 1–7 COMPLETE (Stage 7: LangGraph Policy Brain Grounded Q&A, Bil
         18-Question Eval Harness, Helpdesk `TicketSLAWorkflow` & Read-Only KB Agent,
         `pub_ticket_summary` View, Next.js 16 `/chat`, `/policy-gaps`, `/helpdesk`).
         Tag target: v0.7-stage7-policy-brain-helpdesk-verified | Verification: docs/stage-7-verification.md.
-Next Stage: Stage 8 (Payroll Determinism & Payslip Workflows).
+Next Stage: Stage 8 (Recruitment).
 Active ADRs: 001–010 (ADR 008 = Stage 5; ADR 009 = Stage 6; ADR 010 = Stage 7 Policy Brain & Helpdesk).
 Decisions: One DB with forced RLS + security_invoker views (Migration 0013); Sheets is synced view (ADR 005).
 
