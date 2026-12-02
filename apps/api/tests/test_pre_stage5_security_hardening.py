@@ -53,6 +53,12 @@ VALID_PROD_KWARGS = {
     "ENVIRONMENT": "production",
     "USE_FAKE_INTEGRATIONS": False,
     "DEBUG": False,
+    "DEV_CLERK_ORG_FALLBACK": False,
+    "DATABASE_URL": "postgresql+asyncpg://app_user:StrongProdAppPass1234567890!@db.internal:5432/agentic_hr",
+    "MIGRATION_DATABASE_URL": "postgresql+asyncpg://mig_user:StrongProdMigPass1234567890!@db.internal:5432/agentic_hr",
+    "CLERK_ISSUER": "https://clerk.example.com",
+    "CLERK_JWKS_URL": "https://clerk.example.com/.well-known/jwks.json",
+    "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
     "SECRET_KEY": "prod-secret-key-at-least-32-bytes-long-verified",
     "FIELD_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
     "RATE_LIMIT_FAIL_OPEN": False,
@@ -60,42 +66,44 @@ VALID_PROD_KWARGS = {
 
 
 def test_01_production_settings_fail_closed_guards() -> None:
-    """Verifies all 5 production configuration guards fail closed outside non-production."""
+    """Verifies all production configuration guards fail closed outside non-production."""
     # Baseline valid production settings succeed
-    s_ok = Settings(**VALID_PROD_KWARGS)
+    s_ok = Settings(_env_file=None, **VALID_PROD_KWARGS)
     assert s_ok.is_non_production is False
 
     # 1. USE_FAKE_INTEGRATIONS=True rejected
     with pytest.raises(ValidationError, match="USE_FAKE_INTEGRATIONS=true is strictly forbidden"):
-        Settings(**{**VALID_PROD_KWARGS, "USE_FAKE_INTEGRATIONS": True})
+        Settings(_env_file=None, **{**VALID_PROD_KWARGS, "USE_FAKE_INTEGRATIONS": True})
 
     # 2. DEBUG=True rejected
     with pytest.raises(ValidationError, match="DEBUG=true is strictly forbidden"):
-        Settings(**{**VALID_PROD_KWARGS, "DEBUG": True})
+        Settings(_env_file=None, **{**VALID_PROD_KWARGS, "DEBUG": True})
 
     # 3. Default or short SECRET_KEY rejected
     with pytest.raises(ValidationError, match="strong non-default SECRET_KEY"):
         Settings(
+            _env_file=None,
             **{
                 **VALID_PROD_KWARGS,
                 "SECRET_KEY": "agentic-hr-development-secret-key-at-least-32-bytes-long",
-            }
+            },
         )
     with pytest.raises(ValidationError, match="strong non-default SECRET_KEY"):
-        Settings(**{**VALID_PROD_KWARGS, "SECRET_KEY": "too-short-secret"})
+        Settings(_env_file=None, **{**VALID_PROD_KWARGS, "SECRET_KEY": "too-short-secret"})
 
     # 4. Missing FIELD_ENCRYPTION_KEY rejected
     with pytest.raises(ValidationError, match="FIELD_ENCRYPTION_KEY is required in production"):
-        Settings(**{**VALID_PROD_KWARGS, "FIELD_ENCRYPTION_KEY": None})
+        Settings(_env_file=None, **{**VALID_PROD_KWARGS, "FIELD_ENCRYPTION_KEY": None})
 
     # 5. RATE_LIMIT_FAIL_OPEN=True rejected (including in 'staging')
     with pytest.raises(ValidationError, match="RATE_LIMIT_FAIL_OPEN=true is strictly forbidden"):
         Settings(
+            _env_file=None,
             **{
                 **VALID_PROD_KWARGS,
                 "ENVIRONMENT": "staging",
                 "RATE_LIMIT_FAIL_OPEN": True,
-            }
+            },
         )
 
 
@@ -125,7 +133,20 @@ async def test_02_workflows_and_synthetic_routes_locked_down(
     )
     assert r_emp.status_code == 403
 
-    # In production environment -> 404 on both sample workflow trigger and synthetic routes
+    # In production environment -> 404 on both sample workflow trigger and synthetic routes.
+    # _jwks_override_keys is ignored outside non-production (P3-28), so route JWT verification
+    # through a mocked JWKS client returning the test public key.
+    import app.core.clerk as clerk_mod
+    from tests.isolation_harness import _public_key as isolation_public_key
+
+    class _FakeSigningKey:
+        key = isolation_public_key
+
+    class _FakeJWKSClient:
+        def get_signing_key_from_jwt(self, _token: str) -> _FakeSigningKey:
+            return _FakeSigningKey()
+
+    monkeypatch.setattr(clerk_mod, "get_jwks_client", lambda: _FakeJWKSClient())
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     r_wf_prod = await async_client.post(
         "/api/v1/workflows/sample/trigger",

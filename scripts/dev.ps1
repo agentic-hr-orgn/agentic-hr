@@ -18,14 +18,12 @@ switch ($Command) {
     "setup" {
         Write-Host "==> Setting up local environment..." -ForegroundColor Cyan
         Set-Location $RootDir
-        if (-not (Test-Path ".env")) {
-            Copy-Item ".env.example" ".env"
-            Write-Host "Created .env from .env.example" -ForegroundColor Green
-        }
         Write-Host "Installing pnpm dependencies..." -ForegroundColor Cyan
         pnpm install
         Write-Host "Syncing Python dependencies..." -ForegroundColor Cyan
         uv sync
+        Write-Host "Bootstrapping .env..." -ForegroundColor Cyan
+        uv run python scripts/bootstrap_env.py
         Write-Host "==> Setup completed successfully." -ForegroundColor Green
     }
 
@@ -33,6 +31,26 @@ switch ($Command) {
         Write-Host "Starting Docker services (Postgres + Redis + Temporal)..." -ForegroundColor Cyan
         Set-Location $RootDir
         docker-compose up -d db redis temporal
+        Write-Host "Waiting for PostgreSQL readiness..." -ForegroundColor Cyan
+        $ready = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            docker exec agentic_hr_db pg_isready -U postgres -d agentic_hr 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                $ready = $true
+                break
+            }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $ready) {
+            throw "PostgreSQL container failed to become ready in time."
+        }
+        Push-Location "$RootDir\apps\api"
+        try {
+            uv run alembic upgrade head
+        } finally {
+            Pop-Location
+        }
+        uv run --package agentic-hr-api python scripts/provision_db_roles.py
     }
 
     "db-down" {
@@ -105,10 +123,12 @@ switch ($Command) {
     "lint" {
         Write-Host "==> Linting Python backend (Ruff)..." -ForegroundColor Cyan
         Set-Location "$RootDir\apps\api"
-        uv run ruff check app tests
-        uv run ruff format --check app tests
-        Write-Host "==> Checking Prettier formatting..." -ForegroundColor Cyan
+        uv run ruff check app tests scripts
+        uv run ruff format --check app tests scripts
         Set-Location $RootDir
+        uv run --package agentic-hr-api ruff check scripts/provision_db_roles.py scripts/bootstrap_env.py
+        uv run --package agentic-hr-api ruff format --check scripts/provision_db_roles.py scripts/bootstrap_env.py
+        Write-Host "==> Checking Prettier formatting..." -ForegroundColor Cyan
         pnpm format:check
         Write-Host "==> Linting TypeScript frontend (ESLint)..." -ForegroundColor Cyan
         pnpm --filter @agentic-hr/web run lint
@@ -136,11 +156,13 @@ switch ($Command) {
         Write-Host "==========================================================" -ForegroundColor Cyan
         Write-Host "1/5. Linting Python backend (Ruff)..." -ForegroundColor Cyan
         Set-Location "$RootDir\apps\api"
-        uv run ruff check app tests
-        uv run ruff format --check app tests
+        uv run ruff check app tests scripts
+        uv run ruff format --check app tests scripts
+        Set-Location $RootDir
+        uv run --package agentic-hr-api ruff check scripts/provision_db_roles.py scripts/bootstrap_env.py
+        uv run --package agentic-hr-api ruff format --check scripts/provision_db_roles.py scripts/bootstrap_env.py
 
         Write-Host "2/5. Running backend tests (Pytest + HTTPX)..." -ForegroundColor Cyan
-        Set-Location $RootDir
         uv run --package agentic-hr-api pytest apps/api/tests/
 
         Write-Host "3/5. Running frontend unit tests (Vitest)..." -ForegroundColor Cyan

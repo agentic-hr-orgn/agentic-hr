@@ -1,14 +1,43 @@
+import logging
 import os
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 # Base directory for locating .env at repository root
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent.parent
 ENV_PATH = BASE_DIR / ".env"
 if not ENV_PATH.exists():
     ENV_PATH = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+
+_ALLOWED_ENVIRONMENTS: tuple[str, ...] = ("development", "test", "staging", "production")
+_LEGACY_ROLE_SECRETS: frozenset[str] = frozenset(
+    f"{role}_secret" for role in ("agentic_hr_app", "agentic_hr_migrator")
+)
+WEAK_DB_PASSWORDS: frozenset[str] = _LEGACY_ROLE_SECRETS | frozenset(
+    {"postgres", "password", "changeme", "change_me", "CHANGE_ME"}
+)
+_WEAK_DB_PASSWORDS_LOWER: frozenset[str] = frozenset(p.lower() for p in WEAK_DB_PASSWORDS)
+
+
+def _validate_db_url_credentials(raw_url: str, label: str) -> None:
+    """Rejects missing, placeholder, or known-weak DB passwords in staging/production."""
+    if "<" in raw_url or ">" in raw_url:
+        raise ValueError(f"{label} must not contain placeholder tokens in staging/production.")
+    try:
+        parsed = make_url(raw_url)
+    except Exception as exc:
+        raise ValueError(f"{label} is not a valid SQLAlchemy database URL: {exc}") from exc
+
+    password = parsed.password
+    if password is None or not password.strip():
+        raise ValueError(f"{label} must include a non-empty password in staging/production.")
+    if password in WEAK_DB_PASSWORDS or password.lower() in _WEAK_DB_PASSWORDS_LOWER:
+        raise ValueError(f"{label} must not use a known weak or default password.")
 
 
 class Settings(BaseSettings):
@@ -19,8 +48,7 @@ class Settings(BaseSettings):
     )
 
     PROJECT_NAME: str = "Agentic HR Core"
-    ENVIRONMENT: str = "development"
-    APP_ENV: str = "development"
+    ENVIRONMENT: Literal["development", "test", "staging", "production"]
     DEBUG: bool = True
     API_PORT: int = 8000
     CORS_ORIGINS: list[str] = [
@@ -30,14 +58,14 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3001",
     ]
 
-    # ADR 006: Stage 1 uses fake integrations
+    # ADR 006: Fake integrations & dev-only fallbacks
     USE_FAKE_INTEGRATIONS: bool = True
+    DEV_CLERK_ORG_FALLBACK: bool = False
+    AUTH_EMAIL_LINKING_ENABLED: bool = False
 
     # ADR 002: Infrastructure (Postgres + pgvector, Redis, Temporal)
-    MIGRATION_DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/agentic_hr"
-    DATABASE_URL: str = (
-        "postgresql+asyncpg://agentic_hr_app:agentic_hr_app_secret@localhost:5432/agentic_hr"
-    )
+    MIGRATION_DATABASE_URL: str | None = None
+    DATABASE_URL: str
     REDIS_URL: str = "redis://localhost:6379/0"
     TEMPORAL_ADDRESS: str = "localhost:7233"
     TEMPORAL_TASK_QUEUE: str = "agentic-hr-task-queue"
@@ -79,8 +107,8 @@ class Settings(BaseSettings):
     # Clerk
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: str | None = None
     CLERK_SECRET_KEY: str | None = None
-    CLERK_ISSUER: str = "https://sincere-escargot-959.clerk.accounts.dev"
-    CLERK_JWKS_URL: str = "https://sincere-escargot-959.clerk.accounts.dev/.well-known/jwks.json"
+    CLERK_ISSUER: str | None = None
+    CLERK_JWKS_URL: str | None = None
     CLERK_AUTHORIZED_PARTY: str | None = None
 
     # Langfuse
@@ -113,17 +141,67 @@ class Settings(BaseSettings):
     ENABLE_LOCAL_OCR: bool = False
     OCR_LANGUAGES: str = "urd+eng"
 
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def _normalize_environment(cls, value: object) -> str:
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            if cleaned in _ALLOWED_ENVIRONMENTS:
+                return cleaned
+        raise ValueError(
+            "ENVIRONMENT must be explicitly set to one of: 'development', 'test', 'staging', 'production'."
+        )
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _validate_non_empty_database_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("DATABASE_URL must be a non-empty database URL.")
+        return cleaned
+
+    @field_validator("MIGRATION_DATABASE_URL", "CLERK_ISSUER", "CLERK_JWKS_URL", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @field_validator("CLERK_AUTHORIZED_PARTY", mode="before")
+    @classmethod
+    def _normalize_authorized_party(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            if not value.strip() and "," not in value:
+                return None
+            parts = [part.strip() for part in value.split(",")]
+            if not parts or any(not part for part in parts):
+                raise ValueError(
+                    "CLERK_AUTHORIZED_PARTY must be a comma-separated list with no empty entries."
+                )
+            return ",".join(parts)
+        raise ValueError("CLERK_AUTHORIZED_PARTY must be a string or None.")
+
+    @property
+    def clerk_authorized_parties(self) -> list[str]:
+        """Returns configured Clerk authorized party (azp) allowlist."""
+        if not self.CLERK_AUTHORIZED_PARTY:
+            return []
+        return [part.strip() for part in self.CLERK_AUTHORIZED_PARTY.split(",") if part.strip()]
+
     @property
     def is_non_production(self) -> bool:
-        """Returns True strictly when running in development, test, local, or CI environments."""
-        return self.ENVIRONMENT.strip().lower() in ("development", "test", "local", "ci")
+        """Returns True strictly when running in development or test environments."""
+        return self.ENVIRONMENT in ("development", "test")
 
     @property
     def should_ingest_inline(self) -> bool:
         """Returns True when policy ingestion should execute synchronously in-process."""
         return (
             bool(self.INGEST_INLINE)
-            or self.ENVIRONMENT.strip().lower() == "test"
+            or self.ENVIRONMENT == "test"
             or bool(os.environ.get("PYTEST_CURRENT_TEST"))
         )
 
@@ -133,11 +211,15 @@ class Settings(BaseSettings):
         if not self.is_non_production:
             if self.USE_FAKE_INTEGRATIONS:
                 raise ValueError(
-                    "USE_FAKE_INTEGRATIONS=true is strictly forbidden when ENVIRONMENT=production."
+                    "USE_FAKE_INTEGRATIONS=true is strictly forbidden when ENVIRONMENT=production or staging."
                 )
             if self.DEBUG:
                 raise ValueError(
                     "DEBUG=true is strictly forbidden in production/staging environments."
+                )
+            if self.DEV_CLERK_ORG_FALLBACK:
+                raise ValueError(
+                    "DEV_CLERK_ORG_FALLBACK=true is strictly forbidden in staging/production environments."
                 )
             default_secret = "agentic-hr-development-secret-key-at-least-32-bytes-long"
             if (
@@ -155,6 +237,47 @@ class Settings(BaseSettings):
             if self.RATE_LIMIT_FAIL_OPEN:
                 raise ValueError(
                     "RATE_LIMIT_FAIL_OPEN=true is strictly forbidden in production; rate limiting must fail closed."
+                )
+            if not self.MIGRATION_DATABASE_URL:
+                raise ValueError(
+                    "MIGRATION_DATABASE_URL is required in staging/production environments."
+                )
+            _validate_db_url_credentials(self.DATABASE_URL, "DATABASE_URL")
+            _validate_db_url_credentials(self.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL")
+
+            if not self.CLERK_ISSUER or not self.CLERK_JWKS_URL or not self.CLERK_AUTHORIZED_PARTY:
+                raise ValueError(
+                    "CLERK_ISSUER, CLERK_JWKS_URL, and CLERK_AUTHORIZED_PARTY are required in staging/production."
+                )
+            for label, val in (
+                ("CLERK_ISSUER", self.CLERK_ISSUER),
+                ("CLERK_JWKS_URL", self.CLERK_JWKS_URL),
+                ("CLERK_AUTHORIZED_PARTY", self.CLERK_AUTHORIZED_PARTY),
+            ):
+                if "<" in val or ">" in val:
+                    raise ValueError(
+                        f"{label} must not contain placeholder values in staging/production."
+                    )
+            if not self.CLERK_ISSUER.startswith("https://") or not self.CLERK_JWKS_URL.startswith(
+                "https://"
+            ):
+                raise ValueError(
+                    "CLERK_ISSUER and CLERK_JWKS_URL must use https:// in staging/production."
+                )
+            issuer_host = urlparse(self.CLERK_ISSUER).netloc.lower()
+            jwks_host = urlparse(self.CLERK_JWKS_URL).netloc.lower()
+            if not issuer_host or not jwks_host or issuer_host != jwks_host:
+                raise ValueError(
+                    "CLERK_JWKS_URL host must match CLERK_ISSUER host in staging/production."
+                )
+            if not self.clerk_authorized_parties:
+                raise ValueError(
+                    "CLERK_AUTHORIZED_PARTY must contain at least one valid authorized party."
+                )
+            if self.AUTH_EMAIL_LINKING_ENABLED:
+                logging.getLogger("agentic_hr.config").warning(
+                    "AUTH_EMAIL_LINKING_ENABLED=true in %s: verified-email login linking is opted in.",
+                    self.ENVIRONMENT,
                 )
         return self
 

@@ -21,15 +21,19 @@ help:
 # 1. Setup: Installs dependencies and configures local environment
 setup:
 	@echo "==> Setting up environment..."
-	@test -f .env || cp .env.example .env
 	pnpm install
 	uv sync
+	uv run python scripts/bootstrap_env.py
 	@which pre-commit > /dev/null 2>&1 && pre-commit install || true
 	@echo "==> Setup completed successfully."
 
 # 2. Database Infrastructure
 db-up:
 	docker-compose up -d db redis temporal
+	@echo "==> Waiting for PostgreSQL readiness..."
+	@until docker exec agentic_hr_db pg_isready -U postgres -d agentic_hr > /dev/null 2>&1; do sleep 1; done
+	cd apps/api && uv run alembic upgrade head
+	uv run --package agentic-hr-api python scripts/provision_db_roles.py
 
 db-down:
 	docker-compose down
@@ -65,8 +69,10 @@ reset:
 # 7. Lint: Python (Ruff), TypeScript (ESLint), and Prettier
 lint:
 	@echo "==> Linting Python backend (Ruff)..."
-	cd apps/api && uv run ruff check app tests
-	cd apps/api && uv run ruff format --check app tests
+	cd apps/api && uv run ruff check app tests scripts
+	cd apps/api && uv run ruff format --check app tests scripts
+	uv run --package agentic-hr-api ruff check scripts/provision_db_roles.py scripts/bootstrap_env.py
+	uv run --package agentic-hr-api ruff format --check scripts/provision_db_roles.py scripts/bootstrap_env.py
 	@echo "==> Checking Prettier formatting..."
 	pnpm format:check
 	@echo "==> Linting TypeScript frontend (ESLint)..."

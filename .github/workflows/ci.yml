@@ -16,6 +16,7 @@ jobs:
         image: pgvector/pgvector:0.8.0-pg16
         env:
           POSTGRES_USER: postgres
+          # Allowlisted ephemeral CI-only superuser password (P0-01)
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: agentic_hr
         ports:
@@ -38,10 +39,9 @@ jobs:
 
     env:
       ENVIRONMENT: test
-      APP_ENV: test
       USE_FAKE_INTEGRATIONS: "true"
-      DATABASE_URL: postgresql+asyncpg://agentic_hr_app:agentic_hr_app_secret@localhost:5432/agentic_hr
-      MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/agentic_hr
+      CLERK_ISSUER: https://clerk.ci.agentic-hr.local
+      CLERK_JWKS_URL: https://clerk.ci.agentic-hr.local/.well-known/jwks.json
       REDIS_URL: redis://localhost:6379/0
       STRONG_MODEL_API_KEY: fake-ci-test-key
       CHEAP_MODEL_API_KEY: fake-ci-test-key
@@ -81,10 +81,34 @@ jobs:
       - name: Install Python Dependencies
         run: uv sync
 
+      - name: Bootstrap Ephemeral CI Credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          if [ -z "${SVC_PG_PW}" ]; then
+            echo "ERROR: Failed to extract POSTGRES_PASSWORD from postgres service container." >&2
+            exit 1
+          fi
+          echo "::add-mask::${SVC_PG_PW}"
+          export POSTGRES_PASSWORD="${SVC_PG_PW}"
+          while IFS= read -r line; do
+            [ -z "${line}" ] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -n "${val}" ]; then
+              echo "::add-mask::${val}"
+            fi
+            echo "${key}=${val}" >> "${GITHUB_ENV}"
+          done < <(uv run python scripts/bootstrap_env.py --ci)
+
       - name: Verify PostgreSQL Connection & Apply Alembic Migrations
         run: |
           cd apps/api
           uv run alembic upgrade head
+
+      - name: Provision Database Role Credentials
+        run: uv run --package agentic-hr-api python scripts/provision_db_roles.py
 
       - name: Seed Synthetic Multi-Tenant Database
         run: |
@@ -96,6 +120,9 @@ jobs:
           cd apps/api
           uv run ruff check app tests scripts
           uv run ruff format --check app tests scripts
+          cd ../..
+          uv run --package agentic-hr-api ruff check scripts/provision_db_roles.py scripts/bootstrap_env.py
+          uv run --package agentic-hr-api ruff format --check scripts/provision_db_roles.py scripts/bootstrap_env.py
 
       - name: Verify Zero OpenAPI Contract Drift
         run: |

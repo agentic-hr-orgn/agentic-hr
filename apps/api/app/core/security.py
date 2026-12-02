@@ -29,6 +29,13 @@ from app.models.user import User
 
 logger = logging.getLogger("agentic_hr.security")
 
+
+def _safe_log_sub(sub: object) -> str:
+    """Masks email-shaped subject claims from security logs."""
+    raw = str(sub or "")
+    return "<redacted-email-sub>" if "@" in raw else raw
+
+
 # HTTP Bearer scheme with automatic error disabled to allow custom error handling
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -110,6 +117,7 @@ async def _resolve_authenticated_context(
     claims = verify_clerk_token(token)
     is_live_dev_fallback = bool(
         settings.is_non_production
+        and settings.DEV_CLERK_ORG_FALLBACK
         and settings.USE_FAKE_INTEGRATIONS
         and claims.get("_live_clerk_dev_jwt")
     )
@@ -118,11 +126,12 @@ async def _resolve_authenticated_context(
     org_id = require_active_organization_claim(claims)
 
     sub = claims.get("sub")
-    if not sub:
+    if not sub or not str(sub).strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token: missing subject claim.",
         )
+    sub_str = str(sub).strip()
 
     # Step 3: Narrow Tenant Resolution via Hardened Security Definer Function
     res = await db.execute(
@@ -132,8 +141,9 @@ async def _resolve_authenticated_context(
     tenant_id = res.scalar()
     if not tenant_id and is_live_dev_fallback and org_id != DEFAULT_DEV_CLERK_ORG_ID:
         logger.info(
-            f"Local dev Clerk org_id '{org_id}' not found in public.tenants; "
-            f"mapping to seeded demo tenant '{DEFAULT_DEV_CLERK_ORG_ID}'."
+            "Local dev Clerk org_id '%s' not found in public.tenants; mapping to demo tenant '%s'.",
+            org_id,
+            DEFAULT_DEV_CLERK_ORG_ID,
         )
         org_id = DEFAULT_DEV_CLERK_ORG_ID
         res = await db.execute(
@@ -150,7 +160,7 @@ async def _resolve_authenticated_context(
         )
 
     # Step 4: Establish transaction-local tenant and user context in the current transaction
-    await set_tenant_context(db, str(tenant_id), str(sub))
+    await set_tenant_context(db, str(tenant_id), sub_str)
 
     # Step 5: Resolve Tenant entity (permitted by tenants RLS under app.tenant_id)
     stmt_tenant = select(Tenant).where(Tenant.id == tenant_id)
@@ -161,13 +171,19 @@ async def _resolve_authenticated_context(
             detail=f"Organization '{org_id}' is not accessible.",
         )
 
+    # Extract plain Python scalars before any potential rollback prior to external I/O
+    tenant_uuid = tenant.id
+    tenant_id_str = str(tenant.id)
+    tenant_name = str(tenant.name)
+    tenant_clerk_org_id = str(tenant.clerk_org_id)
+    is_suspended = bool(tenant.is_suspended or tenant.status == "suspended")
+
     # Step 5b: Authoritative Database Kill-Switch Enforcement
     # If not specifically an admin/owner executing the kill-switch restore endpoint,
     # suspended tenants are strictly prohibited from accessing protected application operations.
-    is_suspended = bool(tenant.is_suspended or tenant.status == "suspended")
     if is_suspended and not allow_suspended:
         logger.warning(
-            f"Access rejected: Tenant {tenant.id} ('{tenant.name}') is suspended (kill-switch active)"
+            f"Access rejected: Tenant {tenant_id_str} ('{tenant_name}') is suspended (kill-switch active)"
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -175,58 +191,119 @@ async def _resolve_authenticated_context(
         )
 
     # Step 6: Resolve User in local PostgreSQL records (permitted by users RLS under app.tenant_id / app.clerk_user_id)
-    stmt_user = select(User).where((User.clerk_user_id == sub) | (User.email == sub))
-    user = (await db.execute(stmt_user)).scalar_one_or_none()
-    if not user and not claims.get("mock"):
-        # Resolve verified email from JWT claims first, then Clerk Backend API for unlinked seeded users
-        raw_email = (
-            claims.get("email") or claims.get("primary_email") or claims.get("email_address")
+    is_mock_dev_token = bool(settings.is_non_production and claims.get("mock"))
+    if is_mock_dev_token:
+        stmt_user = (
+            select(User).where((User.clerk_user_id == sub_str) | (User.email == sub_str)).limit(2)
         )
-        resolved_email = (
-            str(raw_email).strip().lower()
-            if raw_email
-            else await resolve_clerk_user_email(str(sub))
-        )
-        if resolved_email:
-            stmt_email_user = select(User).where(func.lower(User.email) == resolved_email)
-            user = (await db.execute(stmt_email_user)).scalar_one_or_none()
-            if user is not None:
-                await set_tenant_context(db, str(tenant_id), user.clerk_user_id)
+    else:
+        stmt_user = select(User).where(User.clerk_user_id == sub_str).limit(2)
 
-    if not user:
-        logger.warning(f"User '{sub}' not found in local PostgreSQL users")
+    primary_matches = list((await db.execute(stmt_user)).scalars().all())
+    if len(primary_matches) > 1:
+        logger.warning(
+            "Ambiguous primary identity match for sub='%s' in tenant_id='%s'",
+            _safe_log_sub(sub_str),
+            tenant_id_str,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"User '{sub}' does not have an active platform account.",
+            detail="AMBIGUOUS_IDENTITY: Multiple platform accounts match this identity.",
         )
+    user = primary_matches[0] if primary_matches else None
+    if user is not None and user.clerk_user_id != sub_str:
+        await set_tenant_context(db, tenant_id_str, str(user.clerk_user_id))
+
+    if user is None and not claims.get("mock") and settings.AUTH_EMAIL_LINKING_ENABLED:
+        resolved_email: str | None = None
+        if "email" in claims and claims.get("email") is not None:
+            if (
+                claims.get("email_verified") is True
+                and isinstance(claims.get("email"), str)
+                and claims["email"].strip()
+            ):
+                resolved_email = claims["email"].strip().lower()
+        elif settings.CLERK_SECRET_KEY:
+            # Close read-only DB transaction before external network I/O (zero MissingGreenlet via scalars)
+            await db.rollback()
+            clerk_email = await resolve_clerk_user_email(sub_str)
+            await set_tenant_context(db, tenant_id_str, sub_str)
+            if clerk_email:
+                resolved_email = clerk_email.strip().lower()
+
+        if resolved_email:
+            stmt_email_user = select(User).where(func.lower(User.email) == resolved_email).limit(2)
+            email_matches = list((await db.execute(stmt_email_user)).scalars().all())
+            if len(email_matches) > 1:
+                logger.warning(
+                    "Ambiguous verified-email identity match for sub='%s' in tenant_id='%s'",
+                    _safe_log_sub(sub_str),
+                    tenant_id_str,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="AMBIGUOUS_IDENTITY: Multiple platform accounts match this verified email.",
+                )
+            user = email_matches[0] if email_matches else None
+            if user is not None:
+                await set_tenant_context(db, tenant_id_str, str(user.clerk_user_id))
+
+    if not user:
+        logger.warning(
+            "User sub='%s' not found in local PostgreSQL users for tenant_id='%s'",
+            _safe_log_sub(sub_str),
+            tenant_id_str,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User '{_safe_log_sub(sub_str)}' does not have an active platform account.",
+        )
+
+    user_uuid = user.id
+    user_id_str = str(user.id)
+    user_clerk_id = str(user.clerk_user_id)
+    user_email = str(user.email)
+    user_name = user.name
 
     # Step 7: Resolve active local Membership (permitted by memberships RLS under app.tenant_id)
     stmt_membership = (
         select(Membership)
         .options(joinedload(Membership.role))
         .where(
-            Membership.tenant_id == tenant.id,
-            Membership.user_id == user.id,
+            Membership.tenant_id == tenant_uuid,
+            Membership.user_id == user_uuid,
         )
     )
     membership = (await db.execute(stmt_membership)).scalar_one_or_none()
     if not membership:
-        logger.warning(f"User '{user.email}' lacks membership in tenant '{tenant.name}'")
+        logger.warning(
+            "User sub='%s' lacks membership in tenant_id='%s'",
+            _safe_log_sub(user_clerk_id),
+            tenant_id_str,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"User '{user.email}' is not a member of organization '{tenant.name}'.",
+            detail=f"User is not a member of organization '{tenant_name}'.",
         )
     if membership.status != "active":
-        logger.warning(f"User '{user.email}' membership in '{tenant.name}' is {membership.status}")
+        logger.warning(
+            "User sub='%s' membership in tenant_id='%s' is %s",
+            _safe_log_sub(user_clerk_id),
+            tenant_id_str,
+            membership.status,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"User membership in '{tenant.name}' is currently {membership.status}.",
+            detail=f"User membership in '{tenant_name}' is currently {membership.status}.",
         )
 
     # If the tenant is suspended and allow_suspended is True, enforce that only Owners can proceed
     if is_suspended and allow_suspended and membership.role.role_key != "owner":
         logger.warning(
-            f"Non-owner '{user.email}' ({membership.role.role_key}) denied access to suspended tenant '{tenant.name}'"
+            "Non-owner sub='%s' (%s) denied access to suspended tenant_id='%s'",
+            _safe_log_sub(user_clerk_id),
+            membership.role.role_key,
+            tenant_id_str,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -248,13 +325,13 @@ async def _resolve_authenticated_context(
         permissions.append("employee")
 
     context = AuthenticatedUserContext(
-        user_id=str(user.id),
-        clerk_user_id=user.clerk_user_id,
-        email=user.email,
-        name=user.name,
-        tenant_id=str(tenant.id),
-        clerk_org_id=tenant.clerk_org_id,
-        tenant_name=tenant.name,
+        user_id=user_id_str,
+        clerk_user_id=user_clerk_id,
+        email=user_email,
+        name=user_name,
+        tenant_id=tenant_id_str,
+        clerk_org_id=tenant_clerk_org_id,
+        tenant_name=tenant_name,
         role=role_key,
         is_hr_head=membership.is_hr_head,
         is_payroll_admin=membership.is_payroll_admin,
@@ -313,8 +390,11 @@ def require_role(allowed_roles: list[str]) -> Callable[..., AuthenticatedUserCon
     ) -> AuthenticatedUserContext:
         if current_user.role not in allowed_roles:
             logger.warning(
-                f"User {current_user.email} with role '{current_user.role}' "
-                f"denied access (required: {allowed_roles})"
+                "User sub='%s' tenant_id='%s' with role '%s' denied access (required: %s)",
+                _safe_log_sub(current_user.clerk_user_id),
+                current_user.tenant_id,
+                current_user.role,
+                allowed_roles,
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -330,7 +410,11 @@ async def require_hr_head(
 ) -> AuthenticatedUserContext:
     """Dependency verifying that the user has the HR Head flag (or owner role)."""
     if not (current_user.is_hr_head or current_user.role == "owner"):
-        logger.warning(f"User {current_user.email} lacks HR Head privileges")
+        logger.warning(
+            "User sub='%s' tenant_id='%s' lacks HR Head privileges",
+            _safe_log_sub(current_user.clerk_user_id),
+            current_user.tenant_id,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: HR Head privileges required.",
@@ -347,8 +431,10 @@ async def require_owner_manager_or_hr_head(
     """Dependency allowing Owner, Manager, or HR Head roles (blocks standard employee role)."""
     if not (current_user.role in ("owner", "manager") or current_user.is_hr_head):
         logger.warning(
-            f"User {current_user.email} with role '{current_user.role}' "
-            "denied access (required: owner, manager, or hr_head)"
+            "User sub='%s' tenant_id='%s' with role '%s' denied access (required: owner, manager, or hr_head)",
+            _safe_log_sub(current_user.clerk_user_id),
+            current_user.tenant_id,
+            current_user.role,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -362,7 +448,11 @@ async def require_payroll_admin(
 ) -> AuthenticatedUserContext:
     """Dependency verifying that the user has the Payroll Admin flag (or owner role)."""
     if not (current_user.is_payroll_admin or current_user.role == "owner"):
-        logger.warning(f"User {current_user.email} lacks Payroll Admin privileges")
+        logger.warning(
+            "User sub='%s' tenant_id='%s' lacks Payroll Admin privileges",
+            _safe_log_sub(current_user.clerk_user_id),
+            current_user.tenant_id,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: Payroll Admin privileges required.",

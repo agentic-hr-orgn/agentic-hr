@@ -8,6 +8,7 @@ authorized test user accounts across multi-tenant memberships, and Stage 4
 
 import asyncio
 import logging
+import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.encryption import KeyConfigurationError, MissingKeyError, decode_and_validate_key
 from app.core.timezones import to_karachi
 from app.models.approval import Approval
 from app.models.department import Department
@@ -1116,7 +1118,15 @@ async def async_main() -> None:
 
 
 def main() -> None:
-    asyncio.run(async_main())
+    try:
+        decode_and_validate_key(settings.FIELD_ENCRYPTION_KEY)
+        asyncio.run(async_main())
+    except (MissingKeyError, KeyConfigurationError):
+        print(
+            "FIELD_ENCRYPTION_KEY missing or invalid -- run: uv run python scripts/bootstrap_env.py",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

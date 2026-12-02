@@ -36,13 +36,19 @@ import pytest
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlalchemy.engine import make_url
 
 from app.core.clerk import clear_test_signing_keys, register_test_signing_key
 from app.core.config import settings
 from app.main import app
 
-APP_DB_URL = "postgresql://agentic_hr_app:agentic_hr_app_secret@127.0.0.1:5432/agentic_hr"
-ADMIN_DB_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agentic_hr"
+
+def _to_asyncpg_url(sqlalchemy_url: str) -> str:
+    return sqlalchemy_url.replace("postgresql+asyncpg://", "postgresql://")
+
+
+APP_DB_URL = _to_asyncpg_url(settings.DATABASE_URL)
+ADMIN_DB_URL = _to_asyncpg_url(settings.MIGRATION_DATABASE_URL or settings.DATABASE_URL)
 
 # Cryptographic Test Key Setup for API integration tests
 TEST_KID = "test-rls-kid-01"
@@ -439,8 +445,10 @@ async def test_tenant_resolver_inactive_tenant():
 @pytest.mark.asyncio
 async def test_resolver_role_cannot_login():
     """Verifies that the dedicated agentic_hr_tenant_resolver role cannot log in."""
+    parsed = make_url(settings.DATABASE_URL)
+    resolver_dsn = f"postgresql://agentic_hr_tenant_resolver@{parsed.host or '127.0.0.1'}:{parsed.port or 5432}/{parsed.database or 'agentic_hr'}"
     with pytest.raises(asyncpg.exceptions.InvalidAuthorizationSpecificationError):
-        await asyncpg.connect("postgresql://agentic_hr_tenant_resolver@127.0.0.1:5432/agentic_hr")
+        await asyncpg.connect(resolver_dsn)
 
 
 @pytest.mark.asyncio
