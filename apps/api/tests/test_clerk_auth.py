@@ -351,7 +351,8 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
         kid="live-clerk-jwks-kid-01",
     )
 
-    # 0. By default (DEV_CLERK_ORG_FALLBACK=False), missing org_id fails closed with HTTP 403
+    # 0. When DEV_CLERK_ORG_FALLBACK=False, missing org_id fails closed with HTTP 403
+    monkeypatch.setattr(settings, "DEV_CLERK_ORG_FALLBACK", False)
     resp_default_no_org = await async_client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {live_emp_no_org_token}"},
@@ -361,6 +362,7 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
     # Enable explicit opt-in dev org fallback and verified-email linking for local dev test
     monkeypatch.setattr(settings, "DEV_CLERK_ORG_FALLBACK", True)
     monkeypatch.setattr(settings, "AUTH_EMAIL_LINKING_ENABLED", True)
+    monkeypatch.setattr(settings, "CLERK_SECRET_KEY", "sk_test_dummy")
 
     # 1a. Local dev: Personal Account (no org_id) for seeded employee resolves strictly to employee
     resp_no_org = await async_client.get(
