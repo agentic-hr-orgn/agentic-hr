@@ -11,6 +11,12 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("CLERK_ISSUER", "https://clerk.test.agentic-hr.local")
+os.environ.setdefault(
+    "CLERK_JWKS_URL",
+    "https://clerk.test.agentic-hr.local/.well-known/jwks.json",
+)
 os.environ.setdefault("INGEST_INLINE", "true")
 
 from app.main import app

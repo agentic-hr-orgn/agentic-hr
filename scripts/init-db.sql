@@ -3,11 +3,13 @@
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
--- 1. Create Migration Owner Role
+-- 1. Create Migration Owner Role (NOLOGIN; credentials provisioned via scripts/provision_db_roles.py)
 DO $do$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agentic_hr_migrator') THEN
-        CREATE ROLE agentic_hr_migrator WITH LOGIN PASSWORD 'agentic_hr_migrator_secret' CREATEDB NOSUPERUSER NOBYPASSRLS;
+        CREATE ROLE agentic_hr_migrator WITH NOLOGIN CREATEDB NOSUPERUSER NOBYPASSRLS;
+    ELSE
+        ALTER ROLE agentic_hr_migrator WITH CREATEDB NOSUPERUSER NOBYPASSRLS;
     END IF;
 END
 $do$;
@@ -23,13 +25,13 @@ BEGIN
 END
 $do$;
 
--- 3. Create Application Runtime Role
+-- 3. Create Application Runtime Role (NOLOGIN; credentials provisioned via scripts/provision_db_roles.py)
 DO $do$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agentic_hr_app') THEN
-        CREATE ROLE agentic_hr_app WITH LOGIN PASSWORD 'agentic_hr_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        CREATE ROLE agentic_hr_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     ELSE
-        ALTER ROLE agentic_hr_app WITH LOGIN PASSWORD 'agentic_hr_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        ALTER ROLE agentic_hr_app WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
 END
 $do$;

@@ -25,8 +25,9 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.core.clerk import parse_mock_token, register_test_signing_key
+from app.core.clerk import register_test_signing_key, verify_clerk_token
 from app.core.config import Settings, settings
+from app.core.dev_auth import parse_mock_token
 from app.core.encryption import (
     EncryptedFieldPayload,
     EncryptionContext,
@@ -215,41 +216,52 @@ async def test_03_audit_logs_truncate_blocked_by_trigger() -> None:
 # ==============================================================================
 def test_04_mock_token_rejected_in_production(monkeypatch) -> None:
     """
-    Verifies that parse_mock_token strictly rejects 'mock:...' tokens when
-    ENVIRONMENT is 'production' or 'staging', even if USE_FAKE_INTEGRATIONS is True.
+    Verifies that mock tokens are strictly rejected when ENVIRONMENT is 'production'
+    or 'staging', even if USE_FAKE_INTEGRATIONS is True.
     """
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(settings, "USE_FAKE_INTEGRATIONS", True)
 
     with pytest.raises(HTTPException) as exc_info:
-        parse_mock_token("mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme")
+        verify_clerk_token("mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme")
     assert exc_info.value.status_code == 401
     assert "disabled in this environment" in exc_info.value.detail
+
+    with pytest.raises(RuntimeError, match="strictly disabled"):
+        parse_mock_token("mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme")
 
 
 # ==============================================================================
 # 5. C2: Settings Model Validator Forbids USE_FAKE_INTEGRATIONS in Production
 # ==============================================================================
-def test_05_settings_forbids_fake_integrations_in_production() -> None:
+def test_05_settings_forbids_fake_integrations_in_production(monkeypatch) -> None:
     """
     Verifies that instantiating Settings with ENVIRONMENT='production' and
     USE_FAKE_INTEGRATIONS=True raises a Pydantic ValidationError at startup.
     """
+    valid_prod = {
+        "_env_file": None,
+        "ENVIRONMENT": "production",
+        "USE_FAKE_INTEGRATIONS": False,
+        "DEBUG": False,
+        "DEV_CLERK_ORG_FALLBACK": False,
+        "DATABASE_URL": "postgresql+asyncpg://app_user:StrongProdAppPass1234567890!@db.internal:5432/agentic_hr",
+        "MIGRATION_DATABASE_URL": "postgresql+asyncpg://mig_user:StrongProdMigPass1234567890!@db.internal:5432/agentic_hr",
+        "CLERK_ISSUER": "https://clerk.example.com",
+        "CLERK_JWKS_URL": "https://clerk.example.com/.well-known/jwks.json",
+        "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
+        "SECRET_KEY": "prod-secret-key-at-least-32-bytes-long-verified",
+        "FIELD_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "RATE_LIMIT_FAIL_OPEN": False,
+    }
     with pytest.raises(ValidationError) as exc_info:
-        Settings(ENVIRONMENT="production", USE_FAKE_INTEGRATIONS=True)
+        Settings(**{**valid_prod, "USE_FAKE_INTEGRATIONS": True})
     assert "USE_FAKE_INTEGRATIONS=true is strictly forbidden when ENVIRONMENT=production" in str(
         exc_info.value
     )
 
     # Confirm ENVIRONMENT='production' with USE_FAKE_INTEGRATIONS=False and valid production secrets succeeds
-    prod_settings = Settings(
-        ENVIRONMENT="production",
-        USE_FAKE_INTEGRATIONS=False,
-        DEBUG=False,
-        SECRET_KEY="prod-secret-key-at-least-32-bytes-long-verified",
-        FIELD_ENCRYPTION_KEY="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-        RATE_LIMIT_FAIL_OPEN=False,
-    )
+    prod_settings = Settings(**valid_prod)
     assert prod_settings.is_non_production is False
 
 

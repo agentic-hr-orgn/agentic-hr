@@ -37,9 +37,15 @@ _public_pem = _public_key.public_bytes(
 ).decode("utf-8")
 
 
+TEST_CLERK_ISSUER = "https://clerk.test.agentic-hr.local"
+TEST_CLERK_JWKS_URL = "https://clerk.test.agentic-hr.local/.well-known/jwks.json"
+
+
 @pytest.fixture(autouse=True)
-def setup_test_keys():
-    """Registers offline public RSA test key for signature verification."""
+def setup_test_keys(monkeypatch: pytest.MonkeyPatch):
+    """Registers offline public RSA test key and explicit Clerk test issuer/JWKS."""
+    monkeypatch.setattr(settings, "CLERK_ISSUER", TEST_CLERK_ISSUER)
+    monkeypatch.setattr(settings, "CLERK_JWKS_URL", TEST_CLERK_JWKS_URL)
     register_test_signing_key(TEST_KID, _public_key)
     yield
     clear_test_signing_keys()
@@ -49,7 +55,7 @@ def create_signed_token(
     sub: str,
     org_id: str | None = "org_acme_tech_01",
     exp_offset: int = 3600,
-    issuer: str = settings.CLERK_ISSUER,
+    issuer: str = TEST_CLERK_ISSUER,
     kid: str = TEST_KID,
 ) -> str:
     """Helper creating cryptographically signed RS256 JWT tokens for testing."""
@@ -72,7 +78,7 @@ def create_signed_token(
 async def test_01_valid_login_with_active_organization(async_client: httpx.AsyncClient):
     """Scenario 1: Authenticated user with valid token and active org retrieves profile and role."""
     token = create_signed_token(
-        sub="agentic.hr.test.ubaid.owner@gmail.com",
+        sub="user_test_owner_01",
         org_id="org_acme_tech_01",
     )
     headers = {"Authorization": f"Bearer {token}"}
@@ -111,7 +117,7 @@ async def test_02_invalid_token_signature_and_format(async_client: httpx.AsyncCl
     )
     now = int(time.time())
     forged_token = jwt.encode(
-        {"sub": "attacker", "iss": settings.CLERK_ISSUER, "exp": now + 3600},
+        {"sub": "attacker", "iss": TEST_CLERK_ISSUER, "exp": now + 3600},
         other_key,
         algorithm="RS256",
         headers={"kid": "unknown-kid"},
@@ -128,7 +134,7 @@ async def test_03_expired_token(async_client: httpx.AsyncClient):
     """Scenario 3: Valid signature but expired timestamp returns 401 Unauthorized."""
     # exp_offset = -60 puts expiration 1 minute in the past
     expired_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.owner@gmail.com",
+        sub="user_test_owner_01",
         org_id="org_acme_tech_01",
         exp_offset=-60,
     )
@@ -144,7 +150,7 @@ async def test_03_expired_token(async_client: httpx.AsyncClient):
 async def test_04_missing_organization(async_client: httpx.AsyncClient):
     """Scenario 4: Valid user token without an active org claim (org_id=None) returns 403 Forbidden."""
     token_without_org = create_signed_token(
-        sub="agentic.hr.test.ubaid.owner@gmail.com",
+        sub="user_test_owner_01",
         org_id=None,
     )
     response = await async_client.get(
@@ -159,7 +165,7 @@ async def test_04_missing_organization(async_client: httpx.AsyncClient):
 async def test_05_unknown_organization(async_client: httpx.AsyncClient):
     """Scenario 5: Token referencing an unknown organization returns 403 Forbidden."""
     token_unknown_org = create_signed_token(
-        sub="agentic.hr.test.ubaid.owner@gmail.com",
+        sub="user_test_owner_01",
         org_id="org_unregistered_tenant_999",
     )
     response = await async_client.get(
@@ -175,7 +181,7 @@ async def test_06_user_not_a_member(async_client: httpx.AsyncClient):
     """Scenario 6: User exists but has no membership in the requested organization."""
     # Candidate 1 belongs strictly to Globex Corp (org_globex_corp_02)
     token_unauthorized_org = create_signed_token(
-        sub="agentic.hr.test.ubaid.candidate1@gmail.com",
+        sub="user_test_candidate1_05",
         org_id="org_acme_tech_01",
     )
     response = await async_client.get(
@@ -191,7 +197,7 @@ async def test_07_user_with_multiple_memberships(async_client: httpx.AsyncClient
     """Scenario 7: Candidate 2 belongs to both Acme Tech and Globex with distinct roles."""
     # 7a: Access Acme Tech -> Employee role, HR Head is False
     acme_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.candidate2@gmail.com",
+        sub="user_test_candidate2_06",
         org_id="org_acme_tech_01",
     )
     res_acme = await async_client.get(
@@ -206,7 +212,7 @@ async def test_07_user_with_multiple_memberships(async_client: httpx.AsyncClient
 
     # 7b: Access Globex Corp -> Manager role, HR Head is True
     globex_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.candidate2@gmail.com",
+        sub="user_test_candidate2_06",
         org_id="org_globex_corp_02",
     )
     res_globex = await async_client.get(
@@ -224,15 +230,15 @@ async def test_07_user_with_multiple_memberships(async_client: httpx.AsyncClient
 async def test_08_role_based_access_control(async_client: httpx.AsyncClient):
     """Scenario 8: Role and permission gating endpoints (owner, manager, hr_head, payroll_admin)."""
     owner_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.owner@gmail.com",
+        sub="user_test_owner_01",
         org_id="org_acme_tech_01",
     )
     recruiter_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.recruiter@gmail.com",
+        sub="user_test_recruiter_02",
         org_id="org_acme_tech_01",
     )
     employee_token = create_signed_token(
-        sub="agentic.hr.test.ubaid.employee@gmail.com",
+        sub="user_test_employee_04",
         org_id="org_acme_tech_01",
     )
 
@@ -345,6 +351,17 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
         kid="live-clerk-jwks-kid-01",
     )
 
+    # 0. By default (DEV_CLERK_ORG_FALLBACK=False), missing org_id fails closed with HTTP 403
+    resp_default_no_org = await async_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {live_emp_no_org_token}"},
+    )
+    assert resp_default_no_org.status_code == 403
+
+    # Enable explicit opt-in dev org fallback and verified-email linking for local dev test
+    monkeypatch.setattr(settings, "DEV_CLERK_ORG_FALLBACK", True)
+    monkeypatch.setattr(settings, "AUTH_EMAIL_LINKING_ENABLED", True)
+
     # 1a. Local dev: Personal Account (no org_id) for seeded employee resolves strictly to employee
     resp_no_org = await async_client.get(
         "/api/v1/auth/me",
@@ -378,13 +395,14 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
     assert resp_unknown.status_code == 403
 
     # 3. Production: strictly fails closed with HTTP 403 (never falls back to demo tenant)
-    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    resp_prod = await async_client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {live_unknown_user_token}"},
-    )
-    assert resp_prod.status_code == 403
-    assert (
-        resp_prod.json()["error"]["message"]
-        == "No active organization selected. Please select an organization to proceed."
-    )
+    with monkeypatch.context() as prod_mp:
+        prod_mp.setattr(settings, "ENVIRONMENT", "production")
+        resp_prod = await async_client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {live_unknown_user_token}"},
+        )
+        assert resp_prod.status_code == 403
+        assert (
+            resp_prod.json()["error"]["message"]
+            == "No active organization selected. Please select an organization to proceed."
+        )

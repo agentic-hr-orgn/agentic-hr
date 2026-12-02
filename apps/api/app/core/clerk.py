@@ -24,9 +24,21 @@ DEFAULT_DEV_OWNER_EMAIL = "agentic.hr.test.ubaid.owner@gmail.com"
 
 # Global PyJWKClient cache
 _jwks_client: PyJWKClient | None = None
+_jwks_client_url: str | None = None
 _jwks_override_keys: dict[str, Any] = {}
 _clerk_email_cache: dict[str, tuple[str, float]] = {}
 _CLERK_EMAIL_CACHE_TTL_SECONDS = 300.0
+
+
+def _is_configured_clerk_url(url: str | None) -> bool:
+    """Returns True when a Clerk URL setting is non-empty and not a placeholder."""
+    return bool(url and url.strip() and "<" not in url and ">" not in url)
+
+
+def _safe_log_sub(sub: object) -> str:
+    """Masks email-shaped subjects from security warning logs."""
+    raw = str(sub or "")
+    return "<redacted-email-sub>" if "@" in raw else raw
 
 
 async def resolve_clerk_user_email(clerk_user_id: str) -> str | None:
@@ -88,90 +100,88 @@ async def resolve_clerk_user_email(clerk_user_id: str) -> str | None:
 
 def get_jwks_client() -> PyJWKClient:
     """Returns or initializes the singleton PyJWKClient for Clerk JWKS keys."""
-    global _jwks_client
-    if _jwks_client is None:
+    global _jwks_client, _jwks_client_url
+    jwks_url = settings.CLERK_JWKS_URL
+    if not _is_configured_clerk_url(jwks_url):
+        logger.error("Clerk JWKS client requested while CLERK_JWKS_URL is not configured.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_NOT_CONFIGURED: Clerk JWKS URL is not configured.",
+        )
+    if _jwks_client is None or _jwks_client_url != jwks_url:
         _jwks_client = PyJWKClient(
-            settings.CLERK_JWKS_URL,
+            jwks_url,
             cache_keys=True,
             max_cached_keys=16,
             cache_jwk_set=True,
             lifespan=3600,
         )
+        _jwks_client_url = jwks_url
     return _jwks_client
 
 
 def register_test_signing_key(kid: str, public_key: Any) -> None:
     """Allows test fixtures to register local public RSA keys for offline JWT testing."""
+    if not settings.is_non_production:
+        raise RuntimeError(
+            "register_test_signing_key is strictly forbidden outside non-production environments."
+        )
     _jwks_override_keys[kid] = public_key
 
 
 def clear_test_signing_keys() -> None:
     """Clears registered test keys."""
-    _jwks_override_keys.clear()
-
-
-def parse_mock_token(token: str) -> dict[str, Any] | None:
-    """
-    Parses deterministic mock test tokens (e.g., 'mock:user_email:org_id' or 'mock:user_id').
-    Strictly forbidden in production even if USE_FAKE_INTEGRATIONS is set.
-    """
-    if not token.startswith("mock:"):
-        return None
-
     if not settings.is_non_production:
-        logger.warning("Mock authentication tokens are strictly forbidden in production mode.")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Mock authentication tokens are disabled in this environment.",
+        raise RuntimeError(
+            "clear_test_signing_keys is strictly forbidden outside non-production environments."
         )
-
-    parts = token.split(":")
-    # Expected formats:
-    # mock:<user_id_or_email>
-    # mock:<user_id_or_email>:<org_id>
-    if len(parts) < 2:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Malformed mock token format. Expected 'mock:<user_id_or_email>[:<org_id>]'.",
-        )
-
-    sub = parts[1]
-    org_id = parts[2] if len(parts) > 2 and parts[2].strip() else None
-
-    return {
-        "sub": sub,
-        "org_id": org_id,
-        "iss": settings.CLERK_ISSUER,
-        "aud": "agentic-hr-mock",
-        "mock": True,
-    }
+    _jwks_override_keys.clear()
 
 
 def verify_clerk_token(token: str) -> dict[str, Any]:
     """
     Cryptographically verifies a Clerk JWT session token.
-    1. Checks for mock tokens in dev/test/fake mode.
-    2. Validates RS256 signature against Clerk JWKS or registered test key.
-    3. Validates expiration (exp), not-before (nbf), issuer (iss), and authorized party (azp).
-    4. Returns verified claims payload dictionary.
+    1. Checks for mock tokens strictly in non-production fake-integration mode.
+    2. Fails closed with 503 AUTH_NOT_CONFIGURED when Clerk issuer/JWKS are unconfigured.
+    3. Validates RS256 signature against Clerk JWKS or non-production registered test key.
+    4. Validates expiration (exp), not-before (nbf), issuer (iss), and authorized party (azp).
+    5. Returns verified claims payload dictionary.
     """
-    # 1. Check for mock token format
-    mock_claims = parse_mock_token(token)
-    if mock_claims is not None:
-        return mock_claims
+    if not isinstance(token, str) or not token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token format: empty authentication token.",
+        )
 
-    # 2. Extract and inspect token header
+    normalized_token = token.strip()
+
+    # 1. Check for mock token prefix (case-insensitive)
+    if normalized_token.lower().startswith("mock:"):
+        if not (settings.is_non_production and settings.USE_FAKE_INTEGRATIONS):
+            logger.warning("Mock authentication tokens are strictly forbidden in this environment.")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Mock authentication tokens are disabled in this environment.",
+            )
+        from app.core.dev_auth import parse_mock_token
+
+        mock_claims = parse_mock_token(normalized_token)
+        if mock_claims is not None:
+            return mock_claims
+
+    # 2. Extract and inspect token header safely
     try:
-        header = jwt.get_unverified_header(token)
-    except jwt.PyJWTError as exc:
+        header = jwt.get_unverified_header(normalized_token)
+        if not isinstance(header, dict):
+            raise TypeError("JWT header must be a JSON object.")
+        kid = header.get("kid")
+        alg = header.get("alg")
+    except (jwt.PyJWTError, ValueError, TypeError) as exc:
         logger.warning(f"Failed to decode JWT header: {exc}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token format: malformed JWT header.",
         ) from exc
-
-    kid = header.get("kid")
-    alg = header.get("alg", "RS256")
 
     if alg != "RS256":
         logger.warning(f"Rejected unsupported JWT algorithm: {alg}")
@@ -180,16 +190,32 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
             detail=f"Unsupported token algorithm '{alg}'. Only RS256 is permitted.",
         )
 
-    # 3. Resolve signing key
+    # 3. Ensure Clerk issuer/JWKS are configured (test override keys only allowed in non-prod)
+    used_test_override_key = bool(
+        settings.is_non_production and isinstance(kid, str) and kid and kid in _jwks_override_keys
+    )
+    issuer_ok = _is_configured_clerk_url(settings.CLERK_ISSUER)
+    jwks_ok = _is_configured_clerk_url(settings.CLERK_JWKS_URL)
+    if not issuer_ok or (not jwks_ok and not used_test_override_key):
+        logger.error(
+            "AUTH_NOT_CONFIGURED: CLERK_ISSUER or CLERK_JWKS_URL is missing during JWT verification."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_NOT_CONFIGURED: Clerk authentication is not configured.",
+        )
+
+    # 4. Resolve signing key
     key: Any = None
-    used_test_override_key = bool(kid and kid in _jwks_override_keys)
-    if used_test_override_key:
+    if used_test_override_key and isinstance(kid, str):
         key = _jwks_override_keys[kid]
     else:
         try:
             jwks = get_jwks_client()
-            signing_key = jwks.get_signing_key_from_jwt(token)
+            signing_key = jwks.get_signing_key_from_jwt(normalized_token)
             key = signing_key.key
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.warning(f"Failed to resolve signing key from Clerk JWKS: {exc}")
             raise HTTPException(
@@ -197,10 +223,10 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
                 detail="Unable to verify token signature: public key resolution failed.",
             ) from exc
 
-    # 4. Decode and verify signature, exp, nbf, and iss
+    # 5. Decode and verify signature, exp, nbf, and iss
     try:
         payload = jwt.decode(
-            token,
+            normalized_token,
             key,
             algorithms=["RS256"],
             issuer=settings.CLERK_ISSUER,
@@ -242,12 +268,13 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
             detail=f"Authentication token verification failed: {exc}",
         ) from exc
 
-    # 5. Validate authorized party (azp) if configured
-    if settings.CLERK_AUTHORIZED_PARTY:
+    # 6. Validate authorized party (azp) allowlist if configured
+    allowed_parties = settings.clerk_authorized_parties
+    if allowed_parties:
         azp = payload.get("azp")
-        if azp != settings.CLERK_AUTHORIZED_PARTY:
+        if not isinstance(azp, str) or azp.strip() not in allowed_parties:
             logger.warning(
-                f"Token azp '{azp}' does not match expected '{settings.CLERK_AUTHORIZED_PARTY}'"
+                "Token azp '%s' is not in configured CLERK_AUTHORIZED_PARTY allowlist.", azp
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -264,10 +291,9 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
 def require_active_organization_claim(claims: dict[str, Any]) -> str:
     """
     Enforces presence of an active Clerk organization claim (org_id).
-    - In production (not settings.is_non_production), strictly fails closed with HTTP 403.
-    - In local development (settings.is_non_production and settings.USE_FAKE_INTEGRATIONS),
-      when a valid live Clerk dev JWT has no org_id claim (Personal Account), maps it cleanly
-      to the seeded default demo tenant (DEFAULT_DEV_CLERK_ORG_ID = 'org_acme_tech_01').
+    - Outside non-production + DEV_CLERK_ORG_FALLBACK, strictly fails closed with HTTP 403.
+    - When non-production, DEV_CLERK_ORG_FALLBACK=True, and USE_FAKE_INTEGRATIONS=True,
+      maps a live Clerk dev JWT without an org_id claim (Personal Account) to DEFAULT_DEV_CLERK_ORG_ID.
     """
     org_id = claims.get("org_id")
     if org_id and str(org_id).strip():
@@ -275,17 +301,22 @@ def require_active_organization_claim(claims: dict[str, Any]) -> str:
 
     if (
         settings.is_non_production
+        and settings.DEV_CLERK_ORG_FALLBACK
         and settings.USE_FAKE_INTEGRATIONS
         and claims.get("_live_clerk_dev_jwt")
     ):
         logger.info(
-            f"Local dev Clerk session (sub='{claims.get('sub')}') has no active org_id; "
-            f"mapping to seeded demo tenant '{DEFAULT_DEV_CLERK_ORG_ID}'."
+            "Local dev Clerk session (sub='%s') has no active org_id; mapping to demo tenant '%s'.",
+            _safe_log_sub(claims.get("sub")),
+            DEFAULT_DEV_CLERK_ORG_ID,
         )
         claims["org_id"] = DEFAULT_DEV_CLERK_ORG_ID
         return DEFAULT_DEV_CLERK_ORG_ID
 
-    logger.warning(f"User {claims.get('sub')} attempted access without an active organization")
+    logger.warning(
+        "User sub='%s' attempted access without an active organization",
+        _safe_log_sub(claims.get("sub")),
+    )
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="No active organization selected. Please select an organization to proceed.",

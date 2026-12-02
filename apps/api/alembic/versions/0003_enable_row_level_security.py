@@ -30,11 +30,11 @@ def upgrade() -> None:
     op.execute("""
     DO $do$
     BEGIN
-        -- 1a. Migration / Schema Owner Role
+        -- 1a. Migration / Schema Owner Role (created NOLOGIN; credentials provisioned separately)
         IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agentic_hr_migrator') THEN
-            CREATE ROLE agentic_hr_migrator WITH LOGIN PASSWORD 'agentic_hr_migrator_secret' CREATEDB NOSUPERUSER NOBYPASSRLS;
+            CREATE ROLE agentic_hr_migrator WITH NOLOGIN CREATEDB NOSUPERUSER NOBYPASSRLS;
         ELSE
-            ALTER ROLE agentic_hr_migrator WITH LOGIN PASSWORD 'agentic_hr_migrator_secret' CREATEDB NOSUPERUSER NOBYPASSRLS;
+            ALTER ROLE agentic_hr_migrator WITH CREATEDB NOSUPERUSER NOBYPASSRLS;
         END IF;
 
         -- 1b. Dedicated Tenant Resolver Role (Function Owner)
@@ -44,11 +44,11 @@ def upgrade() -> None:
             ALTER ROLE agentic_hr_tenant_resolver WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS;
         END IF;
 
-        -- 1c. Application Runtime Role
+        -- 1c. Application Runtime Role (created NOLOGIN; credentials provisioned separately)
         IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agentic_hr_app') THEN
-            CREATE ROLE agentic_hr_app WITH LOGIN PASSWORD 'agentic_hr_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            CREATE ROLE agentic_hr_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
         ELSE
-            ALTER ROLE agentic_hr_app WITH LOGIN PASSWORD 'agentic_hr_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            ALTER ROLE agentic_hr_app WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
         END IF;
     END
     $do$;

@@ -22,8 +22,8 @@ from app.routers.synthetic import router as synthetic_router
 setup_logging(log_level="INFO" if not settings.DEBUG else "DEBUG")
 logger = logging.getLogger("agentic_hr.main")
 
-# 2. Initialize Sentry (production only)
-if settings.SENTRY_DSN and settings.ENVIRONMENT == "production":
+# 2. Initialize Sentry (staging and production only)
+if settings.SENTRY_DSN and not settings.is_non_production:
     try:
         import sentry_sdk
 
