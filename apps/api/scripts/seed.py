@@ -1123,7 +1123,7 @@ def main() -> None:
         asyncio.run(async_main())
     except (MissingKeyError, KeyConfigurationError):
         print(
-            "FIELD_ENCRYPTION_KEY missing or invalid — run: uv run python scripts/bootstrap_env.py",
+            "FIELD_ENCRYPTION_KEY missing or invalid -- run: uv run python scripts/bootstrap_env.py",
             file=sys.stderr,
         )
         raise SystemExit(2) from None

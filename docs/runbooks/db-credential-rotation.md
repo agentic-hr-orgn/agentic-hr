@@ -7,13 +7,47 @@
 
 ## 1. Rotate Local Development Credentials
 
-1. Generate strong random credentials for any blank entries in `.env` (or delete compromised lines first so `bootstrap_env.py` regenerates them):
+### Option A (Recommended Clean Reset)
+
+1. Remove any old compromised `POSTGRES_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATOR_PASSWORD`, `DATABASE_URL`, `MIGRATION_DATABASE_URL`, or `SECRET_KEY` entries in `.env` and regenerate strong random credentials:
 
    ```powershell
    uv run python scripts/bootstrap_env.py
    ```
 
-2. Ensure PostgreSQL is running and migrations are current (`0003` creates roles `NOLOGIN` without passwords), then apply the rotated `DB_APP_PASSWORD` and `DB_MIGRATOR_PASSWORD` to `agentic_hr_app` and `agentic_hr_migrator`:
+2. Reset the local Docker database volume and start fresh containers with the new `POSTGRES_PASSWORD` from `.env`:
+
+   ```powershell
+   docker compose down -v
+   docker compose up -d
+   ```
+
+3. Wait for `agentic_hr_db` to become healthy, then apply migrations, provision role credentials, and seed synthetic data:
+
+   ```powershell
+   docker exec agentic_hr_db pg_isready -U postgres -d agentic_hr
+   cd apps/api
+   uv run alembic upgrade head
+   cd ../..
+   uv run --package agentic-hr-api python scripts/provision_db_roles.py
+   uv run python apps/api/scripts/seed.py
+   ```
+
+### Option B (In-Place Rotation Without Dropping Volume)
+
+1. Remove any old compromised credential entries in `.env` and regenerate fresh local secrets:
+
+   ```powershell
+   uv run python scripts/bootstrap_env.py
+   ```
+
+2. Rotate the `postgres` superuser password inside the running Docker container **first** so it matches the new `POSTGRES_PASSWORD` / `MIGRATION_DATABASE_URL` in `.env` before running Alembic or role provisioning:
+
+   ```powershell
+   docker exec -it agentic_hr_db psql -U postgres -c "\password postgres"
+   ```
+
+3. Apply migrations and update `agentic_hr_app` and `agentic_hr_migrator` passwords to match `.env`:
 
    ```powershell
    cd apps/api
@@ -21,14 +55,6 @@
    cd ../..
    uv run --package agentic-hr-api python scripts/provision_db_roles.py
    ```
-
-3. Rotate the local `postgres` superuser password to match `POSTGRES_PASSWORD` in `.env`:
-
-   ```powershell
-   docker exec -it agentic_hr_db psql -U postgres -d agentic_hr -c "\password postgres"
-   ```
-
-   Update `POSTGRES_PASSWORD` and `MIGRATION_DATABASE_URL` in `.env` if you chose a new password, then restart the DB container (`docker-compose up -d db`).
 
 ---
 

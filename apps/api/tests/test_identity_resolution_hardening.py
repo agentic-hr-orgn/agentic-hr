@@ -131,20 +131,37 @@ async def test_verified_email_linking_jwt_and_clerk_api_fallback_succeed(
     assert r_upper.json()["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
     assert r_upper.json()["role"] == "employee"
 
-    # 2. Clerk Backend API fallback (when email omitted from JWT) succeeds without MissingGreenlet
+    # 2. Clerk Backend API fallback (when email omitted from JWT)
+    lookup_calls = 0
+
     async def _fake_clerk_lookup(clerk_user_id: str) -> str | None:
+        nonlocal lookup_calls
+        lookup_calls += 1
         if clerk_user_id == "user_unlinked_emp_api":
             return "agentic.hr.test.ubaid.employee@gmail.com"
         return None
 
     monkeypatch.setattr(security_mod, "resolve_clerk_user_email", _fake_clerk_lookup)
     tok_api = _sign_token(sub="user_unlinked_emp_api")
+
+    # When CLERK_SECRET_KEY is None, resolve_clerk_user_email must NOT be called
+    monkeypatch.setattr(settings, "CLERK_SECRET_KEY", None)
+    r_no_secret = await async_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {tok_api}"},
+    )
+    assert r_no_secret.status_code == 403
+    assert lookup_calls == 0
+
+    # When CLERK_SECRET_KEY is configured, fallback succeeds without MissingGreenlet
+    monkeypatch.setattr(settings, "CLERK_SECRET_KEY", "sk_test_dummy")
     r_api = await async_client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {tok_api}"},
     )
     assert r_api.status_code == 200, r_api.text
     assert r_api.json()["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
+    assert lookup_calls == 1
 
 
 @pytest.mark.asyncio

@@ -223,7 +223,7 @@ async def _resolve_authenticated_context(
                 and claims["email"].strip()
             ):
                 resolved_email = claims["email"].strip().lower()
-        elif settings.CLERK_SECRET_KEY or resolve_clerk_user_email is not None:
+        elif settings.CLERK_SECRET_KEY:
             # Close read-only DB transaction before external network I/O (zero MissingGreenlet via scalars)
             await db.rollback()
             clerk_email = await resolve_clerk_user_email(sub_str)
