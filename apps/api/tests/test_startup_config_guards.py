@@ -73,6 +73,8 @@ _SENSITIVE_ENV_VARS = (
     "SECRET_KEY",
     "FIELD_ENCRYPTION_KEY",
     "RATE_LIMIT_FAIL_OPEN",
+    "REDIS_URL",
+    "TEMPORAL_ADDRESS",
 )
 
 
@@ -111,8 +113,12 @@ def test_development_and_test_construct_cleanly_with_extra_ignore(
             ENVIRONMENT=env_name,
             APP_ENV="legacy-ignored",
             DATABASE_URL=f"postgresql+asyncpg://u:{_STRONG_APP_PW}@localhost:5432/db",
+            REDIS_URL="",
+            TEMPORAL_ADDRESS="   ",
         )
         assert cfg.is_non_production is True
+        assert cfg.REDIS_URL == "redis://localhost:6379/0"
+        assert cfg.TEMPORAL_ADDRESS == "localhost:7233"
 
 
 @pytest.mark.parametrize("env_name", ["staging", "production"])
@@ -193,6 +199,19 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
                 "ENVIRONMENT": env_name,
                 "CLERK_AUTHORIZED_PARTY": "https://app.example.com,",
             },
+        )
+
+    # Redis & Temporal guards in staging/production
+    for bad_redis in ("", "   ", "http://redis.local:6379"):
+        with pytest.raises(ValidationError, match="REDIS_URL"):
+            Settings(
+                _env_file=None,
+                **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "REDIS_URL": bad_redis},
+            )
+    with pytest.raises(ValidationError, match="TEMPORAL_ADDRESS"):
+        Settings(
+            _env_file=None,
+            **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "TEMPORAL_ADDRESS": "   "},
         )
 
     # Fallback / debug / fake-integration bans

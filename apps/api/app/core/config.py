@@ -168,6 +168,15 @@ class Settings(BaseSettings):
             return cleaned or None
         return value
 
+    @field_validator("REDIS_URL", "TEMPORAL_ADDRESS", mode="before")
+    @classmethod
+    def _strip_infra_endpoint(cls, value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip()
+        return str(value).strip()
+
     @field_validator("CLERK_AUTHORIZED_PARTY", mode="before")
     @classmethod
     def _normalize_authorized_party(cls, value: object) -> str | None:
@@ -208,7 +217,22 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _enforce_production_security_guards(self) -> "Settings":
         """Enforces strict fail-closed configuration guards outside non-production environments."""
-        if not self.is_non_production:
+        if self.is_non_production:
+            if not self.REDIS_URL:
+                self.REDIS_URL = "redis://localhost:6379/0"
+            if not self.TEMPORAL_ADDRESS:
+                self.TEMPORAL_ADDRESS = "localhost:7233"
+        else:
+            if not self.REDIS_URL or not self.REDIS_URL.startswith(
+                ("redis://", "rediss://", "unix://")
+            ):
+                raise ValueError(
+                    "REDIS_URL must be non-empty and use redis://, rediss://, or unix:// in staging/production."
+                )
+            if not self.TEMPORAL_ADDRESS:
+                raise ValueError(
+                    "TEMPORAL_ADDRESS must be non-empty in staging/production environments."
+                )
             if self.USE_FAKE_INTEGRATIONS:
                 raise ValueError(
                     "USE_FAKE_INTEGRATIONS=true is strictly forbidden when ENVIRONMENT=production or staging."

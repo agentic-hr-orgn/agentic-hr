@@ -54,6 +54,8 @@ def test_bootstrap_creates_fills_blanks_and_is_idempotent(
     assert len(parsed["DB_MIGRATOR_PASSWORD"]) >= 24
     assert parsed["DATABASE_URL"].startswith("postgresql+asyncpg://agentic_hr_app:")
     assert parsed["MIGRATION_DATABASE_URL"].startswith("postgresql+asyncpg://postgres:")
+    assert parsed["REDIS_URL"] == "redis://localhost:6379/0"
+    assert parsed["TEMPORAL_ADDRESS"] == "localhost:7233"
 
     # Default CLI prints no secret values
     main(["--env-file", str(env_file), "--example-file", str(EXAMPLE_PATH)])
