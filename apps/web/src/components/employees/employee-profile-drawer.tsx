@@ -710,7 +710,7 @@ function EmployeeProfileDrawerContent({
                       <div>
                         <dt className="text-[11px] text-textMuted">Work Email</dt>
                         <dd className="font-mono font-semibold text-textPrimary">
-                          {profile.email}
+                          {profile.email ?? "—"}
                         </dd>
                       </div>
                       <div>
@@ -738,7 +738,7 @@ function EmployeeProfileDrawerContent({
                       <div>
                         <dt className="text-[11px] text-textMuted">Join Date</dt>
                         <dd className="font-mono font-medium text-textPrimary">
-                          {profile.join_date}
+                          {profile.join_date ?? "—"}
                         </dd>
                       </div>
                       <div className="sm:col-span-2">

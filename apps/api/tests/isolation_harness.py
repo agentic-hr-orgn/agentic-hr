@@ -167,7 +167,12 @@ async def load_multi_tenant_context() -> MultiTenantTestContext:
                 u.email
             FROM public.memberships m
             JOIN public.users u ON m.user_id = u.id
-            JOIN public.roles r ON m.role_id = r.id;
+            JOIN public.roles r ON m.role_id = r.id
+            ORDER BY
+                (u.clerk_user_id = 'user_test_candidate2_06') DESC,
+                m.is_hr_head DESC,
+                m.is_payroll_admin DESC,
+                u.clerk_user_id ASC;
         """)
 
         def build_company_profile(org_id: str) -> CompanyTestProfile:

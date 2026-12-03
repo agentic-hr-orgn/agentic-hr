@@ -10,12 +10,13 @@ and ADR 010 (Server-Session-Bound Tool Security):
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, get_args
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import AuthenticatedUserContext
@@ -31,6 +32,9 @@ from app.services.ticket_service import TicketService
 _VALID_TICKET_CATEGORIES: frozenset[str] = frozenset(get_args(TicketCategory))
 _VALID_TICKET_PRIORITIES: frozenset[str] = frozenset(get_args(TicketPriority))
 _VALID_TICKET_SOURCES: frozenset[str] = frozenset(get_args(TicketSource))
+
+logger = logging.getLogger("agentic_hr.services.policy_brain_tools")
+UNLINKED_EMPLOYEE_MESSAGE = "Your account is not linked to an employee record; contact HR."
 
 
 @dataclass(frozen=True)
@@ -49,27 +53,33 @@ async def build_request_context(
     db: AsyncSession,
     actor: AuthenticatedUserContext,
 ) -> RequestContext:
-    """Resolves `RequestContext` purely from server-verified auth + tenant Employee link."""
+    """Resolves `RequestContext` purely from server-verified auth + strict Employee.user_id link."""
     t_id = UUID(str(actor.tenant_id))
     u_id = UUID(str(actor.user_id))
 
-    emp_id = (
-        await db.execute(
-            select(Employee.id).where(
-                Employee.tenant_id == t_id,
-                Employee.user_id == u_id,
+    emp_rows = (
+        (
+            await db.execute(
+                select(Employee.id)
+                .where(
+                    Employee.tenant_id == t_id,
+                    Employee.user_id == u_id,
+                )
+                .limit(2)
             )
         )
-    ).scalar_one_or_none()
-    if emp_id is None and actor.email:
-        emp_id = (
-            await db.execute(
-                select(Employee.id).where(
-                    Employee.tenant_id == t_id,
-                    func.lower(Employee.email) == actor.email.strip().lower(),
-                )
-            )
-        ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+    if len(emp_rows) > 1:
+        logger.warning(
+            "Ambiguous employee link for Policy Brain context: user_id=%s tenant_id=%s",
+            str(u_id),
+            str(t_id),
+        )
+        emp_id: UUID | None = None
+    else:
+        emp_id = emp_rows[0] if emp_rows else None
 
     return RequestContext(
         tenant_id=t_id,
@@ -156,6 +166,12 @@ class PolicyBrainToolkit:
 
     async def get_my_leave_balance(self, year: int | None = None) -> dict[str, Any]:
         """Queries Stage 6 leave balances strictly for the authenticated caller."""
+        if self.ctx.employee_id is None:
+            return {
+                "linked_employee": False,
+                "balances": [],
+                "detail": UNLINKED_EMPLOYEE_MESSAGE,
+            }
         try:
             items = await LeaveService.get_balances(
                 self.db,
@@ -174,6 +190,12 @@ class PolicyBrainToolkit:
 
     async def get_my_leave_requests(self, limit: int = 10) -> dict[str, Any]:
         """Queries Stage 6 leave requests strictly for the authenticated caller."""
+        if self.ctx.employee_id is None:
+            return {
+                "linked_employee": False,
+                "requests": [],
+                "detail": UNLINKED_EMPLOYEE_MESSAGE,
+            }
         safe_limit = max(1, min(50, int(limit)))
         try:
             items = await LeaveService.list_my_requests(self.db, actor=self.ctx.actor)
@@ -194,6 +216,7 @@ class PolicyBrainToolkit:
                 "linked_employee": False,
                 "has_manager": False,
                 "manager": None,
+                "detail": UNLINKED_EMPLOYEE_MESSAGE,
             }
 
         emp = (
@@ -293,6 +316,16 @@ class PolicyBrainToolkit:
         Delegates to Stage 6 `parse_leave_intake(...)` to produce a structured leave intake
         handoff payload (dates, type, working days, balance check) without bypassing Stage 6.
         """
+        if self.ctx.employee_id is None:
+            return {
+                "linked_employee": False,
+                "status": "no_employee_profile",
+                "clarifying_question": UNLINKED_EMPLOYEE_MESSAGE,
+                "extracted": {},
+                "confirm_card": None,
+                "prefill_url": "/leave",
+                "detail": UNLINKED_EMPLOYEE_MESSAGE,
+            }
         try:
             intake = await parse_leave_intake(
                 db=self.db,

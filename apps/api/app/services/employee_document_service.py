@@ -13,6 +13,7 @@ Storage routing:
 import logging
 from datetime import date
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -32,6 +33,7 @@ from app.services.connector_service import (
     CredentialNotFoundError,
     ReadOnlyConnectorError,
 )
+from app.services.employee_service import EmployeeService
 from app.services.storage_helper import (
     MAX_UPLOAD_SIZE_BYTES,
     StorageHelper,
@@ -61,19 +63,86 @@ DRIVE_FILE_SCOPES = {
 class EmployeeDocumentService:
     """Manages per-employee documents with strict tenant + employee ownership and RBAC."""
 
-    @staticmethod
-    def _can_read_employee_documents(
+    @classmethod
+    async def _authorize(
+        cls,
+        session: AsyncSession,
         actor: AuthenticatedUserContext,
-        employee_user_id: UUID | None,
-    ) -> bool:
+        emp: Employee,
+        *,
+        action: Literal["list", "read", "upload"],
+        document_type: str | None = None,
+    ) -> None:
         """
-        Defense-in-depth RBAC: owner, manager, hr_head, payroll_admin, or the
-        employee themselves may view/download an employee's documents.
-        Unrelated peer employees are blocked from accessing other employees' CNICs/contracts.
+        Enforces P1-03 document vault RBAC:
+        - PRIVILEGED (owner, hr_head, payroll_admin): all actions and document types incl. CNIC.
+        - Self (emp.user_id == actor.user_id): list/read all own docs incl. CNIC; upload forbidden.
+        - Manager (not PRIVILEGED, not Self): direct reports only (emp.manager_id == actor_emp_id),
+          and CNIC is strictly prohibited.
+        - All others: 403.
         """
-        if actor.role in ("owner", "manager") or actor.is_hr_head or actor.is_payroll_admin:
-            return True
-        return bool(employee_user_id is not None and str(employee_user_id) == str(actor.user_id))
+        if EmployeeService.is_privileged(actor):
+            return
+
+        is_self = bool(emp.user_id is not None and str(emp.user_id) == str(actor.user_id))
+        if is_self:
+            if action in ("list", "read"):
+                return
+            logger.warning(
+                "Denied self document upload: user_id=%s tenant_id=%s employee_id=%s",
+                str(actor.user_id),
+                str(emp.tenant_id),
+                str(emp.id),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: Privileged or manager privileges required to upload documents.",
+            )
+
+        if actor.role == "manager":
+            actor_emp_id = await EmployeeService.resolve_actor_employee_id(
+                session, emp.tenant_id, actor
+            )
+            if actor_emp_id is None or emp.id == actor_emp_id or emp.manager_id != actor_emp_id:
+                logger.warning(
+                    "Denied non-report document access: user_id=%s tenant_id=%s employee_id=%s action=%s",
+                    str(actor.user_id),
+                    str(emp.tenant_id),
+                    str(emp.id),
+                    action,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="NOT_A_DIRECT_REPORT: Managers may only access documents of direct reports.",
+                )
+            if document_type == "cnic":
+                logger.warning(
+                    "Denied manager CNIC access: user_id=%s tenant_id=%s employee_id=%s action=%s",
+                    str(actor.user_id),
+                    str(emp.tenant_id),
+                    str(emp.id),
+                    action,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "CNIC_DOCUMENT_RESTRICTED: Managers are not permitted to access "
+                        "or upload CNIC documents."
+                    ),
+                )
+            return
+
+        logger.warning(
+            "Denied document access: user_id=%s tenant_id=%s employee_id=%s action=%s",
+            str(actor.user_id),
+            str(emp.tenant_id),
+            str(emp.id),
+            action,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: You are not permitted to access this employee's documents.",
+        )
 
     @staticmethod
     def _validate_and_resolve_mime(file_name: str, content_type: str | None) -> str:
@@ -161,14 +230,8 @@ class EmployeeDocumentService:
         (or falls back cleanly to tenant-scoped local storage), persists `employee_documents`,
         and writes immutable `audit_logs`.
         """
-        if not (actor.role in ("owner", "manager") or actor.is_hr_head):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: Owner, Manager, or HR Head privileges required to upload documents.",
-            )
-
         t_id = UUID(str(tenant_id))
-        await cls._get_employee_or_404(session, t_id, employee_id)
+        emp = await cls._get_employee_or_404(session, t_id, employee_id)
 
         clean_doc_type = (document_type or "").strip().lower()
         if clean_doc_type not in ALLOWED_EMPLOYEE_DOC_TYPES:
@@ -179,6 +242,14 @@ class EmployeeDocumentService:
                     f"Allowed types: {sorted(ALLOWED_EMPLOYEE_DOC_TYPES)}."
                 ),
             )
+
+        await cls._authorize(
+            session,
+            actor,
+            emp,
+            action="upload",
+            document_type=clean_doc_type,
+        )
 
         clean_file_name = (filename or "").strip()
         if not clean_file_name:
@@ -313,20 +384,18 @@ class EmployeeDocumentService:
         """Lists all documents for an employee after verifying tenant ownership and RBAC."""
         t_id = UUID(str(tenant_id))
         emp = await cls._get_employee_or_404(session, t_id, employee_id)
+        await cls._authorize(session, actor, emp, action="list")
 
-        if not cls._can_read_employee_documents(actor, emp.user_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: You are not permitted to view this employee's documents.",
-            )
+        is_self = bool(emp.user_id is not None and str(emp.user_id) == str(actor.user_id))
+        conditions = [
+            EmployeeDocument.tenant_id == t_id,
+            EmployeeDocument.employee_id == employee_id,
+        ]
+        if not EmployeeService.is_privileged(actor) and not is_self:
+            conditions.append(EmployeeDocument.document_type != "cnic")
 
         stmt = (
-            select(EmployeeDocument)
-            .where(
-                EmployeeDocument.tenant_id == t_id,
-                EmployeeDocument.employee_id == employee_id,
-            )
-            .order_by(desc(EmployeeDocument.created_at))
+            select(EmployeeDocument).where(*conditions).order_by(desc(EmployeeDocument.created_at))
         )
         docs = (await session.execute(stmt)).scalars().all()
         return [EmployeeDocumentResponse.model_validate(d) for d in docs]
@@ -348,12 +417,6 @@ class EmployeeDocumentService:
         t_id = UUID(str(tenant_id))
         emp = await cls._get_employee_or_404(session, t_id, employee_id)
 
-        if not cls._can_read_employee_documents(actor, emp.user_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: You are not permitted to download this employee's documents.",
-            )
-
         stmt = select(EmployeeDocument).where(
             EmployeeDocument.tenant_id == t_id,
             EmployeeDocument.employee_id == employee_id,
@@ -365,6 +428,14 @@ class EmployeeDocumentService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Document '{document_id}' not found for employee '{employee_id}'.",
             )
+
+        await cls._authorize(
+            session,
+            actor,
+            emp,
+            action="read",
+            document_type=doc.document_type,
+        )
 
         try:
             content = await StorageHelper.read_file(
@@ -414,7 +485,14 @@ class EmployeeDocumentService:
         actor: AuthenticatedUserContext,
     ) -> dict[str, str]:
         """Deletes a per-employee document. Restricted strictly to `owner` and `is_hr_head`."""
-        if not (actor.role == "owner" or actor.is_hr_head):
+        if not EmployeeService.is_hr_admin(actor):
+            logger.warning(
+                "Denied document deletion: user_id=%s tenant_id=%s employee_id=%s document_id=%s",
+                str(actor.user_id),
+                str(tenant_id),
+                str(employee_id),
+                str(document_id),
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied: Only Owner or HR Head may delete employee documents.",

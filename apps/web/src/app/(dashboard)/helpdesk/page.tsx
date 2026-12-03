@@ -109,7 +109,7 @@ function HelpdeskWorkspaceContent() {
       .map((emp) => ({
         user_id: emp.user_id,
         full_name: emp.full_name,
-        email: emp.email,
+        email: emp.email ?? "—",
       }));
   }, [employeesData]);
 

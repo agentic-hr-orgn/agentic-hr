@@ -1367,7 +1367,7 @@ export interface paths {
         /**
          * Create Employee
          * @description Creates an employee record in the caller's tenant.
-         *     CNIC and bank account fields are restricted to owner, hr_head, and payroll_admin.
+         *     Restricted to Owner and HR Head.
          */
         post: operations["create_employee_api_v1_employees_post"];
         delete?: never;
@@ -4083,7 +4083,7 @@ export interface components {
             /** Full Name */
             full_name: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /** Phone */
             phone?: string | null;
             /** Department Id */
@@ -4098,11 +4098,8 @@ export interface components {
             job_title: string;
             /** Employment Type */
             employment_type: string;
-            /**
-             * Join Date
-             * Format: date
-             */
-            join_date: string;
+            /** Join Date */
+            join_date?: string | null;
             /** Leaving Date */
             leaving_date?: string | null;
             /** Status */
@@ -4223,7 +4220,7 @@ export interface components {
             /** Full Name */
             full_name: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /** Phone */
             phone?: string | null;
             /** Department Id */
@@ -4238,11 +4235,8 @@ export interface components {
             job_title: string;
             /** Employment Type */
             employment_type: string;
-            /**
-             * Join Date
-             * Format: date
-             */
-            join_date: string;
+            /** Join Date */
+            join_date?: string | null;
             /** Leaving Date */
             leaving_date?: string | null;
             /** Status */
@@ -5350,7 +5344,7 @@ export interface components {
             /** Status */
             status: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /** Manager Id */
             manager_id?: string | null;
             /**
