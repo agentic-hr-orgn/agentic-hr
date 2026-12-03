@@ -236,6 +236,23 @@ async def test_02_role_based_profile_pii_access_edit_guards_and_audit_logging(
     finally:
         await conn.close()
 
+    # Create linked manager employee row so Saad Mahmood is a real direct report
+    resp_mgr_create = await async_client.post(
+        "/api/v1/employees",
+        json={
+            "full_name": "Globex Engineering Manager",
+            "email": globex.manager.email,
+            "user_id": globex.manager.user_id,
+            "department_id": eng_id,
+            "job_title": "Engineering Manager",
+            "employment_type": "full_time",
+            "join_date": "2024-01-01",
+        },
+        headers=owner_headers,
+    )
+    assert resp_mgr_create.status_code == 201, resp_mgr_create.text
+    mgr_emp_id = resp_mgr_create.json()["id"]
+
     # Create target employee (linked to globex.employee.user_id for self-view verification)
     resp_create = await async_client.post(
         "/api/v1/employees",
@@ -244,6 +261,7 @@ async def test_02_role_based_profile_pii_access_edit_guards_and_audit_logging(
             "email": "saad.mahmood@globex.internal",
             "user_id": globex.employee.user_id,
             "department_id": eng_id,
+            "manager_id": mgr_emp_id,
             "job_title": "Backend Engineer",
             "employment_type": "full_time",
             "join_date": "2025-04-01",

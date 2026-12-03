@@ -434,7 +434,7 @@ export default function EmployeesPage() {
                             </button>
                           </th>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-textSecondary">
-                            {emp.email}
+                            {emp.email ?? "—"}
                           </td>
                           <td className="px-3 py-2.5 text-textSecondary">
                             {emp.department_name || "Unassigned"}
@@ -452,7 +452,7 @@ export default function EmployeesPage() {
                             </Badge>
                           </td>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-textSecondary">
-                            {emp.join_date}
+                            {emp.join_date ?? "—"}
                           </td>
                         </tr>
                       ))}

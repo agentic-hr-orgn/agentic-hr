@@ -14,6 +14,7 @@ Endpoints:
 - DELETE /api/v1/employees/{employee_id}/documents/{document_id}
 """
 
+import logging
 from datetime import date
 from uuid import UUID
 
@@ -35,7 +36,6 @@ from app.core.security import (
     AuthenticatedUserContext,
     get_current_user,
     require_hr_head,
-    require_owner_manager_or_hr_head,
 )
 from app.db.session import get_db
 from app.schemas.employee import (
@@ -55,6 +55,29 @@ from app.services.storage_helper import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("agentic_hr.api.employees")
+
+
+async def _require_owner_hr_payroll_or_manager(
+    current_user: AuthenticatedUserContext = Depends(get_current_user),
+) -> AuthenticatedUserContext:
+    """Router gate allowing Owner, HR Head, Payroll Admin, or Manager (service refines scope)."""
+    if not (
+        current_user.role in ("owner", "manager")
+        or current_user.is_hr_head
+        or current_user.is_payroll_admin
+    ):
+        logger.warning(
+            "Denied employee write/upload: user_id=%s tenant_id=%s role=%s",
+            str(current_user.user_id),
+            str(current_user.tenant_id),
+            current_user.role,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Owner, HR Head, Payroll Admin, or Manager privileges required.",
+        )
+    return current_user
 
 
 @router.get("", response_model=EmployeeListResponse)
@@ -75,6 +98,7 @@ async def list_employees(
     return await EmployeeService.list_employees(
         session=db,
         tenant_id=current_user.tenant_id,
+        actor=current_user,
         search=search,
         department_id=department_id,
         status_filter=employee_status,
@@ -87,12 +111,12 @@ async def list_employees(
 @router.post("", response_model=EmployeeProfileResponse, status_code=status.HTTP_201_CREATED)
 async def create_employee(
     payload: EmployeeCreateRequest,
-    current_user: AuthenticatedUserContext = Depends(require_owner_manager_or_hr_head),
+    current_user: AuthenticatedUserContext = Depends(require_hr_head),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeProfileResponse:
     """
     Creates an employee record in the caller's tenant.
-    CNIC and bank account fields are restricted to owner, hr_head, and payroll_admin.
+    Restricted to Owner and HR Head.
     """
     result = await EmployeeService.create_employee(
         session=db,
@@ -113,6 +137,7 @@ async def get_org_chart(
     return await EmployeeService.get_org_chart(
         session=db,
         tenant_id=current_user.tenant_id,
+        actor=current_user,
     )
 
 
@@ -140,7 +165,7 @@ async def get_employee_profile(
 async def update_employee(
     employee_id: UUID,
     payload: EmployeeUpdateRequest,
-    current_user: AuthenticatedUserContext = Depends(require_owner_manager_or_hr_head),
+    current_user: AuthenticatedUserContext = Depends(_require_owner_hr_payroll_or_manager),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeProfileResponse:
     """
@@ -187,7 +212,7 @@ async def upload_employee_document(
     document_type: str = Form(...),
     title: str | None = Form(None),
     expiry_date: str | None = Form(None),
-    current_user: AuthenticatedUserContext = Depends(require_owner_manager_or_hr_head),
+    current_user: AuthenticatedUserContext = Depends(_require_owner_hr_payroll_or_manager),
     db: AsyncSession = Depends(get_db),
 ) -> EmployeeDocumentResponse:
     """

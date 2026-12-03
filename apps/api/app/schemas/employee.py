@@ -27,7 +27,7 @@ class EmployeeListItem(BaseModel):
     user_id: UUID | None = None
     employee_code: str | None = None
     full_name: str
-    email: str
+    email: str | None = None
     phone: str | None = None
     department_id: UUID | None = None
     department_name: str | None = None
@@ -35,7 +35,7 @@ class EmployeeListItem(BaseModel):
     manager_name: str | None = None
     job_title: str
     employment_type: str
-    join_date: date
+    join_date: date | None = None
     leaving_date: date | None = None
     status: str
     created_at: KarachiDatetime
@@ -114,7 +114,7 @@ class OrgChartNode(BaseModel):
     job_title: str
     department_name: str | None = None
     status: str
-    email: str
+    email: str | None = None
     manager_id: UUID | None = None
     direct_reports_count: int = 0
     children: list["OrgChartNode"] = Field(default_factory=list)

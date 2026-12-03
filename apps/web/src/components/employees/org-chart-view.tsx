@@ -83,7 +83,7 @@ function OrgTreeNode({
               {node.full_name}
             </span>
             <span className="block text-[11px] text-textSecondary truncate">
-              {node.job_title} • <span className="font-mono">{node.email}</span>
+              {node.job_title} • <span className="font-mono">{node.email ?? "—"}</span>
             </span>
           </button>
         </div>

@@ -11,6 +11,7 @@ Complies with:
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import uuid
@@ -50,6 +51,8 @@ BANK_ACCOUNT_FIELD_NAME = "bank_account"
 
 EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 CNIC_REGEX = re.compile(r"^(\d{5}-\d{7}-\d|\d{13})$")
+
+logger = logging.getLogger("agentic_hr.services.employee")
 
 
 class EmployeeService:
@@ -178,6 +181,23 @@ class EmployeeService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def is_hr_admin(actor: AuthenticatedUserContext) -> bool:
+        """Only tenant Owner or HR Head may create employees or manage user_id links."""
+        return bool(actor.role == "owner" or actor.is_hr_head)
+
+    @staticmethod
+    def is_privileged(actor: AuthenticatedUserContext) -> bool:
+        """Owner, HR Head, or Payroll Admin."""
+        return bool(actor.role == "owner" or actor.is_hr_head or actor.is_payroll_admin)
+
+    @staticmethod
+    def can_view_full_directory(actor: AuthenticatedUserContext) -> bool:
+        """Owner, Manager, HR Head, and Payroll Admin see full directory contact fields."""
+        return bool(
+            actor.role in ("owner", "manager") or actor.is_hr_head or actor.is_payroll_admin
+        )
+
+    @staticmethod
     def can_edit_sensitive_pii(actor: AuthenticatedUserContext) -> bool:
         """Only owner, hr_head, or payroll_admin may modify CNIC or bank account."""
         return bool(actor.role == "owner" or actor.is_hr_head or actor.is_payroll_admin)
@@ -197,18 +217,100 @@ class EmployeeService:
 
     @staticmethod
     def can_manage_employees(actor: AuthenticatedUserContext) -> bool:
-        """Owner, manager, or hr_head may create or update non-sensitive employee fields."""
+        """Owner, manager, or hr_head (legacy predicate retained for compatibility)."""
         return bool(actor.role in ("owner", "manager") or actor.is_hr_head)
+
+    @staticmethod
+    async def resolve_actor_employee_id(
+        session: AsyncSession,
+        tenant_id: UUID | str,
+        actor: AuthenticatedUserContext,
+    ) -> UUID | None:
+        """Resolves the Employee.id linked to `actor.user_id` within `tenant_id`, failing closed."""
+        from app.models.employee import Employee
+
+        t_id = UUID(str(tenant_id))
+        u_id = UUID(str(actor.user_id))
+        rows = (
+            (
+                await session.execute(
+                    select(Employee.id)
+                    .where(
+                        Employee.tenant_id == t_id,
+                        Employee.user_id == u_id,
+                    )
+                    .limit(2)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(rows) > 1:
+            logger.warning(
+                "Ambiguous employee link for user_id=%s tenant_id=%s; failing closed",
+                str(u_id),
+                str(t_id),
+            )
+            return None
+        return rows[0] if rows else None
+
+    @staticmethod
+    async def _validate_user_link(
+        session: AsyncSession,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        exclude_employee_id: UUID | None = None,
+    ) -> None:
+        """Ensures `user_id` has an active tenant membership and is not linked to another employee."""
+        from app.models.employee import Employee
+        from app.models.membership import Membership
+
+        mem = (
+            await session.execute(
+                select(Membership.id).where(
+                    Membership.tenant_id == tenant_id,
+                    Membership.user_id == user_id,
+                    Membership.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if mem is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"USER_NOT_IN_TENANT: User '{user_id}' does not have an active "
+                    "membership in this tenant."
+                ),
+            )
+
+        dup_stmt = select(Employee.id).where(
+            Employee.tenant_id == tenant_id,
+            Employee.user_id == user_id,
+        )
+        if exclude_employee_id is not None:
+            dup_stmt = dup_stmt.where(Employee.id != exclude_employee_id)
+        dup_emp = (await session.execute(dup_stmt.limit(1))).scalar_one_or_none()
+        if dup_emp is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"USER_ALREADY_LINKED: User '{user_id}' is already linked to "
+                    f"employee '{dup_emp}' in this tenant."
+                ),
+            )
 
     # ------------------------------------------------------------------
     # Directory List via `public.pub_employees` (Prompt 4)
     # ------------------------------------------------------------------
 
-    @staticmethod
+    @classmethod
     async def list_employees(
+        cls,
         session: AsyncSession,
         *,
         tenant_id: UUID | str,
+        actor: AuthenticatedUserContext,
         search: str | None = None,
         department_id: UUID | None = None,
         status_filter: str | None = None,
@@ -221,6 +323,7 @@ class EmployeeService:
         so encrypted CNIC/bank columns are NEVER selected in list responses.
         """
         t_id = UUID(str(tenant_id))
+        full_directory = cls.can_view_full_directory(actor)
         safe_page = max(1, page)
         safe_page_size = max(1, min(100, page_size))
         offset = (safe_page - 1) * safe_page_size
@@ -230,12 +333,20 @@ class EmployeeService:
 
         clean_search = (search or "").strip()
         if clean_search:
-            where_clauses.append(
-                "(e.full_name ILIKE :search_pattern "
-                "OR e.email ILIKE :search_pattern "
-                "OR e.job_title ILIKE :search_pattern "
-                "OR COALESCE(e.employee_code, '') ILIKE :search_pattern)"
-            )
+            if full_directory:
+                where_clauses.append(
+                    "(e.full_name ILIKE :search_pattern "
+                    "OR e.email ILIKE :search_pattern "
+                    "OR e.job_title ILIKE :search_pattern "
+                    "OR COALESCE(e.employee_code, '') ILIKE :search_pattern "
+                    "OR COALESCE(d.name, '') ILIKE :search_pattern)"
+                )
+            else:
+                where_clauses.append(
+                    "(e.full_name ILIKE :search_pattern "
+                    "OR e.job_title ILIKE :search_pattern "
+                    "OR COALESCE(d.name, '') ILIKE :search_pattern)"
+                )
             params["search_pattern"] = f"%{clean_search}%"
 
         if department_id is not None:
@@ -252,7 +363,15 @@ class EmployeeService:
 
         where_sql = " AND ".join(where_clauses)
 
-        count_sql = text(f"SELECT COUNT(*) FROM public.pub_employees e WHERE {where_sql}")
+        count_sql = text(
+            f"""
+            SELECT COUNT(*)
+            FROM public.pub_employees e
+            LEFT JOIN public.departments d
+              ON d.id = e.department_id AND d.tenant_id = e.tenant_id
+            WHERE {where_sql}
+            """
+        )
         total = int((await session.execute(count_sql, params)).scalar() or 0)
 
         query_sql = text(
@@ -297,7 +416,17 @@ class EmployeeService:
             .all()
         )
 
-        items = [EmployeeListItem(**dict(row)) for row in rows]
+        items: list[EmployeeListItem] = []
+        for row in rows:
+            row_dict = dict(row)
+            if not full_directory:
+                row_dict["email"] = None
+                row_dict["phone"] = None
+                row_dict["employee_code"] = None
+                row_dict["user_id"] = None
+                row_dict["join_date"] = None
+                row_dict["leaving_date"] = None
+            items.append(EmployeeListItem(**row_dict))
         total_pages = math.ceil(total / safe_page_size) if total > 0 else 0
 
         return EmployeeListResponse(
@@ -398,23 +527,26 @@ class EmployeeService:
                     tenant_id=t_id,
                 )
 
+        is_self = bool(emp.user_id is not None and str(emp.user_id) == str(actor.user_id))
+        show_contact_fields = cls.can_view_full_directory(actor) or is_self
+
         return EmployeeProfileResponse(
             id=emp.id,
             tenant_id=emp.tenant_id,
-            user_id=emp.user_id,
-            employee_code=emp.employee_code,
+            user_id=emp.user_id if show_contact_fields else None,
+            employee_code=emp.employee_code if show_contact_fields else None,
             full_name=emp.full_name,
-            email=emp.email,
-            phone=emp.phone,
+            email=emp.email if show_contact_fields else None,
+            phone=emp.phone if show_contact_fields else None,
             department_id=emp.department_id,
             department_name=department_name,
             manager_id=emp.manager_id,
             manager_name=manager_name,
-            manager_email=manager_email,
+            manager_email=manager_email if show_contact_fields else None,
             job_title=emp.job_title,
             employment_type=emp.employment_type,
-            join_date=emp.join_date,
-            leaving_date=emp.leaving_date,
+            join_date=emp.join_date if show_contact_fields else None,
+            leaving_date=emp.leaving_date if show_contact_fields else None,
             status=emp.status,
             created_at=emp.created_at,
             updated_at=emp.updated_at,
@@ -490,10 +622,15 @@ class EmployeeService:
         from app.models.department import Department
         from app.models.employee import Employee
 
-        if not cls.can_manage_employees(actor):
+        if not cls.is_hr_admin(actor):
+            logger.warning(
+                "Denied employee creation: actor_user_id=%s tenant_id=%s",
+                str(actor.user_id),
+                str(tenant_id),
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: Owner, Manager, or HR Head privileges required.",
+                detail="Access denied: Owner or HR Head privileges required to create employees.",
             )
 
         has_sensitive_payload = bool(
@@ -559,6 +696,13 @@ class EmployeeService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Manager '{payload.manager_id}' does not exist in this tenant.",
                 )
+
+        if payload.user_id is not None:
+            await cls._validate_user_link(
+                session,
+                tenant_id=t_id,
+                user_id=payload.user_id,
+            )
 
         cnic_clean = payload.cnic.strip() if payload.cnic and payload.cnic.strip() else None
         if cnic_clean and not CNIC_REGEX.match(cnic_clean):
@@ -643,6 +787,22 @@ class EmployeeService:
             tenant_id=t_id,
         )
 
+        if emp.user_id is not None:
+            await write_audit(
+                session,
+                action="employee.user_link_changed",
+                target_type="employee",
+                target_id=emp.id,
+                details={
+                    "employee_id": str(emp.id),
+                    "old_user_id": None,
+                    "new_user_id": str(emp.user_id),
+                    "actor_user_id": str(actor.user_id),
+                },
+                actor_id=actor.user_id,
+                tenant_id=t_id,
+            )
+
         return await cls.get_employee_profile(
             session=session,
             tenant_id=t_id,
@@ -669,19 +829,16 @@ class EmployeeService:
         from app.models.department import Department
         from app.models.employee import Employee
 
-        if not cls.can_manage_employees(actor):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: Owner, Manager, or HR Head privileges required.",
+        if not (cls.is_hr_admin(actor) or actor.is_payroll_admin or actor.role == "manager"):
+            logger.warning(
+                "Denied employee update: actor_user_id=%s tenant_id=%s employee_id=%s",
+                str(actor.user_id),
+                str(tenant_id),
+                str(employee_id),
             )
-
-        fields_set = payload.model_fields_set
-        if (
-            "cnic" in fields_set or "bank_account" in fields_set
-        ) and not cls.can_edit_sensitive_pii(actor):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="PII_EDIT_FORBIDDEN: Only Owner, HR Head, or Payroll Admin may modify CNIC or bank account.",
+                detail="Access denied: Owner, HR Head, Payroll Admin, or Manager privileges required.",
             )
 
         t_id = UUID(str(tenant_id))
@@ -698,6 +855,87 @@ class EmployeeService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Employee '{employee_id}' not found.",
             )
+
+        fields_set = payload.model_fields_set
+
+        if "user_id" in fields_set and not cls.is_hr_admin(actor):
+            logger.warning(
+                "Denied user_id link change: actor_user_id=%s tenant_id=%s employee_id=%s",
+                str(actor.user_id),
+                str(t_id),
+                str(emp.id),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="USER_LINK_FORBIDDEN: Only Owner or HR Head may modify employee user_id links.",
+            )
+
+        if cls.is_hr_admin(actor):
+            if "user_id" in fields_set and payload.user_id is not None:
+                await cls._validate_user_link(
+                    session,
+                    tenant_id=t_id,
+                    user_id=payload.user_id,
+                    exclude_employee_id=emp.id,
+                )
+        else:
+            allowed_fields: set[str] = set()
+            if actor.is_payroll_admin:
+                allowed_fields.update({"cnic", "bank_account"})
+            if actor.role == "manager":
+                actor_emp_id = await cls.resolve_actor_employee_id(session, t_id, actor)
+                if (
+                    actor_emp_id is not None
+                    and emp.id != actor_emp_id
+                    and emp.manager_id == actor_emp_id
+                ):
+                    allowed_fields.update({"phone", "job_title"})
+
+            if not allowed_fields:
+                logger.warning(
+                    "Denied employee update (not a direct report): "
+                    "actor_user_id=%s tenant_id=%s employee_id=%s",
+                    str(actor.user_id),
+                    str(t_id),
+                    str(emp.id),
+                )
+                if actor.role == "manager":
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="NOT_A_DIRECT_REPORT: Managers may only update direct reports.",
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied: You are not permitted to update this employee.",
+                )
+
+            forbidden = sorted(fields_set - allowed_fields)
+            if forbidden:
+                logger.warning(
+                    "Denied employee field update: actor_user_id=%s tenant_id=%s "
+                    "employee_id=%s forbidden_fields=%s",
+                    str(actor.user_id),
+                    str(t_id),
+                    str(emp.id),
+                    forbidden,
+                )
+                if {"cnic", "bank_account"} & set(forbidden):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=(
+                            "FIELD_EDIT_FORBIDDEN: PII_EDIT_FORBIDDEN — "
+                            f"Not permitted to modify fields: {', '.join(forbidden)}."
+                        ),
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "FIELD_EDIT_FORBIDDEN: Not permitted to modify fields: "
+                        f"{', '.join(forbidden)}."
+                    ),
+                )
+
+        old_user_id = emp.user_id
 
         updated_fields: list[str] = []
 
@@ -855,6 +1093,22 @@ class EmployeeService:
             tenant_id=t_id,
         )
 
+        if "user_id" in fields_set and old_user_id != emp.user_id:
+            await write_audit(
+                session,
+                action="employee.user_link_changed",
+                target_type="employee",
+                target_id=emp.id,
+                details={
+                    "employee_id": str(emp.id),
+                    "old_user_id": str(old_user_id) if old_user_id else None,
+                    "new_user_id": str(emp.user_id) if emp.user_id else None,
+                    "actor_user_id": str(actor.user_id),
+                },
+                actor_id=actor.user_id,
+                tenant_id=t_id,
+            )
+
         return await cls.get_employee_profile(
             session=session,
             tenant_id=t_id,
@@ -867,17 +1121,20 @@ class EmployeeService:
     # Cycle-Safe Org Chart via `public.pub_employees` (Prompt 4)
     # ------------------------------------------------------------------
 
-    @staticmethod
+    @classmethod
     async def get_org_chart(
+        cls,
         session: AsyncSession,
         *,
         tenant_id: UUID | str,
+        actor: AuthenticatedUserContext,
     ) -> OrgChartResponse:
         """
         Queries `public.pub_employees` and builds a cycle-safe hierarchical org tree
         (`roots[]` + `unassigned[]` for any orphans or broken references).
         """
         t_id = UUID(str(tenant_id))
+        full_directory = cls.can_view_full_directory(actor)
         query_sql = text(
             """
             SELECT
@@ -907,12 +1164,12 @@ class EmployeeService:
             emp_id = row["id"]
             nodes_by_id[emp_id] = OrgChartNode(
                 id=emp_id,
-                employee_code=row["employee_code"],
+                employee_code=row["employee_code"] if full_directory else None,
                 full_name=row["full_name"],
                 job_title=row["job_title"],
                 department_name=row["department_name"],
                 status=row["status"],
-                email=row["email"],
+                email=row["email"] if full_directory else None,
                 manager_id=row["manager_id"],
                 direct_reports_count=0,
                 children=[],
