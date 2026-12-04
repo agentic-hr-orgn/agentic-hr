@@ -1,20 +1,9 @@
-const DEV_MOCK_BEARER = "Bearer mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme_tech_01";
-
 /**
- * Returns true ONLY inside automated test runners (Vitest jsdom or Playwright WebDriver).
- * Always false in real user browser / Incognito sessions.
+ * Returns true ONLY in dedicated E2E / unit-test builds where NEXT_PUBLIC_E2E_MOCK_AUTH === "true".
+ * Next.js constant-folds this to false in production (.next) builds.
  */
 export function isAutomatedTestSession(): boolean {
-  if (
-    typeof process !== "undefined" &&
-    (process.env.NODE_ENV === "test" || process.env.VITEST === "true")
-  ) {
-    return true;
-  }
-  if (typeof navigator !== "undefined" && navigator.webdriver === true) {
-    return true;
-  }
-  return false;
+  return process.env.NEXT_PUBLIC_E2E_MOCK_AUTH === "true";
 }
 
 /**
@@ -29,7 +18,7 @@ export function isAuthQueryReady(isLoaded?: boolean, isSignedIn?: boolean): bool
  * Resolves the Authorization header for FastAPI calls.
  * - Real browser sessions strictly use the signed-in Clerk JWT and NEVER fall back to
  *   a hardcoded dev owner token while Clerk is loading or signed out.
- * - Automated test runners (Vitest / Playwright) retain the synthetic test bearer fallback.
+ * - Isolated E2E / test builds dynamically import the synthetic test bearer helper.
  */
 export async function getAuthHeader(
   getToken?: () => Promise<string | null>,
@@ -48,19 +37,21 @@ export async function getAuthHeader(
     return null;
   }
 
-  if (isAutomatedTestSession()) {
-    return DEV_MOCK_BEARER;
+  if (process.env.NEXT_PUBLIC_E2E_MOCK_AUTH === "true") {
+    const { getE2eMockBearer } = await import("./test-support/e2e-mock-auth");
+    return getE2eMockBearer();
   }
 
   return null;
 }
 
-export function formatBearerToken(authToken?: string | null): string | null {
+export async function formatBearerToken(authToken?: string | null): Promise<string | null> {
   if (authToken) {
     return authToken.startsWith("Bearer ") ? authToken : `Bearer ${authToken}`;
   }
-  if (isAutomatedTestSession()) {
-    return DEV_MOCK_BEARER;
+  if (process.env.NEXT_PUBLIC_E2E_MOCK_AUTH === "true") {
+    const { getE2eMockBearer } = await import("./test-support/e2e-mock-auth");
+    return getE2eMockBearer();
   }
   return null;
 }

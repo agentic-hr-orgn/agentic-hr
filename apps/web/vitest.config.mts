@@ -7,9 +7,12 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    env: {
+      NEXT_PUBLIC_E2E_MOCK_AUTH: "true",
+    },
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
-    exclude: ["e2e/**", "node_modules/**", "dist/**", ".next/**"],
+    exclude: ["e2e/**", "node_modules/**", "dist/**", ".next/**", ".next-e2e/**"],
   },
   resolve: {
     alias: {

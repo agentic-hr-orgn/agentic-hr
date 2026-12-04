@@ -18,11 +18,11 @@ from app.core.middleware import RequestIDMiddleware
 from app.core.redis import close_redis
 from app.routers.synthetic import router as synthetic_router
 
-# 1. Initialize structured JSON logging
+# 1. Initialize structured JSON logging (module-scope to prevent duplicate handlers)
 setup_logging(log_level="INFO" if not settings.DEBUG else "DEBUG")
 logger = logging.getLogger("agentic_hr.main")
 
-# 2. Initialize Sentry (staging and production only)
+# 2. Initialize Sentry (staging and production only, module-scope)
 if settings.SENTRY_DSN and not settings.is_non_production:
     try:
         import sentry_sdk
@@ -44,58 +44,67 @@ async def lifespan(app: FastAPI):
     await close_redis()
 
 
-# 3. Create FastAPI application instance
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    version="0.1.0",
-    description="Agentic HR Core API - Workforce Automation for SMEs",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    lifespan=lifespan,
-)
+def create_app() -> FastAPI:
+    """Create and configure a FastAPI application instance from current settings."""
+    docs_enabled = settings.is_non_production
 
-# 4. Attach Middleware (Request ID middleware must wrap request processing)
-app.add_middleware(RequestIDMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=[
-        "Authorization",
-        "Content-Type",
-        "Accept",
-        "Origin",
-        "Idempotency-Key",
-        "X-Idempotency-Key",
-        "X-Request-ID",
-        "X-Tenant-ID",
-        "X-E2E-Test",
-    ],
-)
+    application = FastAPI(
+        title=settings.PROJECT_NAME,
+        version="0.1.0",
+        description="Agentic HR Core API - Workforce Automation for SMEs",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+        lifespan=lifespan,
+    )
 
-# 5. Register Unified Error Handlers (Consistent JSON error contract)
-register_error_handlers(app)
+    # Attach Middleware (Request ID middleware must wrap request processing)
+    application.add_middleware(RequestIDMiddleware)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "Origin",
+            "Idempotency-Key",
+            "X-Idempotency-Key",
+            "X-Request-ID",
+            "X-Tenant-ID",
+            "X-E2E-Test",
+        ],
+    )
 
-# 6. Mount Routers
-# Primary health probe: GET /health
-app.include_router(health_router)
-# Backward-compatibility alias: GET /api/health
-app.include_router(health_router, prefix="/api")
-# V1 API Routes: /api/v1/...
-app.include_router(api_router, prefix="/api/v1")
-# Preserved Stage 1 Synthetic Routes: /api/synthetic/... (strictly non-production only)
-if settings.is_non_production:
-    app.include_router(synthetic_router, prefix="/api")
+    # Register Unified Error Handlers (Consistent JSON error contract)
+    register_error_handlers(application)
+
+    # Mount Routers
+    # Primary health probe: GET /health
+    application.include_router(health_router)
+    # Backward-compatibility alias: GET /api/health
+    application.include_router(health_router, prefix="/api")
+    # V1 API Routes: /api/v1/...
+    application.include_router(api_router, prefix="/api/v1")
+    # Preserved Stage 1 Synthetic Routes: /api/synthetic/... (strictly non-production only)
+    if docs_enabled:
+        application.include_router(synthetic_router, prefix="/api")
+
+    @application.get("/")
+    async def root() -> dict[str, object]:
+        """Root platform metadata endpoint."""
+        return {
+            "app": settings.PROJECT_NAME,
+            "stage": "Stage 7 complete — Stage 8 next",
+            "docs": "/docs" if docs_enabled else None,
+            "health": "/health",
+            "use_fake_integrations": settings.USE_FAKE_INTEGRATIONS,
+        }
+
+    return application
 
 
-@app.get("/")
-async def root() -> dict[str, object]:
-    """Root platform metadata endpoint."""
-    return {
-        "app": settings.PROJECT_NAME,
-        "stage": "Stage 7 complete — Stage 8 next",
-        "docs": "/docs",
-        "health": "/health",
-        "use_fake_integrations": settings.USE_FAKE_INTEGRATIONS,
-    }
+# 3. Module-level FastAPI application instance
+app = create_app()

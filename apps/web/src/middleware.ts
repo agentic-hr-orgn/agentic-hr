@@ -2,7 +2,7 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 
 // Public routes accessible without active authentication
-const publicRoutes = ["/sign-in(.*)", "/sign-up(.*)", "/api/health(.*)"];
+const publicRoutes = ["/sign-in(.*)", "/sign-up(.*)", "/api/health(.*)", "/api/csp-report"];
 if (process.env.NODE_ENV !== "production") {
   publicRoutes.push("/api/synthetic(.*)");
 }
@@ -16,12 +16,14 @@ const handler = clerkMiddleware(async (auth, req) => {
 });
 
 export default function middleware(req: NextRequest, ev: NextFetchEvent) {
-  // Strict dual server-env + header gate: never enabled in production deployments
-  const e2eBypassEnabled =
-    process.env.PLAYWRIGHT === "true" && process.env.ALLOW_E2E_AUTH_BYPASS === "true";
-
-  if (e2eBypassEnabled) {
-    const isE2ETest = req.headers.get("x-e2e-test") === "true";
+  // Build-time constant-folded E2E gate: webpack eliminates this entire branch in .next
+  if (
+    process.env.NEXT_PUBLIC_E2E_MOCK_AUTH === "true" &&
+    process.env.PLAYWRIGHT === "true" &&
+    process.env.ALLOW_E2E_AUTH_BYPASS === "true"
+  ) {
+    const e2eHeader = req.headers.get("x-e2e-test");
+    const isE2ETest = e2eHeader === "true" || e2eHeader === "1";
     // In automated Playwright testing: redirect unauthenticated protected routes to /sign-in
     if (!isPublicRoute(req) && !isE2ETest) {
       const signInUrl = new URL("/sign-in", req.url);

@@ -22,8 +22,12 @@ export default defineConfig({
     cwd: __dirname,
     url: "http://localhost:3000/sign-in",
     env: {
+      NEXT_DIST_DIR: ".next-e2e",
       PLAYWRIGHT: "true",
       ALLOW_E2E_AUTH_BYPASS: "true",
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
+        process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+        "pk_test_c2luY2VyZS1lc2NhcmdvdC05NTkuY2xlcmsuYWNjb3VudHMuZGV2JA",
       PORT: "3000",
     },
     reuseExistingServer: !process.env.CI,
