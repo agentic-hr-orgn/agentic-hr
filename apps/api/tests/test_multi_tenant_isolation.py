@@ -721,7 +721,7 @@ async def test_stage3_connector_credentials_multi_tenant_isolation(
                 """,
                 cred_a_id,
                 ctx.company_a.tenant_id,
-                f"owner_a_{uuid.uuid4().hex[:6]}@gmail.com",
+                f"owner_a_{uuid.uuid4().hex[:6]}@acme-tech.example",
                 enc_a,
             )
 
@@ -739,7 +739,7 @@ async def test_stage3_connector_credentials_multi_tenant_isolation(
                 """,
                 cred_b_id,
                 ctx.company_b.tenant_id,
-                f"owner_b_{uuid.uuid4().hex[:6]}@gmail.com",
+                f"owner_b_{uuid.uuid4().hex[:6]}@globex-corp.example",
                 enc_b,
             )
 
@@ -757,7 +757,12 @@ async def test_stage3_connector_credentials_multi_tenant_isolation(
             """
             return (
                 sql,
-                [ins_id, target_tenant_id, f"test_{uuid.uuid4().hex[:6]}@gmail.com", ins_enc],
+                [
+                    ins_id,
+                    target_tenant_id,
+                    f"test_{uuid.uuid4().hex[:6]}@acme-tech.example",
+                    ins_enc,
+                ],
             )
 
         await assert_table_tenant_isolation(
@@ -867,7 +872,7 @@ async def test_stage3_connector_route_tenant_isolation(
         headers={"Authorization": f"Bearer {ctx.company_a.owner.token}"},
         json={
             "provider": "google",
-            "account_email": f"owner.comp_a_{uuid.uuid4().hex[:6]}@gmail.com",
+            "account_email": f"owner.comp_a_{uuid.uuid4().hex[:6]}@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.comp_a_token",
         },
@@ -881,7 +886,7 @@ async def test_stage3_connector_route_tenant_isolation(
         headers={"Authorization": f"Bearer {ctx.company_b.owner.token}"},
         json={
             "provider": "google",
-            "account_email": f"owner.comp_b_{uuid.uuid4().hex[:6]}@gmail.com",
+            "account_email": f"owner.comp_b_{uuid.uuid4().hex[:6]}@globex-corp.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.comp_b_token",
         },

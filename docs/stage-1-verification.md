@@ -201,7 +201,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 workflow
   "status": "COMPLETED",
   "workflow": "SampleOnboardingWorkflow",
   "candidate_name": "Alex Mercer",
-  "candidate_email": "agentic.hr.test.ubaid.candidate1@gmail.com",
+  "candidate_email": "candidate1@globex-corp.example",
   "fake_integrations": true,
   "greeting": "Hello from Agentic HR Temporal Workflow, Alex Mercer!",
   "email_dispatch": {

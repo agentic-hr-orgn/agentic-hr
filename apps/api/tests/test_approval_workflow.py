@@ -50,7 +50,7 @@ async def test_approval_workflow_normal_approval() -> None:
             tenant_id="tenant-test-01",
             approval_type="leave_request",
             initial_payload={"days_count": 2.0, "reason": "Conference"},
-            requester_email="agentic.hr.test.ubaid.employee@gmail.com",
+            requester_email="employee@acme-tech.example",
             approver_role="manager",
         )
 
@@ -100,7 +100,7 @@ async def test_approval_workflow_multi_round_corrections() -> None:
             tenant_id="tenant-test-01",
             approval_type="leave_request",
             initial_payload={"days_count": 5.0, "reason": "Round 1 draft"},
-            requester_email="agentic.hr.test.ubaid.employee@gmail.com",
+            requester_email="employee@acme-tech.example",
             approver_role="manager",
         )
 
@@ -169,7 +169,7 @@ async def test_approval_workflow_signal_deduplication() -> None:
             tenant_id="tenant-test-01",
             approval_type="leave_request",
             initial_payload={"days_count": 1.0, "reason": "Dedup test"},
-            requester_email="agentic.hr.test.ubaid.employee@gmail.com",
+            requester_email="employee@acme-tech.example",
             approver_role="manager",
         )
 

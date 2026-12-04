@@ -15,6 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.dev_identities import (
+    get_employee_email,
+    get_hm_email,
+    get_owner_email,
+    get_recruiter_email,
+)
 from app.core.rate_limit import check_rate_limit
 from app.integrations.factory import get_sheets_service
 from app.models.membership import Membership
@@ -523,25 +529,25 @@ class SheetsSyncService:
 
         # Standard synthetic employee profiles for authorized test accounts
         synthetic_profiles: dict[str, tuple[str, str, str, str]] = {
-            "agentic.hr.test.ubaid.owner@gmail.com": (
+            get_owner_email(): (
                 "EMP-001",
                 "Ubaid Qureshi (Owner)",
                 "Executive",
                 "Company Owner & Admin",
             ),
-            "agentic.hr.test.ubaid.recruiter@gmail.com": (
+            get_recruiter_email(): (
                 "EMP-002",
                 "Sarah Jenkins (Recruiter)",
                 "HR",
                 "Talent Acquisition Lead",
             ),
-            "agentic.hr.test.ubaid.hm@gmail.com": (
+            get_hm_email(): (
                 "EMP-003",
                 "Tariq Mahmood (Hiring Manager)",
                 "Engineering",
                 "VP of Engineering",
             ),
-            "agentic.hr.test.ubaid.employee@gmail.com": (
+            get_employee_email(): (
                 "EMP-004",
                 "Zainab Ali (Employee)",
                 "Engineering",
@@ -580,7 +586,7 @@ class SheetsSyncService:
                 {
                     "employee_id": "EMP-001",
                     "name": "Ubaid Qureshi (Owner)",
-                    "email": "agentic.hr.test.ubaid.owner@gmail.com",
+                    "email": get_owner_email(),
                     "department": "Executive",
                     "role": "Company Owner & Admin",
                     "status": "Active",
@@ -588,7 +594,7 @@ class SheetsSyncService:
                 {
                     "employee_id": "EMP-002",
                     "name": "Sarah Jenkins (Recruiter)",
-                    "email": "agentic.hr.test.ubaid.recruiter@gmail.com",
+                    "email": get_recruiter_email(),
                     "department": "HR",
                     "role": "Talent Acquisition Lead",
                     "status": "Active",
@@ -596,7 +602,7 @@ class SheetsSyncService:
                 {
                     "employee_id": "EMP-003",
                     "name": "Tariq Mahmood (Hiring Manager)",
-                    "email": "agentic.hr.test.ubaid.hm@gmail.com",
+                    "email": get_hm_email(),
                     "department": "Engineering",
                     "role": "VP of Engineering",
                     "status": "Active",
@@ -604,7 +610,7 @@ class SheetsSyncService:
                 {
                     "employee_id": "EMP-004",
                     "name": "Zainab Ali (Employee)",
-                    "email": "agentic.hr.test.ubaid.employee@gmail.com",
+                    "email": get_employee_email(),
                     "department": "Engineering",
                     "role": "Senior Full-Stack Engineer",
                     "status": "Active",

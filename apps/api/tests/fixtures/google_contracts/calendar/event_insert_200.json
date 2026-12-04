@@ -15,11 +15,11 @@
   },
   "attendees": [
     {
-      "email": "agentic.hr.test.ubaid.candidate1@gmail.com",
+      "email": "candidate1@globex-corp.example",
       "responseStatus": "needsAction"
     },
     {
-      "email": "agentic.hr.test.ubaid.hm@gmail.com",
+      "email": "hm@acme-tech.example",
       "responseStatus": "needsAction"
     }
   ],

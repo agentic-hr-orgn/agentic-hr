@@ -73,7 +73,7 @@ async def test_email_linking_disabled_by_default_and_unverified_rejected(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    target_email = "agentic.hr.test.ubaid.employee@gmail.com"
+    target_email = "employee@acme-tech.example"
     caplog.set_level(logging.DEBUG, logger="agentic_hr")
 
     # 1. AUTH_EMAIL_LINKING_ENABLED=False -> 403 even with email_verified=True
@@ -119,7 +119,7 @@ async def test_verified_email_linking_jwt_and_clerk_api_fallback_succeed(
     tok_upper = _sign_token(
         sub="user_unlinked_emp_verified",
         extra_claims={
-            "email": "AGENTIC.HR.TEST.UBAID.EMPLOYEE@gmail.com",
+            "email": "EMPLOYEE@acme-tech.example",
             "email_verified": True,
         },
     )
@@ -128,7 +128,7 @@ async def test_verified_email_linking_jwt_and_clerk_api_fallback_succeed(
         headers={"Authorization": f"Bearer {tok_upper}"},
     )
     assert r_upper.status_code == 200, r_upper.text
-    assert r_upper.json()["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
+    assert r_upper.json()["email"] == "employee@acme-tech.example"
     assert r_upper.json()["role"] == "employee"
 
     # 2. Clerk Backend API fallback (when email omitted from JWT)
@@ -138,7 +138,7 @@ async def test_verified_email_linking_jwt_and_clerk_api_fallback_succeed(
         nonlocal lookup_calls
         lookup_calls += 1
         if clerk_user_id == "user_unlinked_emp_api":
-            return "agentic.hr.test.ubaid.employee@gmail.com"
+            return "employee@acme-tech.example"
         return None
 
     monkeypatch.setattr(security_mod, "resolve_clerk_user_email", _fake_clerk_lookup)
@@ -160,7 +160,7 @@ async def test_verified_email_linking_jwt_and_clerk_api_fallback_succeed(
         headers={"Authorization": f"Bearer {tok_api}"},
     )
     assert r_api.status_code == 200, r_api.text
-    assert r_api.json()["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
+    assert r_api.json()["email"] == "employee@acme-tech.example"
     assert lookup_calls == 1
 
 
@@ -253,7 +253,7 @@ async def test_users_select_policy_rls_has_no_email_branch() -> None:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.tenant_id', '', true);")
             await conn.execute(
-                "SELECT set_config('app.clerk_user_id', 'agentic.hr.test.ubaid.owner@gmail.com', true);"
+                "SELECT set_config('app.clerk_user_id', 'owner@acme-tech.example', true);"
             )
             count = await conn.fetchval("SELECT count(*) FROM public.users;")
             assert count == 0

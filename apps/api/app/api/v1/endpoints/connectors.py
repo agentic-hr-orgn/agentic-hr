@@ -40,6 +40,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.dev_identities import get_owner_email
 from app.core.security import AuthenticatedUserContext, get_current_user, require_role
 from app.db.session import get_db
 from app.integrations.base import GmailDeliveryError
@@ -151,7 +152,7 @@ async def google_oauth_callback(
     # 3. Exchange code for tokens
     if settings.USE_FAKE_INTEGRATIONS:
         # Synthetic / Sandbox Mode
-        account_email = "agentic.hr.test.ubaid.owner@gmail.com"
+        account_email = get_owner_email()
         scopes = [
             "https://www.googleapis.com/auth/gmail.send",
             "https://www.googleapis.com/auth/drive.file",
@@ -186,7 +187,18 @@ async def google_oauth_callback(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {access_token}"},
             )
-            account_email = userinfo_resp.json().get("email", "unknown@gmail.com")
+            if userinfo_resp.status_code != 200:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Failed to fetch Google OAuth userinfo profile.",
+                )
+            raw_email = userinfo_resp.json().get("email")
+            if not isinstance(raw_email, str) or not raw_email.strip():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Google OAuth userinfo response did not include an email address.",
+                )
+            account_email = raw_email.strip().lower()
 
     # 4. Store credentials with AES-256-GCM envelope encryption & scope validation
     try:
@@ -272,7 +284,7 @@ async def list_connectors(
     creds = await ConnectorService.list_credentials(db, current_user.tenant_id)
     if not creds and settings.USE_FAKE_INTEGRATIONS and settings.is_non_production:
         # Dev / Sandbox auto-seeding (ADR 006)
-        account_email = "agentic.hr.test.ubaid.owner@gmail.com"
+        account_email = get_owner_email()
         scopes = [
             "https://www.googleapis.com/auth/gmail.send",
             "https://www.googleapis.com/auth/drive.file",

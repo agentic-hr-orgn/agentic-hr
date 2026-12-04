@@ -17,16 +17,20 @@ Status: Stages 1–7 COMPLETE (Stage 7: LangGraph Policy Brain Grounded Q&A, Bil
         18-Question Eval Harness, Helpdesk `TicketSLAWorkflow` & Read-Only KB Agent,
         `pub_ticket_summary` View, Next.js 16 `/chat`, `/policy-gaps`, `/helpdesk`).
         Tag target: v0.7-stage7-policy-brain-helpdesk-verified | Verification: docs/stage-7-verification.md.
-Next Stage: Stage 8 (Recruitment).
+Next Stage: Stage 8 (Recruitment) | Locked Payroll Stage: Stage 10 (Payroll).
+Roadmap: Stages 1–7 Complete -> 8 Recruitment -> 9 Training and Performance -> 10 Payroll -> 11 Compliance and Complaints -> 12 Dashboards and Reports -> 13 QA and Security -> 14 Deploy.
 Active ADRs: 001–010 (ADR 008 = Stage 5; ADR 009 = Stage 6; ADR 010 = Stage 7 Policy Brain & Helpdesk).
-Decisions: One DB with forced RLS + security_invoker views (Migration 0013); Sheets is synced view (ADR 005).
+Migrations: 0001–0021 (see `apps/api/alembic/versions/`).
+Decisions: One DB with forced RLS + security_invoker views (Migration 0013+); Sheets is synced view (ADR 005).
 
-Hardening Invariants:
-- Every external connector call routes through `execute_connector_call`; every FastMCP tool carries `@mcp_guardrail`.
+Hardening Invariants (Stages 1–7 + Sprint 1):
+- `ENVIRONMENT` is required (no default); `USE_FAKE_INTEGRATIONS=true` and mock tokens are dev/test-only and stripped from `.next`.
+- Zero credentials in migrations/code (`scripts/provision_db_roles.py` + `scripts/bootstrap_env.py`); dev identities default to RFC 2606 `.example` domains (`dev_identities.py`) with `SEED_*_EMAIL` forbidden outside non-production.
+- Forced RLS + explicit least-privilege table grants (no blanket default ACLs); `maker_checker_enforced=True` default.
+- Every external connector call routes through `execute_connector_call`; every FastMCP tool (all 13 reads + writes) carries `@mcp_guardrail(require_privileged=True)`, `get_mcp_session` tenant kill-switch enforcement, and strict input/ownership validation (`app/mcp/validation.py`).
 - 401 / `invalid_grant` circuit-breaker trips (`needs_reconnect`, `jobs_paused=True`, `write_audit`) MUST commit.
 - External connector calls must NEVER execute mid-transaction after uncommitted domain writes (Stage 4+ workflows must dispatch external side effects via Outbox/Temporal).
 - All Calendar, Sheets, and MCP timestamps normalize to `Asia/Karachi` (`PKT, UTC+05:00` via `app.core.timezones`).
-- `USE_FAKE_INTEGRATIONS=true` and mock tokens are strictly forbidden when `ENVIRONMENT=production`.
 
 Windows Foreground Verification Commands (never background):
   uv run ruff check apps/api ; uv run ruff format --check apps/api
@@ -39,4 +43,4 @@ Windows Foreground Verification Commands (never background):
   pnpm --filter @agentic-hr/web exec playwright test --reporter=list
   pnpm format:check
 
-Execution rule: Write all code and test files, and run only fast static checks (`ruff check` / `typecheck`) if needed. Do NOT run `pytest`, `alembic`, `seed.py`, or `playwright` in your terminal—instead, print the exact PowerShell commands at the end so I can run them myself and paste back any errors.
+Execution rule: Write all code and test files, and run only fast static checks (`ruff check` / `typecheck`) by default. Agents MAY run `pytest`, `alembic`, `seed.py`, and `playwright` in the foreground only when explicitly authorized by the task prompt; otherwise, print the exact PowerShell commands at the end so the owner can run them and paste back any errors.

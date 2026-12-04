@@ -207,7 +207,7 @@ async def _setup_globex_exit_state(
                     token_expiry, status, is_read_only
                 )
                 VALUES (
-                    $1::uuid, $2::uuid, 'google', 'agentic.hr.test.ubaid.owner@gmail.com',
+                    $1::uuid, $2::uuid, 'google', 'owner@acme-tech.example',
                     '["https://www.googleapis.com/auth/calendar.events","https://www.googleapis.com/auth/gmail.send"]'::jsonb,
                     $3, $4, NOW() + INTERVAL '2 hours', 'connected', false
                 );

@@ -15,12 +15,13 @@ from fastapi import HTTPException, status
 from jwt import PyJWKClient
 
 from app.core.config import settings
+from app.core.dev_identities import DEFAULT_OWNER_EMAIL
 
 logger = logging.getLogger("agentic_hr.clerk")
 
 # Default seeded demo tenant and owner account for local development fallback
 DEFAULT_DEV_CLERK_ORG_ID = "org_acme_tech_01"
-DEFAULT_DEV_OWNER_EMAIL = "agentic.hr.test.ubaid.owner@gmail.com"
+DEFAULT_DEV_OWNER_EMAIL = DEFAULT_OWNER_EMAIL
 
 # Global PyJWKClient cache
 _jwks_client: PyJWKClient | None = None

@@ -1,11 +1,29 @@
+from app.core.dev_identities import (
+    get_candidate1_email,
+    get_candidate2_email,
+    get_employee_email,
+    get_globex_owner_email,
+    get_hm_email,
+    get_owner_email,
+    get_recruiter_email,
+)
 from app.models.synthetic import CompanyProfile, EmployeeRecord, PolicyDocument
+
+KNOWN_SYNTHETIC_ORGS: frozenset[str] = frozenset({"org_acme_tech_01", "org_globex_corp_02"})
 
 
 class SyntheticDataService:
     """Provides synthetic datasets for Stage 1 in compliance with docs/synthetic-data-plan.md."""
 
     @staticmethod
-    def get_company_profile() -> CompanyProfile:
+    def has_dataset(clerk_org_id: str) -> bool:
+        return clerk_org_id in KNOWN_SYNTHETIC_ORGS
+
+    @staticmethod
+    def get_company_profile(clerk_org_id: str = "org_acme_tech_01") -> CompanyProfile:
+        if clerk_org_id not in KNOWN_SYNTHETIC_ORGS:
+            raise KeyError(f"Unknown synthetic organization '{clerk_org_id}'.")
+
         policies = [
             PolicyDocument(
                 title="Standard Leave Policy (English)",
@@ -45,13 +63,27 @@ class SyntheticDataService:
             ),
         ]
 
+        if clerk_org_id == "org_globex_corp_02":
+            return CompanyProfile(
+                name="Globex Corporation",
+                domain="globex-corp.example",
+                departments=["HR", "Engineering", "Operations"],
+                total_employees=12,
+                test_accounts=[
+                    get_globex_owner_email(),
+                    get_candidate1_email(),
+                    get_candidate2_email(),
+                ],
+                policy_documents=policies,
+            )
+
         test_accounts = [
-            "agentic.hr.test.ubaid.owner@gmail.com",
-            "agentic.hr.test.ubaid.recruiter@gmail.com",
-            "agentic.hr.test.ubaid.hm@gmail.com",
-            "agentic.hr.test.ubaid.employee@gmail.com",
-            "agentic.hr.test.ubaid.candidate1@gmail.com",
-            "agentic.hr.test.ubaid.candidate2@gmail.com",
+            get_owner_email(),
+            get_recruiter_email(),
+            get_hm_email(),
+            get_employee_email(),
+            get_candidate1_email(),
+            get_candidate2_email(),
         ]
 
         return CompanyProfile(
@@ -64,12 +96,46 @@ class SyntheticDataService:
         )
 
     @staticmethod
-    def get_synthetic_employees() -> list[EmployeeRecord]:
+    def get_synthetic_employees(clerk_org_id: str = "org_acme_tech_01") -> list[EmployeeRecord]:
+        if clerk_org_id not in KNOWN_SYNTHETIC_ORGS:
+            raise KeyError(f"Unknown synthetic organization '{clerk_org_id}'.")
+
+        if clerk_org_id == "org_globex_corp_02":
+            return [
+                EmployeeRecord(
+                    employee_id="GLX-001",
+                    name="Globex Owner",
+                    email=get_globex_owner_email(),
+                    department="Executive",
+                    role="Company Owner",
+                    status="Active",
+                    is_test_account=True,
+                ),
+                EmployeeRecord(
+                    employee_id="GLX-002",
+                    name="Candidate One",
+                    email=get_candidate1_email(),
+                    department="Engineering",
+                    role="Software Engineer",
+                    status="Active",
+                    is_test_account=True,
+                ),
+                EmployeeRecord(
+                    employee_id="GLX-003",
+                    name="Candidate Two",
+                    email=get_candidate2_email(),
+                    department="Engineering",
+                    role="Engineering Manager",
+                    status="Active",
+                    is_test_account=True,
+                ),
+            ]
+
         return [
             EmployeeRecord(
                 employee_id="EMP-001",
                 name="Ubaid Qureshi",
-                email="agentic.hr.test.ubaid.owner@gmail.com",
+                email=get_owner_email(),
                 department="Executive",
                 role="Owner & Managing Director",
                 status="Active",
@@ -78,7 +144,7 @@ class SyntheticDataService:
             EmployeeRecord(
                 employee_id="EMP-002",
                 name="Sarah Jenkins",
-                email="agentic.hr.test.ubaid.recruiter@gmail.com",
+                email=get_recruiter_email(),
                 department="HR",
                 role="Recruitment Lead",
                 status="Active",
@@ -87,7 +153,7 @@ class SyntheticDataService:
             EmployeeRecord(
                 employee_id="EMP-003",
                 name="Tariq Mahmood",
-                email="agentic.hr.test.ubaid.hm@gmail.com",
+                email=get_hm_email(),
                 department="Engineering",
                 role="Hiring Manager / Tech Lead",
                 status="Active",
@@ -96,7 +162,7 @@ class SyntheticDataService:
             EmployeeRecord(
                 employee_id="EMP-004",
                 name="Zainab Ali",
-                email="agentic.hr.test.ubaid.employee@gmail.com",
+                email=get_employee_email(),
                 department="Engineering",
                 role="Staff Software Engineer",
                 status="Active",

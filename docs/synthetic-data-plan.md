@@ -6,16 +6,16 @@
 6 Policy Docs: Leave Policy (Eng+Urdu), Attendance, Code of Conduct
 3 Months Attendance: Jan-Mar 2024 sample
 
-# Test Accounts - 6 Gmail Free (Workspace Workaround)
+# Test Accounts - 6 Synthetic Slots (Workspace Workaround)
 
-Due to OR_BACR2_31 billing risk with free domain mooo.com, using Gmail plus-aliases for entire project V1-V14.
+Default synthetic identities use RFC 2606 `.example` domains (optionally overridden locally via `SEED_*_EMAIL` in `.env` for live OAuth testing; never committed):
 
-1. owner - agentic.hr.test.ubaid.owner@gmail.com
-2. recruiter - agentic.hr.test.ubaid.recruiter@gmail.com
-3. hm - agentic.hr.test.ubaid.hm@gmail.com
-4. employee - agentic.hr.test.ubaid.employee@gmail.com
-5. candidate1 - agentic.hr.test.ubaid.candidate1@gmail.com
-6. candidate2 - agentic.hr.test.ubaid.candidate2@gmail.com
+1. owner - `owner@acme-tech.example` (`SEED_OWNER_EMAIL`)
+2. recruiter - `recruiter@acme-tech.example` (`SEED_RECRUITER_EMAIL`)
+3. hm - `hm@acme-tech.example` (`SEED_HM_EMAIL`)
+4. employee - `employee@acme-tech.example` (`SEED_EMPLOYEE_EMAIL`)
+5. candidate1 - `candidate1@globex-corp.example` (`SEED_CANDIDATE1_EMAIL`)
+6. candidate2 - `candidate2@acme-tech.example` (`SEED_CANDIDATE2_EMAIL`)
 
 All 6 are test users for gmail.send, drive.file, spreadsheets, calendar.events
 

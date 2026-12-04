@@ -9,6 +9,7 @@ from typing import Any
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
+    from app.core.dev_identities import DEFAULT_CANDIDATE1_EMAIL
     from app.workflows.activities import (
         greeting_activity,
         schedule_interview_activity,
@@ -29,7 +30,7 @@ class SampleOnboardingWorkflow:
     async def run(
         self,
         candidate_name: str = "Alex Mercer",
-        candidate_email: str = "agentic.hr.test.ubaid.candidate1@gmail.com",
+        candidate_email: str = DEFAULT_CANDIDATE1_EMAIL,
     ) -> dict[str, Any]:
         workflow.logger.info("Starting SampleOnboardingWorkflow")
 

@@ -28,7 +28,9 @@ from app.mcp.exceptions import (
     MCPContextMissingError,
     MCPError,
     MCPFeatureDisabledError,
+    MCPInvalidArgumentError,
     MCPPermissionDeniedError,
+    MCPTenantSuspendedError,
     MCPUntrustedContextBlockedError,
 )
 from app.mcp.gmail_mcp import (
@@ -57,7 +59,9 @@ __all__ = [
     "MCPError",
     "MCPExecutionContext",
     "MCPFeatureDisabledError",
+    "MCPInvalidArgumentError",
     "MCPPermissionDeniedError",
+    "MCPTenantSuspendedError",
     "MCPUntrustedContextBlockedError",
     "calendar_mcp_server",
     "cancel_calendar_event_tool",

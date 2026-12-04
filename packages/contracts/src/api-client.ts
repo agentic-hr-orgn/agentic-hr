@@ -2489,7 +2489,7 @@ export interface paths {
         };
         /**
          * Get Company Profile
-         * @description Return Acme Tech Solutions profile and policy documents (ADR 006 / synthetic-data-plan).
+         * @description Return synthetic company profile and policy documents resolved from verified org.
          */
         get: operations["get_company_profile_api_synthetic_company_get"];
         put?: never;
@@ -2509,7 +2509,7 @@ export interface paths {
         };
         /**
          * Get Employees
-         * @description Return list of synthetic employees and test accounts.
+         * @description Return list of synthetic employees and test accounts resolved from verified org.
          */
         get: operations["get_employees_api_synthetic_employees_get"];
         put?: never;
@@ -6690,7 +6690,7 @@ export interface components {
             candidate_name: string;
             /**
              * Candidate Email
-             * @default agentic.hr.test.ubaid.candidate1@gmail.com
+             * @default candidate1@globex-corp.example
              */
             candidate_email: string;
         };
@@ -10888,10 +10888,7 @@ export interface operations {
     get_company_profile_api_synthetic_company_get: {
         parameters: {
             query?: never;
-            header?: {
-                "X-Tenant-ID"?: string | null;
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -10906,24 +10903,12 @@ export interface operations {
                     "application/json": components["schemas"]["CompanyProfile"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     get_employees_api_synthetic_employees_get: {
         parameters: {
             query?: never;
-            header?: {
-                "X-Tenant-ID"?: string | null;
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -10938,24 +10923,12 @@ export interface operations {
                     "application/json": components["schemas"]["EmployeeRecord"][];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     get_sheets_directory_api_synthetic_sheets_view_get: {
         parameters: {
             query?: never;
-            header?: {
-                "X-Tenant-ID"?: string | null;
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -10972,15 +10945,6 @@ export interface operations {
                     }[];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     send_test_email_api_synthetic_test_email_post: {
@@ -10990,10 +10954,7 @@ export interface operations {
                 subject?: string;
                 body?: string;
             };
-            header?: {
-                "X-Tenant-ID"?: string | null;
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -11027,10 +10988,7 @@ export interface operations {
                 title?: string;
                 minutes_from_now?: number;
             };
-            header?: {
-                "X-Tenant-ID"?: string | null;
-                authorization?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };

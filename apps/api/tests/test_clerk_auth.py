@@ -87,7 +87,7 @@ async def test_01_valid_login_with_active_organization(async_client: httpx.Async
     assert response.status_code == 200, response.text
     data = response.json()
 
-    assert data["email"] == "agentic.hr.test.ubaid.owner@gmail.com"
+    assert data["email"] == "owner@acme-tech.example"
     assert data["clerk_org_id"] == "org_acme_tech_01"
     assert data["tenant_name"] == "Acme Tech Solutions"
     assert data["role"] == "owner"
@@ -292,9 +292,7 @@ async def test_08_role_based_access_control(async_client: httpx.AsyncClient):
 @pytest.mark.asyncio
 async def test_09_mock_token_authentication(async_client: httpx.AsyncClient):
     """Validates that mock tokens work seamlessly in test/dev mode."""
-    headers = {
-        "Authorization": "Bearer mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme_tech_01"
-    }
+    headers = {"Authorization": "Bearer mock:owner@acme-tech.example:org_acme_tech_01"}
     response = await async_client.get("/api/v1/auth/me", headers=headers)
     assert response.status_code == 200
     data = response.json()
@@ -310,7 +308,7 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
     """
     Verifies live Clerk dev browser session handling without privilege escalation:
     1. In local development (is_non_production and USE_FAKE_INTEGRATIONS), a live Clerk JWT
-       whose resolved email matches a seeded non-owner ('agentic.hr.test.ubaid.employee@gmail.com')
+       whose resolved email matches a seeded non-owner ('employee@acme-tech.example')
        maps strictly to that employee's real role ('employee', is_hr_head=False) — never 'owner'.
     2. An unknown/unlinked Clerk user (resolved email None or unseeded) fails closed with HTTP 403
        in both local dev and production (ENVIRONMENT='production').
@@ -327,7 +325,7 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
 
     async def _fake_resolve_clerk_user_email(clerk_user_id: str) -> str | None:
         if clerk_user_id == "user_2clerk_dev_employee_01":
-            return "agentic.hr.test.ubaid.employee@gmail.com"
+            return "employee@acme-tech.example"
         return None
 
     monkeypatch.setattr(clerk_mod, "get_jwks_client", lambda: _FakeJWKSClient())
@@ -373,7 +371,7 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
     data_no_org = resp_no_org.json()
     assert data_no_org["tenant_name"] == "Acme Tech Solutions"
     assert data_no_org["clerk_org_id"] == "org_acme_tech_01"
-    assert data_no_org["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
+    assert data_no_org["email"] == "employee@acme-tech.example"
     assert data_no_org["role"] == "employee"
     assert data_no_org["is_hr_head"] is False
 
@@ -385,7 +383,7 @@ async def test_10_live_clerk_dev_session_fallback_and_production_fail_closed(
     assert resp_unseeded_org.status_code == 200, resp_unseeded_org.text
     data_unseeded_org = resp_unseeded_org.json()
     assert data_unseeded_org["tenant_name"] == "Acme Tech Solutions"
-    assert data_unseeded_org["email"] == "agentic.hr.test.ubaid.employee@gmail.com"
+    assert data_unseeded_org["email"] == "employee@acme-tech.example"
     assert data_unseeded_org["role"] == "employee"
     assert data_unseeded_org["is_hr_head"] is False
 

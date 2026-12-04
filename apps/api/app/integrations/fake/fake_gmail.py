@@ -6,6 +6,7 @@ Enforces ADR 006: Stage 1/3 USE_FAKE_INTEGRATIONS=true, send-only scope.
 import uuid
 from typing import Any
 
+from app.core.dev_identities import get_owner_email
 from app.integrations.base import EmailMessage, EmailService, GmailDeliveryError
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
@@ -87,7 +88,7 @@ class FakeGmailService(EmailService):
             "subject": message.subject,
             "body_text": message.body_text,
             "body_html": message.body_html,
-            "sender": message.sender_email or "agentic.hr.test.ubaid.owner@gmail.com",
+            "sender": message.sender_email or get_owner_email(),
             "cc": message.cc,
             "bcc": message.bcc,
             "reply_to": message.reply_to,

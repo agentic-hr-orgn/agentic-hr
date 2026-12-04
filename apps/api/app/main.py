@@ -73,8 +73,6 @@ def create_app() -> FastAPI:
             "Idempotency-Key",
             "X-Idempotency-Key",
             "X-Request-ID",
-            "X-Tenant-ID",
-            "X-E2E-Test",
         ],
     )
 

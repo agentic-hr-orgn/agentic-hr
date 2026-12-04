@@ -288,7 +288,7 @@ uv run python scripts/verify_stage3_connectors.py --mode fake
 ================================================================================
   🚀 RUNNING MILESTONE A CONNECTOR VERIFICATION SUITE (Mode: FAKE)
   Tenant: Acme Tech Solutions (b4ec4ca5-f07b-4f61-82a9-ab78b8252496)
-  Actor:  agentic.hr.test.ubaid.owner@gmail.com
+  Actor:  owner@acme-tech.example
 ================================================================================
 
 [*] Connector credential verified: ID=36288e5c-579a-44d8-b5ca-c03a124f3111, Status=connected
@@ -347,13 +347,13 @@ When transitioning to a live Google Cloud Project with the 6 authorized test acc
 2. Configure OAuth Consent Screen:
    - Publishing Status: **Testing**.
    - User Type: **External**.
-   - Authorized Test Users: Add the 6 designated test accounts:
-     - `agentic.hr.test.ubaid.owner@gmail.com`
-     - `agentic.hr.test.ubaid.recruiter@gmail.com`
-     - `agentic.hr.test.ubaid.hm@gmail.com`
-     - `agentic.hr.test.ubaid.employee@gmail.com`
-     - `agentic.hr.test.ubaid.candidate1@gmail.com`
-     - `agentic.hr.test.ubaid.candidate2@gmail.com`
+   - Authorized Test Users: Add the 6 designated test accounts (configured via local `SEED_*_EMAIL` env vars):
+     - `<owner-test-account>`
+     - `<recruiter-test-account>`
+     - `<hm-test-account>`
+     - `<employee-test-account>`
+     - `<candidate1-test-account>`
+     - `<candidate2-test-account>`
 3. Add Scopes:
    - `https://www.googleapis.com/auth/gmail.send`
    - `https://www.googleapis.com/auth/drive.file`
@@ -376,7 +376,7 @@ GOOGLE_REDIRECT_URI=http://localhost:8000/api/v1/connectors/google/callback
 2. Start Frontend: `pnpm --filter @agentic-hr/web dev`.
 3. Open browser at `http://localhost:3000/settings`.
 4. Click **Connect Google Workspace**.
-5. Authenticate using `agentic.hr.test.ubaid.owner@gmail.com` and grant permissions.
+5. Authenticate using `<owner-test-account>` and grant permissions.
 6. The frontend will display the green **Connected** status badge and show whitelisted scopes.
 
 ### Step 4: Run Real-Mode Verification Script
@@ -385,7 +385,7 @@ Execute the verification suite targeting the live Google API endpoints:
 uv run python scripts/verify_stage3_connectors.py --mode real
 ```
 The script will:
-- Send a live test email to `agentic.hr.test.ubaid.owner@gmail.com`.
+- Send a live test email to `<owner-test-account>`.
 - Locate or create the spreadsheet `Agentic HR - Employee Directory` in Google Drive.
 - Upload `milestone_a_candidate_cv.pdf` inside `AgenticHR - Acme Tech Solutions` folder.
 - Schedule a live Google Meet interview event on Google Calendar in `Asia/Karachi` time.

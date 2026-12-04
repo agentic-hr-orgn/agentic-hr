@@ -80,7 +80,7 @@ async def test_01_sheets_sync_queue_batch_processing(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.valid_sheets_token",
         },
@@ -175,7 +175,7 @@ async def test_02_sheets_drift_detection_and_postgres_authority(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.valid_drift_token",
         },
@@ -266,7 +266,7 @@ async def test_03_read_only_switch_blocks_sheets_writes(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.read_only_sheets_token",
         },
@@ -337,7 +337,7 @@ async def test_04_sheets_401_triggers_needs_reconnect_and_job_pause(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.auth_expired_sheets_token",
         },
@@ -399,7 +399,7 @@ async def test_05_sheets_rate_limiting(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.rate_limit_sheets_token",
         },
@@ -435,7 +435,7 @@ async def test_06_sheets_audit_logging(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.audit_sheets_token",
         },
@@ -497,7 +497,7 @@ async def test_07_one_way_sync_preserves_postgres(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.one_way_token",
         },
@@ -542,7 +542,7 @@ async def test_08_create_or_find_spreadsheet(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.valid_create_find_token",
         },

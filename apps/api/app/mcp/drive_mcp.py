@@ -11,6 +11,11 @@ from app.core.timezones import iso_pkt
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
 from app.mcp.guardrails import mcp_guardrail
+from app.mcp.validation import (
+    clamp_drive_page_size,
+    decode_bounded_base64,
+    validate_drive_text_arg,
+)
 from app.services.drive_service import DriveManagerService
 
 drive_mcp_server = FastMCP(
@@ -32,19 +37,25 @@ async def ensure_drive_folder_tool(
     Ensures a dedicated tenant folder exists in Google Drive.
     """
     ctx = get_current_mcp_context()
+    clean_folder_name = validate_drive_text_arg(folder_name, "folder_name", max_len=255)
+    clean_parent_id = (
+        validate_drive_text_arg(parent_folder_id, "parent_folder_id", max_len=255)
+        if parent_folder_id is not None
+        else None
+    )
     async with get_mcp_session(ctx) as session:
         folder_id = await DriveManagerService.ensure_tenant_folder(
             session=session,
             tenant_id=ctx.tenant_id,
-            folder_name=folder_name,
-            parent_folder_id=parent_folder_id,
+            folder_name=clean_folder_name,
+            parent_folder_id=clean_parent_id,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
         return {
             "folder_id": folder_id,
-            "folder_name": folder_name,
-            "parent_folder_id": parent_folder_id or "",
+            "folder_name": clean_folder_name,
+            "parent_folder_id": clean_parent_id or "",
         }
 
 
@@ -64,15 +75,22 @@ async def upload_drive_file_tool(
     Uploads a file into the active tenant's Google Drive folder.
     """
     ctx = get_current_mcp_context()
-    content_bytes = base64.b64decode(content_base64)
+    clean_name = validate_drive_text_arg(name, "name", max_len=255)
+    clean_mime = validate_drive_text_arg(mime_type, "mime_type", max_len=128)
+    clean_folder_id = (
+        validate_drive_text_arg(folder_id, "folder_id", max_len=255)
+        if folder_id is not None
+        else None
+    )
+    content_bytes = decode_bounded_base64(content_base64)
     async with get_mcp_session(ctx) as session:
         record = await DriveManagerService.upload_file(
             session=session,
             tenant_id=ctx.tenant_id,
-            name=name,
+            name=clean_name,
             content=content_bytes,
-            mime_type=mime_type,
-            folder_id=folder_id,
+            mime_type=clean_mime,
+            folder_id=clean_folder_id,
             idempotency_key=idempotency_key,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
@@ -102,16 +120,17 @@ async def download_drive_file_tool(
     Downloads a tenant file from Google Drive.
     """
     ctx = get_current_mcp_context()
+    clean_file_id = validate_drive_text_arg(file_id, "file_id", max_len=255)
     async with get_mcp_session(ctx) as session:
         file_bytes, record = await DriveManagerService.download_file(
             session=session,
             tenant_id=ctx.tenant_id,
-            file_id=file_id,
+            file_id=clean_file_id,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
         return {
-            "file_id": file_id,
+            "file_id": clean_file_id,
             "name": record.name if record else None,
             "mime_type": record.mime_type if record else None,
             "size_bytes": len(file_bytes),
@@ -132,12 +151,18 @@ async def list_drive_files_tool(
     Lists tenant-scoped files stored in Google Drive.
     """
     ctx = get_current_mcp_context()
+    clean_folder_id = (
+        validate_drive_text_arg(folder_id, "folder_id", max_len=255)
+        if folder_id is not None
+        else None
+    )
+    clamped_page_size = clamp_drive_page_size(page_size)
     async with get_mcp_session(ctx) as session:
         records = await DriveManagerService.list_files(
             session=session,
             tenant_id=ctx.tenant_id,
-            folder_id=folder_id,
-            page_size=page_size,
+            folder_id=clean_folder_id,
+            page_size=clamped_page_size,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )

@@ -11,6 +11,7 @@ from app.core.timezones import iso_pkt
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
 from app.mcp.guardrails import mcp_guardrail
+from app.mcp.validation import validate_send_email_args, validate_sent_messages_query
 from app.models.connector import SentMessage
 from app.services.email_delivery_service import EmailDeliveryService
 
@@ -38,13 +39,14 @@ async def send_email_tool(
     Sends an email to the specified recipient using server-bound tenant identity.
     """
     ctx = get_current_mcp_context()
+    clean_to, clean_subject, clean_body = validate_send_email_args(to_email, subject, body_text)
     async with get_mcp_session(ctx) as session:
         result = await EmailDeliveryService.send_email(
             session=session,
             tenant_id=ctx.tenant_id,
-            to_email=to_email,
-            subject=subject,
-            body_text=body_text,
+            to_email=clean_to,
+            subject=clean_subject,
+            body_text=clean_body,
             template_name=template_name,
             template_variables=template_variables,
             idempotency_key=idempotency_key,
@@ -70,14 +72,24 @@ async def list_sent_messages_tool(
     Queries outbound sent messages log for active tenant.
     """
     ctx = get_current_mcp_context()
+    clean_status, escaped_recipient, clamped_limit, clamped_offset = validate_sent_messages_query(
+        status=status,
+        recipient_email=recipient_email,
+        limit=limit,
+        offset=offset,
+    )
     async with get_mcp_session(ctx) as session:
         stmt = select(SentMessage).where(SentMessage.tenant_id == ctx.tenant_id)
-        if status:
-            stmt = stmt.where(SentMessage.status == status.strip().lower())
-        if recipient_email:
-            stmt = stmt.where(SentMessage.recipient_email.ilike(f"%{recipient_email.strip()}%"))
+        if clean_status:
+            stmt = stmt.where(SentMessage.status == clean_status)
+        if escaped_recipient:
+            stmt = stmt.where(
+                SentMessage.recipient_email.ilike(f"%{escaped_recipient}%", escape="\\")
+            )
 
-        stmt = stmt.order_by(desc(SentMessage.created_at)).limit(limit).offset(offset)
+        stmt = (
+            stmt.order_by(desc(SentMessage.created_at)).limit(clamped_limit).offset(clamped_offset)
+        )
         result = await session.execute(stmt)
         messages = result.scalars().all()
 

@@ -279,7 +279,7 @@ async def create_test_credential(
             tenant_id=tenant_id,
             actor_id=actor_id,
             provider="google",
-            account_email=f"test.auth.{uuid.uuid4().hex[:6]}@gmail.com",
+            account_email=f"test.auth.{uuid.uuid4().hex[:6]}@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token="ya29.test_valid_access_token",
             refresh_token="1//test_valid_refresh_token",

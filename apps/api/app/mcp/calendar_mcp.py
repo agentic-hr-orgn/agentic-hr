@@ -5,13 +5,19 @@ update_calendar_event_tool, and cancel_calendar_event_tool under ADR 006 calenda
 Enforces Asia/Karachi (PKT, UTC+05:00) normalization and Google Meet link generation.
 """
 
-from datetime import datetime
 from typing import Any
 
 from app.core.timezones import iso_pkt
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
+from app.mcp.exceptions import MCPInvalidArgumentError
 from app.mcp.guardrails import mcp_guardrail
+from app.mcp.validation import (
+    parse_mcp_iso_datetime,
+    validate_calendar_attendees,
+    validate_calendar_ids,
+    validate_drive_text_arg,
+)
 from app.services.calendar_service import CalendarSchedulingService
 
 calendar_mcp_server = FastMCP(
@@ -34,14 +40,17 @@ async def get_calendar_free_busy_tool(
     Returns busy time slots for requested calendar IDs.
     """
     ctx = get_current_mcp_context()
-    dt_min = datetime.fromisoformat(time_min)
-    dt_max = datetime.fromisoformat(time_max)
+    clean_calendar_ids = validate_calendar_ids(calendar_ids)
+    dt_min = parse_mcp_iso_datetime(time_min, "time_min")
+    dt_max = parse_mcp_iso_datetime(time_max, "time_max")
+    if dt_max <= dt_min:
+        raise MCPInvalidArgumentError("Invalid time window -- time_max must be after time_min.")
 
     async with get_mcp_session(ctx) as session:
         free_busy_map = await CalendarSchedulingService.get_free_busy(
             session=session,
             tenant_id=ctx.tenant_id,
-            calendar_ids=calendar_ids,
+            calendar_ids=clean_calendar_ids,
             time_min=dt_min,
             time_max=dt_max,
             credential_id=ctx.credential_id,
@@ -79,21 +88,27 @@ async def create_calendar_event_tool(
     Creates a calendar event with Meet link.
     """
     ctx = get_current_mcp_context()
-    dt_start = datetime.fromisoformat(start_time)
-    dt_end = datetime.fromisoformat(end_time)
+    clean_title = validate_drive_text_arg(title, "title", max_len=300)
+    clean_tz = validate_drive_text_arg(timezone, "timezone", max_len=64)
+    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
+    dt_start = parse_mcp_iso_datetime(start_time, "start_time", timezone_name=clean_tz)
+    dt_end = parse_mcp_iso_datetime(end_time, "end_time", timezone_name=clean_tz)
+    if dt_end <= dt_start:
+        raise MCPInvalidArgumentError("Invalid event window -- end_time must be after start_time.")
+    clean_attendees = validate_calendar_attendees(attendees)
 
     async with get_mcp_session(ctx) as session:
         record = await CalendarSchedulingService.create_event(
             session=session,
             tenant_id=ctx.tenant_id,
-            title=title,
+            title=clean_title,
             start_time=dt_start,
             end_time=dt_end,
-            attendees=attendees,
+            attendees=clean_attendees,
             description=description,
             location=location,
-            calendar_id=calendar_id,
-            timezone=timezone,
+            calendar_id=clean_calendar_id,
+            timezone=clean_tz,
             idempotency_key=idempotency_key,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
@@ -135,21 +150,29 @@ async def update_calendar_event_tool(
     Updates calendar event details.
     """
     ctx = get_current_mcp_context()
-    dt_start = datetime.fromisoformat(start_time) if start_time else None
-    dt_end = datetime.fromisoformat(end_time) if end_time else None
+    clean_event_id = validate_drive_text_arg(event_id, "event_id", max_len=255)
+    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
+    clean_title = (
+        validate_drive_text_arg(title, "title", max_len=300) if title is not None else None
+    )
+    dt_start = parse_mcp_iso_datetime(start_time, "start_time") if start_time is not None else None
+    dt_end = parse_mcp_iso_datetime(end_time, "end_time") if end_time is not None else None
+    if dt_start is not None and dt_end is not None and dt_end <= dt_start:
+        raise MCPInvalidArgumentError("Invalid event window -- end_time must be after start_time.")
+    clean_attendees = validate_calendar_attendees(attendees)
 
     async with get_mcp_session(ctx) as session:
         record = await CalendarSchedulingService.update_event(
             session=session,
             tenant_id=ctx.tenant_id,
-            event_id=event_id,
-            calendar_id=calendar_id,
-            title=title,
+            event_id=clean_event_id,
+            calendar_id=clean_calendar_id,
+            title=clean_title,
             start_time=dt_start,
             end_time=dt_end,
             description=description,
             location=location,
-            attendees=attendees,
+            attendees=clean_attendees,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
@@ -184,17 +207,19 @@ async def cancel_calendar_event_tool(
     Cancels a calendar event.
     """
     ctx = get_current_mcp_context()
+    clean_event_id = validate_drive_text_arg(event_id, "event_id", max_len=255)
+    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
     async with get_mcp_session(ctx) as session:
         success = await CalendarSchedulingService.cancel_event(
             session=session,
             tenant_id=ctx.tenant_id,
-            event_id=event_id,
-            calendar_id=calendar_id,
+            event_id=clean_event_id,
+            calendar_id=clean_calendar_id,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
         return {
-            "event_id": event_id,
+            "event_id": clean_event_id,
             "status": "cancelled" if success else "failed",
             "success": bool(success),
         }

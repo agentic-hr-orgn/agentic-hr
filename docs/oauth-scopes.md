@@ -11,5 +11,5 @@ Note: gmail.readonly and gmail.modify are RESTRICTED - we will NOT use them. Onl
 
 ## CV Submission Design Decision
 Method A: Upload - Candidate uploads CV directly in app
-Method B: Forwarding address - candidate sends CV to agentic.hr.test.ubaid.owner+cv@gmail.com which forwards to app ingestion
+Method B: Forwarding address - candidate sends CV to `<cv-intake-address>` which forwards to app ingestion
 Restriction: No inbox-read scope, no gmail.readonly

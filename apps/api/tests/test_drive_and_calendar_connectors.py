@@ -42,7 +42,7 @@ from tests.isolation_harness import MultiTenantTestContext
 async def ensure_clean_connected_credential(
     client: httpx.AsyncClient,
     headers: dict[str, str],
-    email: str = "agentic.hr.test.ubaid.owner@gmail.com",
+    email: str = "owner@acme-tech.example",
 ) -> str:
     """Helper to ensure tenant has a connected credential with valid expiry and refresh token."""
     now = datetime.now(UTC)
@@ -519,7 +519,7 @@ async def test_11_drive_and_calendar_auth_failure_circuit_breaker(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.valid_then_trip",
             "refresh_token": "revoked_refresh_token",
@@ -717,7 +717,7 @@ async def test_14_drive_and_calendar_multi_tenant_isolation_api(
 
     # 1. Company A connects & uploads a private file
     await ensure_clean_connected_credential(
-        async_client, headers_a, email="agentic.hr.test.ubaid.owner@gmail.com"
+        async_client, headers_a, email="owner@acme-tech.example"
     )
 
     up_a = await async_client.post(
@@ -734,7 +734,7 @@ async def test_14_drive_and_calendar_multi_tenant_isolation_api(
 
     # 2. Company B connects
     await ensure_clean_connected_credential(
-        async_client, headers_b, email="company_b_owner@gmail.com"
+        async_client, headers_b, email="owner@globex-corp.example"
     )
 
     # 3. Company B attempts to list files -> must NOT contain Company A's file

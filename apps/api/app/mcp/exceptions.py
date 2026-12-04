@@ -23,3 +23,11 @@ class MCPUntrustedContextBlockedError(MCPError):
 
 class MCPFeatureDisabledError(MCPError):
     """Raised when an MCP tool targets a feature disabled by configuration."""
+
+
+class MCPTenantSuspendedError(MCPError):
+    """Raised when an MCP tool is invoked for a suspended or inactive tenant."""
+
+
+class MCPInvalidArgumentError(MCPError, ValueError):
+    """Raised when an MCP tool or execution context receives invalid or unsafe arguments."""
