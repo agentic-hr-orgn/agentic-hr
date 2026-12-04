@@ -84,9 +84,9 @@ jobs:
       - name: Run Python Dependency Audit (pip-audit)
         continue-on-error: true
         run: |
+          trap 'rm -f requirements-audit.txt' EXIT
           uv export --all-packages --no-hashes --no-emit-workspace -o requirements-audit.txt
           uvx pip-audit -r requirements-audit.txt --no-deps
-          rm -f requirements-audit.txt
 
       - name: Bootstrap Ephemeral CI Credentials
         shell: bash
@@ -154,6 +154,12 @@ jobs:
 
       - name: Build Next.js Frontend
         run: pnpm --filter @agentic-hr/web build
+
+      - name: Scan Production Next.js Bundle for Mock Auth & Bypass Leaks
+        run: pnpm --filter @agentic-hr/web scan:bundle -- .next
+
+      - name: Build Isolated E2E Next.js Bundle
+        run: pnpm --filter @agentic-hr/web build:e2e
 
       - name: Install Playwright Chromium
         run: pnpm --filter @agentic-hr/web exec playwright install --with-deps chromium

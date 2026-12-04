@@ -67,7 +67,7 @@ export async function sendTestEmail(
 ): Promise<TestEmailResult> {
   const recipient = toEmail || "agentic.hr.test.ubaid.owner@gmail.com";
   const idempotencyKey = `email-test-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-  const authHeader = formatBearerToken(authToken);
+  const authHeader = await formatBearerToken(authToken);
 
   const payload = {
     to_email: recipient,
