@@ -18,6 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.dev_identities import (
+    get_candidate1_email,
+    get_candidate2_email,
+    get_employee_email,
+    get_globex_owner_email,
+    get_hm_email,
+    get_owner_email,
+    get_recruiter_email,
+)
 from app.core.encryption import KeyConfigurationError, MissingKeyError, decode_and_validate_key
 from app.core.timezones import to_karachi
 from app.models.approval import Approval
@@ -103,7 +112,7 @@ def _build_acme_40_employees_spec() -> list[dict[str, Any]]:
         (
             "EMP-001",
             "Ubaid Qureshi",
-            "agentic.hr.test.ubaid.owner@gmail.com",
+            get_owner_email(),
             "Engineering",
             None,
             "Chief Executive Officer & Managing Director",
@@ -115,7 +124,7 @@ def _build_acme_40_employees_spec() -> list[dict[str, Any]]:
         (
             "EMP-002",
             "Sarah Jenkins",
-            "agentic.hr.test.ubaid.recruiter@gmail.com",
+            get_recruiter_email(),
             "Human Resources",
             "EMP-001",
             "VP of People & Talent",
@@ -126,7 +135,7 @@ def _build_acme_40_employees_spec() -> list[dict[str, Any]]:
         (
             "EMP-003",
             "Tariq Mahmood",
-            "agentic.hr.test.ubaid.hm@gmail.com",
+            get_hm_email(),
             "Engineering",
             "EMP-001",
             "VP of Engineering",
@@ -160,7 +169,7 @@ def _build_acme_40_employees_spec() -> list[dict[str, Any]]:
         (
             "EMP-006",
             "Zainab Ali",
-            "agentic.hr.test.ubaid.employee@gmail.com",
+            get_employee_email(),
             "Engineering",
             "EMP-003",
             "Staff Software Engineer & Backend Lead",
@@ -630,9 +639,15 @@ async def seed_acme_stage4_data(
         email_lower = emp_spec["email"].lower()
         stmt = select(Employee).where(
             Employee.tenant_id == acme_tenant.id,
-            func.lower(Employee.email) == email_lower,
+            Employee.employee_code == emp_spec["employee_code"],
         )
         emp = (await session.execute(stmt)).scalar_one_or_none()
+        if emp is None:
+            stmt_email = select(Employee).where(
+                Employee.tenant_id == acme_tenant.id,
+                func.lower(Employee.email) == email_lower,
+            )
+            emp = (await session.execute(stmt_email)).scalar_one_or_none()
         linked_user = users.get(emp_spec["email"])
         dept = departments_by_name[emp_spec["department_name"]]
 
@@ -659,6 +674,7 @@ async def seed_acme_stage4_data(
         else:
             emp.employee_code = emp_spec["employee_code"]
             emp.full_name = emp_spec["full_name"]
+            emp.email = emp_spec["email"]
             emp.phone = emp_spec["phone"]
             emp.department_id = dept.id
             emp.job_title = emp_spec["job_title"]
@@ -692,7 +708,7 @@ async def seed_acme_stage4_data(
 
     # 4. Seed sample EmployeeDocuments (including docs expiring in 30, 7, and 1 days in Asia/Karachi)
     today_pkt = to_karachi(datetime.now(UTC)).date()
-    owner_user = users.get("agentic.hr.test.ubaid.owner@gmail.com")
+    owner_user = users.get(get_owner_email())
     uploader_id = owner_user.id if owner_user else None
 
     sample_docs_spec: list[dict[str, Any]] = [
@@ -861,96 +877,55 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
         tenants[clerk_org_id] = tenant
     await session.commit()
 
-    # 3. Seed Users (ADR 006 Authorized Six Test Accounts)
+    # 3. Seed Users (RFC 2606 dev_identities or optional SEED_*_EMAIL overrides)
+    owner_email = get_owner_email()
+    recruiter_email = get_recruiter_email()
+    hm_email = get_hm_email()
+    employee_email = get_employee_email()
+    candidate1_email = get_candidate1_email()
+    candidate2_email = get_candidate2_email()
+    globex_owner_email = get_globex_owner_email()
+
     users_data = [
-        ("agentic.hr.test.ubaid.owner@gmail.com", "user_test_owner_01", "Ubaid Owner"),
-        (
-            "agentic.hr.test.ubaid.recruiter@gmail.com",
-            "user_test_recruiter_02",
-            "Ubaid Recruiter",
-        ),
-        ("agentic.hr.test.ubaid.hm@gmail.com", "user_test_hm_03", "Ubaid Hiring Manager"),
-        (
-            "agentic.hr.test.ubaid.employee@gmail.com",
-            "user_test_employee_04",
-            "Ubaid Staff Employee",
-        ),
-        (
-            "agentic.hr.test.ubaid.candidate1@gmail.com",
-            "user_test_candidate1_05",
-            "Ubaid Candidate One",
-        ),
-        (
-            "agentic.hr.test.ubaid.candidate2@gmail.com",
-            "user_test_candidate2_06",
-            "Ubaid Cross-Company Candidate Two",
-        ),
-        (
-            "agentic.hr.test.ubaid.globex_owner@gmail.com",
-            "user_test_globex_owner_07",
-            "Globex Owner",
-        ),
+        (owner_email, "user_test_owner_01", "Ubaid Owner"),
+        (recruiter_email, "user_test_recruiter_02", "Ubaid Recruiter"),
+        (hm_email, "user_test_hm_03", "Ubaid Hiring Manager"),
+        (employee_email, "user_test_employee_04", "Ubaid Staff Employee"),
+        (candidate1_email, "user_test_candidate1_05", "Ubaid Candidate One"),
+        (candidate2_email, "user_test_candidate2_06", "Ubaid Cross-Company Candidate Two"),
+        (globex_owner_email, "user_test_globex_owner_07", "Globex Owner"),
     ]
     users: dict[str, User] = {}
     for email, clerk_user_id, full_name in users_data:
-        stmt = select(User).where(User.email == email)
+        stmt = select(User).where(User.clerk_user_id == clerk_user_id)
         user = (await session.execute(stmt)).scalar_one_or_none()
+        if user is None:
+            stmt_email = select(User).where(func.lower(User.email) == email.lower())
+            user = (await session.execute(stmt_email)).scalar_one_or_none()
         if not user:
             user = User(email=email, clerk_user_id=clerk_user_id, name=full_name)
             session.add(user)
             await session.flush()
             logger.info(f"[User Created] {full_name} ({email}) -> {user.id}")
         else:
+            if user.email != email or user.name != full_name:
+                user.email = email
+                user.name = full_name
+                await session.flush()
             logger.info(f"[User Exists] {full_name} ({email}) -> {user.id}")
         users[email] = user
     await session.commit()
 
     # 4. Seed Memberships with Roles and Permission Flags
     memberships_data = [
-        ("agentic.hr.test.ubaid.owner@gmail.com", "org_acme_tech_01", "owner", True, True),
-        (
-            "agentic.hr.test.ubaid.recruiter@gmail.com",
-            "org_acme_tech_01",
-            "manager",
-            True,
-            False,
-        ),
-        ("agentic.hr.test.ubaid.hm@gmail.com", "org_acme_tech_01", "manager", False, False),
-        (
-            "agentic.hr.test.ubaid.employee@gmail.com",
-            "org_acme_tech_01",
-            "employee",
-            False,
-            False,
-        ),
-        (
-            "agentic.hr.test.ubaid.candidate1@gmail.com",
-            "org_globex_corp_02",
-            "employee",
-            False,
-            False,
-        ),
-        (
-            "agentic.hr.test.ubaid.candidate2@gmail.com",
-            "org_acme_tech_01",
-            "employee",
-            False,
-            False,
-        ),
-        (
-            "agentic.hr.test.ubaid.candidate2@gmail.com",
-            "org_globex_corp_02",
-            "manager",
-            True,
-            False,
-        ),
-        (
-            "agentic.hr.test.ubaid.globex_owner@gmail.com",
-            "org_globex_corp_02",
-            "owner",
-            True,
-            True,
-        ),
+        (owner_email, "org_acme_tech_01", "owner", True, True),
+        (recruiter_email, "org_acme_tech_01", "manager", True, False),
+        (hm_email, "org_acme_tech_01", "manager", False, False),
+        (employee_email, "org_acme_tech_01", "employee", False, False),
+        (candidate1_email, "org_globex_corp_02", "employee", False, False),
+        (candidate2_email, "org_acme_tech_01", "employee", False, False),
+        (candidate2_email, "org_globex_corp_02", "manager", True, False),
+        (globex_owner_email, "org_globex_corp_02", "owner", True, True),
     ]
 
     for email, org_id, role_key, hr_head, payroll_admin in memberships_data:
@@ -990,11 +965,11 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
     acme_tenant = tenants["org_acme_tech_01"]
     globex_tenant = tenants["org_globex_corp_02"]
 
-    owner_user = users["agentic.hr.test.ubaid.owner@gmail.com"]
-    recruiter_user = users["agentic.hr.test.ubaid.recruiter@gmail.com"]
-    hm_user = users["agentic.hr.test.ubaid.hm@gmail.com"]
-    employee_user = users["agentic.hr.test.ubaid.employee@gmail.com"]
-    cand1_user = users["agentic.hr.test.ubaid.candidate1@gmail.com"]
+    owner_user = users[owner_email]
+    recruiter_user = users[recruiter_email]
+    hm_user = users[hm_email]
+    employee_user = users[employee_email]
+    cand1_user = users[candidate1_email]
 
     # 4b. Seed Acme Tech security settings: single-owner synthetic demo disables maker-checker;
     # Globex Corp deliberately has no override so maker_checker_enforced=True (fail-closed).

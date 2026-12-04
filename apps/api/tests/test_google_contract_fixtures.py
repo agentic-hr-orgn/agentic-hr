@@ -66,11 +66,11 @@ async def test_gmail_contract_send_success() -> None:
     fake_client = FakeGmailService()
 
     message = EmailMessage(
-        to_email="agentic.hr.test.ubaid.candidate1@gmail.com",
+        to_email="candidate1@globex-corp.example",
         subject="Interview Invitation: Python Engineer",
         body_text="Dear Candidate, please join tomorrow.",
         body_html="<p>Dear Candidate, please join tomorrow.</p>",
-        sender_email="agentic.hr.test.ubaid.owner@gmail.com",
+        sender_email="owner@acme-tech.example",
     )
 
     real_result = await real_client.send_email(message, access_token="mock_bearer_token_123")
@@ -91,7 +91,7 @@ async def test_gmail_contract_send_success() -> None:
     parsed_mime = email.message_from_bytes(raw_bytes)
     assert parsed_mime.is_multipart()
     assert parsed_mime.get_content_type() == "multipart/alternative"
-    assert parsed_mime["To"] == "agentic.hr.test.ubaid.candidate1@gmail.com"
+    assert parsed_mime["To"] == "candidate1@globex-corp.example"
     assert parsed_mime["Subject"] == "Interview Invitation: Python Engineer"
 
     # 3. Verify Fake-to-Real return contract parity
@@ -436,7 +436,7 @@ async def test_calendar_contract_event_lifecycle_and_meet_link() -> None:
         description="Round 1 Screening",
         start_time=start_dt,
         end_time=end_dt,
-        attendees=["agentic.hr.test.ubaid.candidate1@gmail.com"],
+        attendees=["candidate1@globex-corp.example"],
     )
 
     real_evt = await real_client.create_event(event_spec, access_token="tok")

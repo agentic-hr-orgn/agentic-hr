@@ -395,7 +395,7 @@ async def test_04_readiness_gating_launch_idempotency_and_rbac(
         headers=owner_headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": [
                 "https://www.googleapis.com/auth/gmail.send",
                 "https://www.googleapis.com/auth/drive.file",

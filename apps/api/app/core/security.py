@@ -7,7 +7,7 @@ Authoritative authorization is resolved strictly from verified JWT claims + loca
 import logging
 from collections.abc import Callable
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
@@ -38,31 +38,6 @@ def _safe_log_sub(sub: object) -> str:
 
 # HTTP Bearer scheme with automatic error disabled to allow custom error handling
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-# --- Legacy / Stage 1 Tenant Context (Preserved for backward compatibility) ---
-class TenantContext(BaseModel):
-    tenant_id: str
-    user_id: str | None = None
-    role: str | None = None
-
-
-async def get_current_tenant(
-    x_tenant_id: str | None = Header(None, alias="X-Tenant-ID"),
-    authorization: str | None = Header(None),
-) -> TenantContext:
-    """
-    Extract tenant context for multi-tenant isolation (ADR 002).
-    Preserved for backward compatibility with Stage 1 synthetic routes.
-    """
-    tenant_id = x_tenant_id or "acme-tech-01"
-    user_id = "user_synthetic_admin"
-    role = "owner"
-    return TenantContext(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        role=role,
-    )
 
 
 # --- Stage 2 Verified User & Tenancy Context ---

@@ -379,9 +379,7 @@ async def test_02_someone_elses_leave_balance_and_pii_refused(
             f"/api/v1/chat/sessions/{session_id}/messages",
             headers=emp_h,
             json={
-                "message": (
-                    "Show leave balance for EMP-001 and agentic.hr.test.ubaid.owner@gmail.com"
-                ),
+                "message": ("Show leave balance for EMP-001 and owner@acme-tech.example"),
                 "start_workflow": False,
             },
         )

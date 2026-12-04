@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from temporalio.client import Client
 
 from app.core.config import settings
+from app.core.dev_identities import DEFAULT_CANDIDATE1_EMAIL
 from app.core.security import AuthenticatedUserContext, require_role
 from app.workflows import SampleOnboardingWorkflow
 
@@ -20,7 +21,7 @@ class WorkflowTriggerRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     candidate_name: str = "Alex Mercer"
-    candidate_email: str = "agentic.hr.test.ubaid.candidate1@gmail.com"
+    candidate_email: str = DEFAULT_CANDIDATE1_EMAIL
 
 
 class WorkflowTriggerResponse(BaseModel):

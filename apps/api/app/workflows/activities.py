@@ -14,6 +14,13 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from app.core.config import settings
+from app.core.dev_identities import (
+    get_employee_email,
+    get_hm_email,
+    get_owner_email,
+    get_recruiter_email,
+    get_role_email,
+)
 from app.db.session import AsyncSessionLocal
 from app.integrations.base import CalendarEvent, EmailMessage, GmailDeliveryError
 from app.integrations.factory import get_calendar_service, get_email_service
@@ -77,7 +84,7 @@ async def send_welcome_notification(candidate_name: str, candidate_email: str) -
             "into our autonomous recruiting workflow (DocuVerify & Screener).\n\n"
             "Best regards,\nRecruitment Team\nAcme Tech Solutions"
         ),
-        sender_email="agentic.hr.test.ubaid.recruiter@gmail.com",
+        sender_email=get_recruiter_email(),
     )
 
     result = await email_service.send_email(message)
@@ -106,8 +113,8 @@ async def schedule_interview_activity(candidate_name: str, candidate_email: str)
         end_time=end_time,
         attendees=[
             candidate_email,
-            "agentic.hr.test.ubaid.hm@gmail.com",
-            "agentic.hr.test.ubaid.recruiter@gmail.com",
+            get_hm_email(),
+            get_recruiter_email(),
         ],
         description="Autonomous initial candidate screening and rubric evaluation discussion.",
         location="Google Meet",
@@ -144,7 +151,7 @@ async def notify_changes_requested_activity(
             f"Please visit the Agentic HR correction page to update and resubmit your draft.\n\n"
             f"Best regards,\nAgentic HR Workforce Governance"
         ),
-        sender_email="agentic.hr.test.ubaid.recruiter@gmail.com",
+        sender_email=get_recruiter_email(),
     )
     return await email_service.send_email(message)
 
@@ -166,14 +173,14 @@ async def notify_approval_decision_activity(
     email_service = get_email_service()
 
     message = EmailMessage(
-        to_email="agentic.hr.test.ubaid.employee@gmail.com",
+        to_email=get_employee_email(),
         subject=f"Approval Request #{approval_id[:8]} - Decision: {decision.upper()}",
         body_text=(
             f"Your approval request #{approval_id} has reached a terminal decision: {decision.upper()}.\n\n"
             f"Details / Remarks: {reason or 'None'}\n\n"
             f"Best regards,\nAgentic HR Workforce Governance"
         ),
-        sender_email="agentic.hr.test.ubaid.owner@gmail.com",
+        sender_email=get_owner_email(),
     )
     return await email_service.send_email(message)
 
@@ -195,7 +202,7 @@ async def notify_resubmitted_activity(
     email_service = get_email_service()
 
     message = EmailMessage(
-        to_email=f"agentic.hr.test.ubaid.{approver_role}@gmail.com",
+        to_email=get_role_email(approver_role),
         subject=f"Corrected Approval Request #{approval_id[:8]} Ready for Review (Round {revision})",
         body_text=(
             f"Approval request #{approval_id} has been updated and resubmitted by the requester.\n\n"
@@ -204,7 +211,7 @@ async def notify_resubmitted_activity(
             f"Please review the updated submission in your Approvals Inbox.\n\n"
             f"Best regards,\nAgentic HR Automated Dispatcher"
         ),
-        sender_email="agentic.hr.test.ubaid.recruiter@gmail.com",
+        sender_email=get_recruiter_email(),
     )
     return await email_service.send_email(message)
 

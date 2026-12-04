@@ -23,6 +23,7 @@ from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.dev_identities import get_owner_email
 from app.integrations.base import EmailMessage
 from app.integrations.fake.fake_gmail import FakeGmailService
 from app.models.outbox import OutboxEvent
@@ -94,7 +95,7 @@ class FakeEventDispatcher:
                 )
             payload = event.event_payload
             subject = f"[Action Required] Approval {event.event_type}: {payload.get('approval_type', 'General')}"
-            recipient = payload.get("approver_email") or "agentic.hr.test.ubaid.owner@gmail.com"
+            recipient = payload.get("approver_email") or get_owner_email()
             await self.email_service.send_email(
                 EmailMessage(
                     to_email=recipient,

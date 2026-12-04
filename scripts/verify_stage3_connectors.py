@@ -5,7 +5,7 @@ Dual-Mode CLI Tool: Validates all Stage 3 Google Workspace Connectors end-to-end
 
 Modes:
   --mode fake : Offline validation using in-memory Fake service adapters and synthetic credentials.
-  --mode real : Live validation against authorized test account (agentic.hr.test.ubaid.owner@gmail.com)
+  --mode real : Live validation against authorized test account (<owner-test-account>)
                 under ADR-006 scopes (gmail.send, drive.file, calendar.events).
 
 Verification Flow:
@@ -37,6 +37,7 @@ if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
 from app.core.config import settings
+from app.core.dev_identities import get_candidate1_email, get_hm_email, get_owner_email
 from app.db.session import AsyncSessionLocal
 from app.integrations.google.calendar_client import get_karachi_tz
 from app.models.audit_log import AuditLog
@@ -56,7 +57,7 @@ from sqlalchemy import select
 
 ACME_TENANT_ID = uuid.UUID("b4ec4ca5-f07b-4f61-82a9-ab78b8252496")
 TEST_OWNER_USER_ID = uuid.UUID("e7b426fa-a294-4704-a4ad-b316f0ea3630")
-TEST_OWNER_EMAIL = "agentic.hr.test.ubaid.owner@gmail.com"
+TEST_OWNER_EMAIL = get_owner_email()
 ADR006_SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/drive.file",
@@ -348,8 +349,8 @@ async def run_milestone_a_verification(mode: str) -> None:
             start_time=interview_start,
             end_time=interview_end,
             attendees=[
-                "agentic.hr.test.ubaid.candidate1@gmail.com",
-                "agentic.hr.test.ubaid.hm@gmail.com",
+                get_candidate1_email(),
+                get_hm_email(),
             ],
             description="Milestone A Technical Interview via Google Meet",
             location="Google Meet",

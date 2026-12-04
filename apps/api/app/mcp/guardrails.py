@@ -24,14 +24,16 @@ logger = logging.getLogger("agentic_hr.mcp.guardrails")
 
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
 
-DEFAULT_MUTATING_ALLOWED_ROLES: tuple[str, ...] = ("owner", "manager")
+DEFAULT_PRIVILEGED_ROLES: tuple[str, ...] = ("owner", "manager")
+DEFAULT_MUTATING_ALLOWED_ROLES: tuple[str, ...] = DEFAULT_PRIVILEGED_ROLES
 
 
 def mcp_guardrail(
     tool_name: str,
     *,
     is_write: bool = False,
-    allowed_roles: tuple[str, ...] = DEFAULT_MUTATING_ALLOWED_ROLES,
+    allowed_roles: tuple[str, ...] = DEFAULT_PRIVILEGED_ROLES,
+    require_privileged: bool = True,
 ) -> Callable[[F], F]:
     """
     Authoritative security guardrail decorator for FastMCP tools.
@@ -53,28 +55,42 @@ def mcp_guardrail(
                     )
                 except ToolAuthorizationError as exc:
                     logger.warning(
-                        f"[MCP Untrusted Block] Tool '{tool_name}' blocked in untrusted context "
-                        f"for tenant '{ctx.tenant_id}': {exc}"
+                        "[MCP Untrusted Block] tenant_id=%s user_id=%s tool_name=%s",
+                        ctx.tenant_id,
+                        ctx.user_id,
+                        tool_name,
                     )
                     raise MCPUntrustedContextBlockedError(str(exc)) from exc
 
-            # 3. Role-Based Access Control (RBAC)
-            if is_write:
-                is_authorized = (ctx.role in allowed_roles) or bool(ctx.is_hr_head)
+            # 3. Role-Based Access Control (RBAC) across both read and write tools
+            if is_write or require_privileged:
+                is_authorized = (
+                    (ctx.role in allowed_roles)
+                    or bool(ctx.is_hr_head)
+                    or bool(ctx.is_payroll_admin)
+                )
                 if not is_authorized:
                     logger.warning(
-                        f"[MCP RBAC Denied] User '{ctx.user_id}' with role '{ctx.role}' "
-                        f"(hr_head={ctx.is_hr_head}) denied access to mutating tool '{tool_name}'."
+                        "[MCP RBAC Denied] tenant_id=%s user_id=%s tool_name=%s",
+                        ctx.tenant_id,
+                        ctx.user_id,
+                        tool_name,
                     )
+                    kind = "mutating" if is_write else "read"
                     raise MCPPermissionDeniedError(
-                        f"Role '{ctx.role}' is not authorized to execute mutating tool '{tool_name}'. "
-                        f"Requires role in {allowed_roles} or is_hr_head=True."
+                        f"Role '{ctx.role}' is not authorized to execute {kind} tool '{tool_name}' -- "
+                        f"requires role in {allowed_roles}, is_hr_head=True, or is_payroll_admin=True."
                     )
 
             # 4. Proceed with guarded tool invocation
             return await func(*args, **kwargs)
 
-        wrapper.__mcp_guardrail__ = {"tool": tool_name, "is_write": is_write}  # type: ignore[attr-defined]
+        wrapper.__mcp_guardrail__ = {  # type: ignore[attr-defined]
+            "tool": tool_name,
+            "is_write": is_write,
+            "require_privileged": require_privileged,
+            "allowed_roles": allowed_roles,
+        }
         return wrapper  # type: ignore[return-value]
 
     return decorator

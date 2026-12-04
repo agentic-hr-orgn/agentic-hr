@@ -243,13 +243,13 @@ async def test_cross_tenant_isolation_acme_vs_globex():
             acme_emails = [u["email"] for u in acme_users]
 
             assert len(acme_emails) == 5
-            assert "agentic.hr.test.ubaid.owner@gmail.com" in acme_emails
-            assert "agentic.hr.test.ubaid.recruiter@gmail.com" in acme_emails
-            assert "agentic.hr.test.ubaid.hm@gmail.com" in acme_emails
-            assert "agentic.hr.test.ubaid.employee@gmail.com" in acme_emails
-            assert "agentic.hr.test.ubaid.candidate2@gmail.com" in acme_emails
+            assert "owner@acme-tech.example" in acme_emails
+            assert "recruiter@acme-tech.example" in acme_emails
+            assert "hm@acme-tech.example" in acme_emails
+            assert "employee@acme-tech.example" in acme_emails
+            assert "candidate2@acme-tech.example" in acme_emails
             # Globex-only candidate1 must NOT be visible
-            assert "agentic.hr.test.ubaid.candidate1@gmail.com" not in acme_emails
+            assert "candidate1@globex-corp.example" not in acme_emails
 
         # 2. Globex context
         async with conn.transaction():
@@ -258,12 +258,12 @@ async def test_cross_tenant_isolation_acme_vs_globex():
             globex_emails = [u["email"] for u in globex_users]
 
             assert len(globex_emails) == 3
-            assert "agentic.hr.test.ubaid.candidate1@gmail.com" in globex_emails
-            assert "agentic.hr.test.ubaid.candidate2@gmail.com" in globex_emails
-            assert "agentic.hr.test.ubaid.globex_owner@gmail.com" in globex_emails
+            assert "candidate1@globex-corp.example" in globex_emails
+            assert "candidate2@acme-tech.example" in globex_emails
+            assert "owner@globex-corp.example" in globex_emails
             # Acme employees must NOT be visible in Globex
-            assert "agentic.hr.test.ubaid.owner@gmail.com" not in globex_emails
-            assert "agentic.hr.test.ubaid.recruiter@gmail.com" not in globex_emails
+            assert "owner@acme-tech.example" not in globex_emails
+            assert "recruiter@acme-tech.example" not in globex_emails
     finally:
         await conn.close()
 
@@ -283,16 +283,16 @@ async def test_multi_company_candidate_visibility():
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.tenant_id', $1::text, true)", str(acme_id))
             acme_cand = await conn.fetchval(
-                "SELECT email FROM public.users WHERE email = 'agentic.hr.test.ubaid.candidate2@gmail.com'"
+                "SELECT email FROM public.users WHERE email = 'candidate2@acme-tech.example'"
             )
-            assert acme_cand == "agentic.hr.test.ubaid.candidate2@gmail.com"
+            assert acme_cand == "candidate2@acme-tech.example"
 
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.tenant_id', $1::text, true)", str(globex_id))
             globex_cand = await conn.fetchval(
-                "SELECT email FROM public.users WHERE email = 'agentic.hr.test.ubaid.candidate2@gmail.com'"
+                "SELECT email FROM public.users WHERE email = 'candidate2@acme-tech.example'"
             )
-            assert globex_cand == "agentic.hr.test.ubaid.candidate2@gmail.com"
+            assert globex_cand == "candidate2@acme-tech.example"
     finally:
         await conn.close()
 

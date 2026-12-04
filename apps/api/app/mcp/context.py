@@ -7,14 +7,23 @@ from server-managed state rather than trusting raw LLM arguments.
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar, Token
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import AsyncSessionLocal
-from app.mcp.exceptions import MCPContextMissingError
+from app.mcp.exceptions import (
+    MCPContextMissingError,
+    MCPInvalidArgumentError,
+    MCPTenantSuspendedError,
+)
 from app.models.tenant import set_tenant_context
+from app.models.tenant_entity import Tenant
+
+ALLOWED_MCP_ROLES: frozenset[str] = frozenset({"owner", "manager", "employee"})
 
 
 class MCPExecutionContext(BaseModel):
@@ -27,12 +36,22 @@ class MCPExecutionContext(BaseModel):
 
     tenant_id: UUID
     user_id: UUID
-    role: str = "employee"  # "owner", "manager", "employee"
+    role: Literal["owner", "manager", "employee"] = "employee"
     is_hr_head: bool = False
     is_payroll_admin: bool = False
     untrusted_context: bool = False  # Rule 6: True when processing external CVs, emails, etc.
     credential_id: UUID | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
+
+    def __init__(self, **data: Any) -> None:
+        if "role" in data:
+            raw_role = data["role"]
+            if type(raw_role) is not str or raw_role not in ALLOWED_MCP_ROLES:
+                raise MCPInvalidArgumentError(
+                    f"Invalid MCPExecutionContext role {raw_role!r} -- "
+                    f"expected one of: {', '.join(sorted(ALLOWED_MCP_ROLES))}."
+                )
+        super().__init__(**data)
 
 
 current_mcp_context: ContextVar[MCPExecutionContext | None] = ContextVar(
@@ -85,6 +104,23 @@ async def get_mcp_session(
             str(effective_ctx.tenant_id),
             str(effective_ctx.user_id),
         )
+        tenant_row = (
+            await session.execute(
+                select(Tenant.is_suspended, Tenant.status).where(
+                    Tenant.id == effective_ctx.tenant_id
+                )
+            )
+        ).one_or_none()
+        if (
+            tenant_row is None
+            or bool(tenant_row.is_suspended)
+            or str(tenant_row.status).strip().lower() == "suspended"
+        ):
+            await session.rollback()
+            raise MCPTenantSuspendedError(
+                f"Tenant '{effective_ctx.tenant_id}' is suspended or inactive -- "
+                "MCP tool execution blocked."
+            )
         try:
             yield session
             await session.commit()

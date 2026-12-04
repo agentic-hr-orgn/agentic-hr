@@ -316,7 +316,7 @@ apps\api\tests\test_model_gateway.py::test_21_unknown_cost_is_strictly_none PASS
 - Target database: `settings.MIGRATION_DATABASE_URL` (`localhost:5432/agentic_hr`).
 - Output:
   - 2 Tenants: Acme Tech Solutions (`org_acme_tech_01`), Globex Corporation (`org_globex_corp_02`).
-  - 7 Users: Authorized ADR 006 test accounts (`agentic.hr.test.ubaid.*`).
+  - 7 Users: Authorized ADR 006 synthetic test accounts (`@acme-tech.example` / `@globex-corp.example`, configurable via `SEED_*_EMAIL`).
   - 8 Memberships: Multi-tenant assignments with explicit role and permission flags.
   - 5 Approvals: Multi-company seeded approvals across all 4 approval types.
 - Idempotency: Verified safe and repeatable with zero constraint errors.

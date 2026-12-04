@@ -35,7 +35,7 @@ The application is built on a decoupled, multi-tenant vertical-slice architectur
 Before writing code, altering configuration, or proposing architectural changes, future coding agents **MUST**:
 1. Read `CLAUDE.md` and this `AGENTS.md` file.
 2. Read all existing ADR documents in `docs/adr/`.
-3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 007).
+3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 010).
 4. Query user permission before altering host environments or launching standalone background processes.
 5. In planning mode (`/plan`), create a detailed implementation plan artifact and obtain explicit user approval before modifying code or files.
 
@@ -66,14 +66,16 @@ Only the following minimum scopes are permitted:
 - `gmail.modify`
 - `mail.google.com`
 
-### Temporary V1 Testing Account Setup (ADR 006)
-- Six dedicated test accounts are authorized under Google Auth Platform:
-  1. `agentic.hr.test.ubaid.owner@gmail.com`
-  2. `agentic.hr.test.ubaid.recruiter@gmail.com`
-  3. `agentic.hr.test.ubaid.hm@gmail.com`
-  4. `agentic.hr.test.ubaid.employee@gmail.com`
-  5. `agentic.hr.test.ubaid.candidate1@gmail.com`
-  6. `agentic.hr.test.ubaid.candidate2@gmail.com`
+### Temporary V1 Testing Account Setup (ADR 006 & P3-07)
+- Synthetic development and CI identities default to RFC 2606 `.example` domains via `apps/api/app/core/dev_identities.py`:
+  1. `owner@acme-tech.example` (override: `SEED_OWNER_EMAIL`)
+  2. `recruiter@acme-tech.example` (override: `SEED_RECRUITER_EMAIL`)
+  3. `hm@acme-tech.example` (override: `SEED_HM_EMAIL`)
+  4. `employee@acme-tech.example` (override: `SEED_EMPLOYEE_EMAIL`)
+  5. `candidate1@globex-corp.example` (override: `SEED_CANDIDATE1_EMAIL`)
+  6. `candidate2@acme-tech.example` (override: `SEED_CANDIDATE2_EMAIL`)
+  7. `owner@globex-corp.example` (override: `SEED_GLOBEX_OWNER_EMAIL`)
+- `SEED_*_EMAIL` overrides are permitted only in `development` / `test` (`dev_identities.py` fails closed with `RuntimeError` if set outside non-production). For optional local OAuth testing, configure your `<owner-test-account>` via `.env` (never commit personal addresses).
 - Do not assume a managed Google Workspace domain or Admin Directory API is available.
 
 ---
@@ -121,7 +123,7 @@ agentic-hr/
 │   └── workflows/
 │       └── ci.yml             # Monorepo CI workflow
 ├── docs/
-│   ├── adr/                   # Architecture Decision Records (001 - 007)
+│   ├── adr/                   # Architecture Decision Records (001 - 010)
 │   ├── oauth-scopes.md        # OAuth scope whitelist & CV ingestion policy
 │   └── synthetic-data-plan.md # Acme Tech Solutions synthetic dataset kit
 ├── apps/
@@ -133,7 +135,7 @@ agentic-hr/
 │   │   └── src/app/           # App Router layout & pages
 │   └── api/                   # FastAPI Backend Service (Python 3.13 + uv)
 │       ├── pyproject.toml     # Member pyproject.toml
-│       ├── alembic/versions/  # Migrations 0001 - 0013 (RLS + security_invoker views)
+│       ├── alembic/versions/  # Migrations 0001 - 0021 (see apps/api/alembic/versions/)
 │       ├── app/
 │       │   ├── main.py        # FastAPI entry point
 │       │   ├── worker.py      # Temporal + OutboxPublisherWorker entrypoint
@@ -208,12 +210,30 @@ pnpm --filter @agentic-hr/web dev
 
 ---
 
-## 11. Current Stage: Stages 1–7 Complete (`v0.7-stage7-policy-brain-helpdesk-verified`) — Next: Stage 8
-- **Stage 1 (Platform Skeleton)**: Monorepo, Next.js 16, FastAPI, Docker Postgres/Redis/Temporal complete.
-- **Stage 2 (Governance Core + Pass 1 Hardening)**: Forced RLS, Migration `0013` (`security_invoker` alias views, `audit_logs` TRUNCATE trigger, `outbox_due_tenant_ids`), atomic `IdempotencyGate`, AES-256-GCM envelope encryption, Temporal approvals, ADR 007 4-tier `ModelGateway`.
-- **Stage 3 (Milestone A Connectors + Pass 2 Hardening)**: Google Workspace connectors (Gmail, Sheets, Drive, Calendar), 13 `@mcp_guardrail` FastMCP tools, durable 401 circuit-breaker persistence across HTTP & MCP, `Asia/Karachi` timezone standardization (`app.core.timezones`), and enterprise Live/Standby Next.js 16 UI.
-- **Stage 4 (Milestone B — Phase 0: Onboarding Wizard, Employees & Encrypted Record Keeper)**: Migrations `0014` & `0015` (6 forced-RLS tables, `pub_employees` & `pub_documents_expiring` secure views, `document_scan_tenant_ids`), 4-field AAD AES-256-GCM PII crypto, two-phase `.xlsx` importer, resumable 5-step onboarding wizard & PKT launch, cycle-safe org chart, per-employee document vault (`google_drive`/`local`), daily PKT 30/7/1-day Temporal expiry scan & notification bell (`v0.4-stage4-hardened`, `docs/stage-4-verification.md`).
-- **Stage 5 (Policy Ingestion & Bilingual Search — RAG Foundation)**: Migration `0016` (`pg_trgm`, 768D HNSW `VECTOR(768)`, GIN `'simple'` FTS, Forced RLS), ADR 008 bilingual Urdu/English normalizer, permissive PDF/DOCX/TXT parser & clause-aware chunker, `ModelGateway.embed_texts` (`gemini-embedding-001`), sandboxed Temporal ingestion, Stage 2 `policy.publish` versioning, hybrid RRF + reranker retrieval (`POST /api/v1/policies/search`), Next.js 16 3-tab Policy Brain UI, and 18-question Gold Set (`Recall@5 >= 90%`) (`v0.5-stage5-rag-verified`, `docs/stage-5-verification.md`).
-- **Stage 6 (Leave and Attendance)**: Migration `0017` (8 forced-RLS tables, `pub_attendance` & `pub_leave` secure views, immutable `leave_ledger`), ADR 009 double-entry accounting & `SELECT ... FOR UPDATE` balance locking, pure `check_leave` policy engine, Temporal accrual/carry-forward & `LeaveRequestWorkflow`, bilingual AI leave intake, self check-in, manager daily grid, two-phase Excel attendance import, gap-checked month lock & Stage 2 `attendance.post_lock_edit` approval hook, Google Sheets `Leave Tracker` & `Attendance` sync, 3-month deterministic seed, and Next.js 16 `/leave` & `/attendance` workspaces (`v0.6-stage6-leave-attendance-verified`, `docs/stage-6-verification.md`).
-- **Stage 7 (Policy Brain Grounded Q&A & Internal HR/IT Helpdesk)**: Migration `0018` (6 forced-RLS tables, `pub_ticket_summary` view, `doc_scope` separation), ADR 010 self-correcting LangGraph RAG pipeline (`<= 2` reformulations, `<= 1` citation regen), 6 server-session-bound tools, pure-Python citation verifier, 6 security guardrails & 18-question CI/real-model eval harness, Helpdesk KB & `TicketSLAWorkflow` ticketing, and Next.js 16 `/chat`, `/policy-gaps`, `/helpdesk`, and `/policies/[id]/preview` citation deep-linking (`v0.7-stage7-policy-brain-helpdesk-verified`, `docs/stage-7-verification.md`).
+## 11. Current Stage, Sprint 1 Invariants & Locked 14-Stage Roadmap
+
+### Sprint 1 Hardening Invariants (Complete)
+- **Required `ENVIRONMENT`**: `ENVIRONMENT` has no default and must be set explicitly (`development`, `test`, `staging`, `production`); `USE_FAKE_INTEGRATIONS=true` and mock tokens are restricted to dev/test and stripped from `.next` builds.
+- **Zero Hardcoded Credentials or Personal Identifiers**: Database roles and local secrets are provisioned via `scripts/provision_db_roles.py` and `scripts/bootstrap_env.py`; synthetic dev identities use RFC 2606 `.example` domains (`dev_identities.py`) with `SEED_*_EMAIL` forbidden outside non-production.
+- **Forced RLS & Explicit Least-Privilege Grants**: Migrations `0001`–`0021` enforce Forced RLS, `security_invoker` views, and explicit per-table grants (no blanket default ACLs); `tenant_security_settings.maker_checker_enforced` defaults to `True`.
+- **Unified MCP Security Boundary**: Every FastMCP tool (all 13 read + write tools) enforces `@mcp_guardrail(require_privileged=True)`, Rule 6 untrusted-context blocking on writes, `get_mcp_session` tenant kill-switch verification (`is_suspended` / `status='suspended'`), and strict input + tenant ownership validation (`app/mcp/validation.py`).
+
+### Locked 14-Stage Roadmap
+| Stage | Name | Status |
+| :--- | :--- | :--- |
+| Stage 1 | Platform Skeleton | Complete |
+| Stage 2 | Governance Core + Pass 1 Hardening | Complete |
+| Stage 3 | Milestone A Connectors + Pass 2 Hardening | Complete |
+| Stage 4 | Onboarding Wizard, Employees & Encrypted Record Keeper | Complete (`v0.4-stage4-hardened`) |
+| Stage 5 | Policy Ingestion & Bilingual Search (RAG Foundation) | Complete (`v0.5-stage5-rag-verified`) |
+| Stage 6 | Leave and Attendance | Complete (`v0.6-stage6-leave-attendance-verified`) |
+| Stage 7 | Policy Brain Grounded Q&A & Internal HR/IT Helpdesk | Complete (`v0.7-stage7-policy-brain-helpdesk-verified`) |
+| Stage 8 | Recruitment (DocuVerify, Screener, Code Tester, Job Poster, HireFlow) | **Next** |
+| Stage 9 | Training and Performance | Planned |
+| Stage 10 | Payroll | Planned |
+| Stage 11 | Compliance and Complaints | Planned |
+| Stage 12 | Dashboards and Reports | Planned |
+| Stage 13 | QA and Security | Planned |
+| Stage 14 | Deploy (including dedicated Docling OCR worker container) | Planned |
+
 - **Next Stage**: **Stage 8 (Recruitment)**.

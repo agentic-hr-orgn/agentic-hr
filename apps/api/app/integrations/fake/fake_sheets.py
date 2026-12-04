@@ -1,5 +1,11 @@
 from typing import Any, ClassVar
 
+from app.core.dev_identities import (
+    get_employee_email,
+    get_hm_email,
+    get_owner_email,
+    get_recruiter_email,
+)
 from app.integrations.base import SheetsService
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
@@ -33,7 +39,7 @@ class FakeSheetsService(SheetsService):
             {
                 "employee_id": "EMP-001",
                 "name": "Ubaid Qureshi (Owner)",
-                "email": "agentic.hr.test.ubaid.owner@gmail.com",
+                "email": get_owner_email(),
                 "department": "Executive",
                 "role": "Company Owner & Admin",
                 "status": "Active",
@@ -41,7 +47,7 @@ class FakeSheetsService(SheetsService):
             {
                 "employee_id": "EMP-002",
                 "name": "Sarah Jenkins (Recruiter)",
-                "email": "agentic.hr.test.ubaid.recruiter@gmail.com",
+                "email": get_recruiter_email(),
                 "department": "HR",
                 "role": "Talent Acquisition Lead",
                 "status": "Active",
@@ -49,7 +55,7 @@ class FakeSheetsService(SheetsService):
             {
                 "employee_id": "EMP-003",
                 "name": "Tariq Mahmood (Hiring Manager)",
-                "email": "agentic.hr.test.ubaid.hm@gmail.com",
+                "email": get_hm_email(),
                 "department": "Engineering",
                 "role": "VP of Engineering",
                 "status": "Active",
@@ -57,7 +63,7 @@ class FakeSheetsService(SheetsService):
             {
                 "employee_id": "EMP-004",
                 "name": "Zainab Ali (Employee)",
-                "email": "agentic.hr.test.ubaid.employee@gmail.com",
+                "email": get_employee_email(),
                 "department": "Engineering",
                 "role": "Senior Full-Stack Engineer",
                 "status": "Active",

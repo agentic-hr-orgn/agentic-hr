@@ -7,14 +7,14 @@ We therefore adopted a temporary V1 testing arrangement.
 
 ### 1. Current Google testing accounts
 
-We have six separate real Gmail test accounts:
+We have six separate dedicated Google testing slots (defaulting to RFC 2606 `.example` addresses in source and optionally overridden locally via `SEED_*_EMAIL` env vars for live OAuth testing):
 
-- agentic.hr.test.ubaid.owner@gmail.com
-- agentic.hr.test.ubaid.recruiter@gmail.com
-- agentic.hr.test.ubaid.hm@gmail.com
-- agentic.hr.test.ubaid.employee@gmail.com
-- agentic.hr.test.ubaid.candidate1@gmail.com
-- agentic.hr.test.ubaid.candidate2@gmail.com
+- `<owner-test-account>` (`SEED_OWNER_EMAIL`, default `owner@acme-tech.example`)
+- `<recruiter-test-account>` (`SEED_RECRUITER_EMAIL`, default `recruiter@acme-tech.example`)
+- `<hm-test-account>` (`SEED_HM_EMAIL`, default `hm@acme-tech.example`)
+- `<employee-test-account>` (`SEED_EMPLOYEE_EMAIL`, default `employee@acme-tech.example`)
+- `<candidate1-test-account>` (`SEED_CANDIDATE1_EMAIL`, default `candidate1@globex-corp.example`)
+- `<candidate2-test-account>` (`SEED_CANDIDATE2_EMAIL`, default `candidate2@acme-tech.example`)
 
 These are independent Google Accounts, not Google Workspace mailboxes.
 

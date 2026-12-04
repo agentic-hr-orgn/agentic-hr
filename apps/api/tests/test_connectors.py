@@ -75,7 +75,7 @@ async def cleanup_test_state():
 async def ensure_clean_connected_credential(
     client: httpx.AsyncClient,
     headers: dict[str, str],
-    email: str = "agentic.hr.test.ubaid.owner@gmail.com",
+    email: str = "owner@acme-tech.example",
 ) -> str:
     """Ensures an active, connected Google connector credential exists."""
     resp = await client.post(
@@ -110,7 +110,7 @@ async def test_01_store_credentials_envelope_encryption(
             session=session,
             tenant_id=tenant_id,
             provider="google",
-            account_email="agentic.hr.test.ubaid.owner@gmail.com",
+            account_email="owner@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token=raw_access,
             refresh_token=raw_refresh,
@@ -248,7 +248,7 @@ async def test_05_read_only_switch_blocks_write_operations(
     # 1. Connect a test credential
     conn_payload = {
         "provider": "google",
-        "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+        "account_email": "owner@acme-tech.example",
         "scopes": ["gmail.send", "drive.file", "calendar.events"],
         "access_token": "ya29.valid_test_token",
         "refresh_token": "1//valid_refresh_token",
@@ -270,7 +270,7 @@ async def test_05_read_only_switch_blocks_write_operations(
 
     # 3. Attempting to send email must return HTTP 403 Forbidden
     send_payload = {
-        "to_email": "agentic.hr.test.ubaid.candidate1@gmail.com",
+        "to_email": "candidate1@globex-corp.example",
         "subject": "Blocked by Read-Only",
         "body_text": "This should not be sent.",
         "credential_id": cred_id,
@@ -313,7 +313,7 @@ async def test_06_automatic_needs_reconnect_on_401(
     # 1. Connect test credential
     conn_payload = {
         "provider": "google",
-        "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+        "account_email": "owner@acme-tech.example",
         "scopes": ["gmail.send", "drive.file", "calendar.events"],
         "access_token": "ya29.auth_expired_test_token",
     }
@@ -377,14 +377,14 @@ async def test_07_idempotent_email_send_and_sent_messages_log(
         headers={"Authorization": f"Bearer {ctx.company_a.owner.token}"},
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.idemp_test",
         },
     )
 
     send_payload = {
-        "to_email": "agentic.hr.test.ubaid.candidate2@gmail.com",
+        "to_email": "candidate2@acme-tech.example",
         "subject": "Idempotent Interview Invitation",
         "body_text": "Please confirm your availability.",
     }
@@ -430,7 +430,7 @@ async def test_08_safe_html_template_escaping(
 
     malicious_name = "<script>alert('xss')</script> John Doe"
     payload = {
-        "to_email": "agentic.hr.test.ubaid.candidate1@gmail.com",
+        "to_email": "candidate1@globex-corp.example",
         "template_name": "candidate_interview_invite",
         "template_variables": {
             "candidate_name": malicious_name,
@@ -519,14 +519,14 @@ async def test_10_connector_rate_limiting(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": "agentic.hr.test.ubaid.owner@gmail.com",
+            "account_email": "owner@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.rate_limit_token",
         },
     )
 
     send_payload = {
-        "to_email": "agentic.hr.test.ubaid.candidate1@gmail.com",
+        "to_email": "candidate1@globex-corp.example",
         "subject": "Rate Limit Probe",
         "body_text": "Checking quota",
     }
@@ -565,7 +565,7 @@ async def test_11_automatic_token_refresh_on_expired_token(
             session=session,
             tenant_id=tenant_id,
             provider="google",
-            account_email=f"refresh_test_{uuid.uuid4().hex[:6]}@gmail.com",
+            account_email=f"refresh_test_{uuid.uuid4().hex[:6]}@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token=old_access,
             refresh_token=valid_refresh,
@@ -638,7 +638,7 @@ async def test_12_token_refresh_within_5_minute_buffer(
             session=session,
             tenant_id=tenant_id,
             provider="google",
-            account_email=f"buffer_test_{uuid.uuid4().hex[:6]}@gmail.com",
+            account_email=f"buffer_test_{uuid.uuid4().hex[:6]}@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token=old_access,
             refresh_token=valid_refresh,
@@ -681,7 +681,7 @@ async def test_13_token_valid_no_refresh_needed(
             session=session,
             tenant_id=tenant_id,
             provider="google",
-            account_email=f"valid_test_{uuid.uuid4().hex[:6]}@gmail.com",
+            account_email=f"valid_test_{uuid.uuid4().hex[:6]}@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token=valid_access,
             refresh_token=valid_refresh,
@@ -722,7 +722,7 @@ async def test_14_refresh_failure_invalid_grant_trips_circuit_breaker(
             session=session,
             tenant_id=tenant_id,
             provider="google",
-            account_email=f"invalid_grant_{uuid.uuid4().hex[:6]}@gmail.com",
+            account_email=f"invalid_grant_{uuid.uuid4().hex[:6]}@acme-tech.example",
             scopes=["gmail.send", "drive.file", "calendar.events"],
             access_token=old_access,
             refresh_token=revoked_refresh,
@@ -779,7 +779,7 @@ async def test_15_wire_email_delivery_through_connector_call_wrapper(
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
 
     # 1. Register credential with expired token
-    account_email = f"auto_refresh_send_{uuid.uuid4().hex[:6]}@gmail.com"
+    account_email = f"auto_refresh_send_{uuid.uuid4().hex[:6]}@acme-tech.example"
     expired_time = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     conn_resp = await async_client.post(
         "/api/v1/connectors/google/connect",
@@ -836,7 +836,7 @@ async def test_16_oauth_revoke_endpoint(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": f"revoke_test_{uuid.uuid4().hex[:6]}@gmail.com",
+            "account_email": f"revoke_test_{uuid.uuid4().hex[:6]}@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.revoke_test_token",
         },
@@ -891,7 +891,7 @@ async def test_17_manual_refresh_endpoint(
         headers=headers,
         json={
             "provider": "google",
-            "account_email": f"manual_refresh_{uuid.uuid4().hex[:6]}@gmail.com",
+            "account_email": f"manual_refresh_{uuid.uuid4().hex[:6]}@acme-tech.example",
             "scopes": ["gmail.send", "drive.file", "calendar.events"],
             "access_token": "ya29.initial_manual_refresh_token",
             "refresh_token": "1//valid_manual_refresh_token",
@@ -1223,7 +1223,7 @@ async def test_23_sent_messages_multi_tenant_isolation(
     headers_b = {"Authorization": f"Bearer {ctx.company_b.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers_a)
     await ensure_clean_connected_credential(
-        async_client, headers_b, email="agentic.hr.test.ubaid.recruiter@gmail.com"
+        async_client, headers_b, email="recruiter@acme-tech.example"
     )
 
     unique_email = f"confidential-{uuid.uuid4().hex[:6]}@secret-corp.com"

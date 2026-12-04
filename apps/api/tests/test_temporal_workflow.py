@@ -30,14 +30,14 @@ async def test_send_welcome_notification_activity_fake() -> None:
     producing a simulated response without making real API calls.
     """
     env = ActivityEnvironment()
-    candidate_email = "agentic.hr.test.ubaid.candidate1@gmail.com"
+    candidate_email = "candidate1@globex-corp.example"
     result = await env.run(send_welcome_notification, "Jane Doe", candidate_email)
 
     assert result["status"] == "success"
     assert result["fake"] is True
     assert result["message_id"].startswith("fake_msg_")
     assert result["details"]["to"] == candidate_email
-    assert "agentic.hr.test.ubaid" in result["details"]["sender"]
+    assert result["details"]["sender"] == "recruiter@acme-tech.example"
 
 
 @pytest.mark.asyncio
@@ -47,7 +47,7 @@ async def test_schedule_interview_activity_fake() -> None:
     producing a simulated Google Meet event without making real API calls.
     """
     env = ActivityEnvironment()
-    candidate_email = "agentic.hr.test.ubaid.candidate2@gmail.com"
+    candidate_email = "candidate2@acme-tech.example"
     result = await env.run(schedule_interview_activity, "John Smith", candidate_email)
 
     assert result["status"] == "confirmed"
@@ -78,7 +78,7 @@ async def test_sample_onboarding_workflow_e2e() -> None:
         ),
     ):
         candidate_name = "Alex Mercer"
-        candidate_email = "agentic.hr.test.ubaid.candidate1@gmail.com"
+        candidate_email = "candidate1@globex-corp.example"
 
         result = await env.client.execute_workflow(
             SampleOnboardingWorkflow.run,

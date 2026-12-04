@@ -232,12 +232,12 @@ def test_04_mock_token_rejected_in_production(monkeypatch) -> None:
     monkeypatch.setattr(settings, "USE_FAKE_INTEGRATIONS", True)
 
     with pytest.raises(HTTPException) as exc_info:
-        verify_clerk_token("mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme")
+        verify_clerk_token("mock:owner@acme-tech.example:org_acme")
     assert exc_info.value.status_code == 401
     assert "disabled in this environment" in exc_info.value.detail
 
     with pytest.raises(RuntimeError, match="strictly disabled"):
-        parse_mock_token("mock:agentic.hr.test.ubaid.owner@gmail.com:org_acme")
+        parse_mock_token("mock:owner@acme-tech.example:org_acme")
 
 
 # ==============================================================================

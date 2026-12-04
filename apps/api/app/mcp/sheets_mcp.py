@@ -11,6 +11,14 @@ from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
 from app.mcp.exceptions import MCPFeatureDisabledError
 from app.mcp.guardrails import mcp_guardrail
+from app.mcp.validation import (
+    resolve_tenant_default_spreadsheet,
+    validate_a1_range,
+    validate_sheet_name,
+    validate_sheets_mode,
+    validate_sheets_rows,
+    verify_tenant_spreadsheet_ownership,
+)
 from app.services.sheets_sync_service import SheetsSyncService
 
 sheets_mcp_server = FastMCP(
@@ -35,15 +43,25 @@ async def sync_sheets_tool(
     Appends or updates employee directory rows in the tenant's synced Google Sheet.
     """
     ctx = get_current_mcp_context()
+    clean_mode = validate_sheets_mode(mode)
+    clean_sheet_name = validate_sheet_name(sheet_name)
+    clean_range = validate_a1_range(range_name, allow_none=True)
+    clean_rows = validate_sheets_rows(rows)
+
     async with get_mcp_session(ctx) as session:
+        resolved_spreadsheet_id = (
+            await verify_tenant_spreadsheet_ownership(session, ctx.tenant_id, spreadsheet_id)
+            if spreadsheet_id is not None
+            else await resolve_tenant_default_spreadsheet(session, ctx.tenant_id)
+        )
         response = await SheetsSyncService.sync_rows(
             session=session,
             tenant_id=ctx.tenant_id,
-            spreadsheet_id=spreadsheet_id,
-            sheet_name=sheet_name,
-            rows=rows,
-            mode=mode,
-            range_name=range_name,
+            spreadsheet_id=resolved_spreadsheet_id,
+            sheet_name=clean_sheet_name,
+            rows=clean_rows,
+            mode=clean_mode,
+            range_name=clean_range,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
@@ -91,12 +109,17 @@ async def read_sheets_range_tool(
     Reads rows from the specified spreadsheet and range.
     """
     ctx = get_current_mcp_context()
+    clean_range = validate_a1_range(range_name, allow_none=False)
+    assert clean_range is not None
     async with get_mcp_session(ctx) as session:
+        verified_spreadsheet_id = await verify_tenant_spreadsheet_ownership(
+            session, ctx.tenant_id, spreadsheet_id
+        )
         rows = await SheetsSyncService.read_range(
             session=session,
             tenant_id=ctx.tenant_id,
-            spreadsheet_id=spreadsheet_id,
-            range_name=range_name,
+            spreadsheet_id=verified_spreadsheet_id,
+            range_name=clean_range,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )
@@ -121,12 +144,18 @@ async def reconcile_sheets_drift_tool(
         )
 
     ctx = get_current_mcp_context()
+    clean_sheet_name = validate_sheet_name(sheet_name)
     async with get_mcp_session(ctx) as session:
+        resolved_spreadsheet_id = (
+            await verify_tenant_spreadsheet_ownership(session, ctx.tenant_id, spreadsheet_id)
+            if spreadsheet_id is not None
+            else await resolve_tenant_default_spreadsheet(session, ctx.tenant_id)
+        )
         response = await SheetsSyncService.reconcile_drift(
             session=session,
             tenant_id=ctx.tenant_id,
-            spreadsheet_id=spreadsheet_id,
-            sheet_name=sheet_name,
+            spreadsheet_id=resolved_spreadsheet_id,
+            sheet_name=clean_sheet_name,
             credential_id=ctx.credential_id,
             actor_id=ctx.user_id,
         )

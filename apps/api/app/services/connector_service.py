@@ -28,6 +28,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.dev_identities import get_owner_email
 from app.core.encryption import EncryptionContext, decrypt_field, encrypt_field
 from app.models.connector import ConnectorCredential
 from app.services.audit_service import write_audit
@@ -371,9 +372,7 @@ class ConnectorService:
                 session=session,
                 tenant_id=t_id,
                 provider=provider.strip().lower(),
-                account_email=account_email.strip().lower()
-                if account_email
-                else "agentic.hr.test.ubaid.owner@gmail.com",
+                account_email=account_email.strip().lower() if account_email else get_owner_email(),
                 scopes=[
                     "https://www.googleapis.com/auth/gmail.send",
                     "https://www.googleapis.com/auth/drive.file",

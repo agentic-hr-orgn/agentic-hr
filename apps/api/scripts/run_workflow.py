@@ -12,6 +12,7 @@ from typing import Any
 from temporalio.client import Client
 
 from app.core.config import settings
+from app.core.dev_identities import get_candidate1_email
 from app.workflows import SampleOnboardingWorkflow
 
 logging.basicConfig(
@@ -23,8 +24,9 @@ logger = logging.getLogger("agentic_hr.run_workflow")
 
 async def run_sample_workflow(
     candidate_name: str = "Alex Mercer",
-    candidate_email: str = "agentic.hr.test.ubaid.candidate1@gmail.com",
+    candidate_email: str | None = None,
 ) -> dict[str, Any]:
+    resolved_email = candidate_email or get_candidate1_email()
     logger.info(f"Connecting to Temporal development server at {settings.TEMPORAL_ADDRESS}...")
     client = await Client.connect(settings.TEMPORAL_ADDRESS)
 
@@ -35,7 +37,7 @@ async def run_sample_workflow(
 
     handle = await client.start_workflow(
         SampleOnboardingWorkflow.run,
-        args=[candidate_name, candidate_email],
+        args=[candidate_name, resolved_email],
         id=workflow_id,
         task_queue=settings.TEMPORAL_TASK_QUEUE,
     )
