@@ -111,6 +111,10 @@ async def _cleanup_globex_stage7_chat(
                 "DELETE FROM public.approvals WHERE id = ANY($1::uuid[]);",
                 approval_ids,
             )
+        await conn.execute(
+            "DELETE FROM public.tenant_security_settings WHERE tenant_id = $1::uuid;",
+            tenant_id,
+        )
     finally:
         await conn.close()
 
@@ -137,6 +141,13 @@ async def _upload_and_publish_policy(
     doc = r_up.json()
     doc_id = doc["id"]
     storage_key = doc["storage_key"]
+
+    r_mc = await client.put(
+        "/api/v1/settings/security",
+        headers=owner_headers,
+        json={"maker_checker_enforced": False},
+    )
+    assert r_mc.status_code == 200, r_mc.text
 
     r_pub = await client.post(f"/api/v1/policies/{doc_id}/publish", headers=owner_headers)
     assert r_pub.status_code == 200, r_pub.text

@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import httpx
@@ -68,6 +69,7 @@ _SENSITIVE_ENV_VARS = (
     "CLERK_AUTHORIZED_PARTY",
     "DEV_CLERK_ORG_FALLBACK",
     "AUTH_EMAIL_LINKING_ENABLED",
+    "SHEETS_RECONCILE_ENABLED",
     "USE_FAKE_INTEGRATIONS",
     "DEBUG",
     "SECRET_KEY",
@@ -214,11 +216,12 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
             **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "TEMPORAL_ADDRESS": "   "},
         )
 
-    # Fallback / debug / fake-integration bans
+    # Fallback / debug / fake-integration / reconcile bans
     for bad_override in (
         {"DEV_CLERK_ORG_FALLBACK": True},
         {"DEBUG": True},
         {"USE_FAKE_INTEGRATIONS": True},
+        {"SHEETS_RECONCILE_ENABLED": True},
     ):
         with pytest.raises(ValidationError):
             Settings(
@@ -399,3 +402,14 @@ async def test_isolation_context_still_works_with_explicit_issuer(
     isolation_context: MultiTenantTestContext,
 ) -> None:
     assert isolation_context.company_a.clerk_org_id == "org_acme_tech_01"
+
+
+def test_uv_lock_filelock_minimum_version() -> None:
+    """Verifies P3-06: uv.lock constrains and resolves filelock >= 4.3.2."""
+    lock_data = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = [pkg for pkg in lock_data.get("package", []) if pkg.get("name") == "filelock"]
+    assert packages, "filelock package entry missing from uv.lock"
+    for pkg in packages:
+        version_str = str(pkg["version"])
+        parts = tuple(int(p) for p in version_str.split(".")[:3])
+        assert parts >= (4, 3, 2), f"Expected filelock >= 4.3.2 in uv.lock, got {version_str}"

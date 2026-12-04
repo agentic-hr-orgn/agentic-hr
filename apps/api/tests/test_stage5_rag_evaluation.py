@@ -103,6 +103,13 @@ async def _publish_and_approve(
     policy_id: str,
     reason: str,
 ) -> str:
+    r_mc = await async_client.put(
+        "/api/v1/settings/security",
+        headers=owner_headers,
+        json={"maker_checker_enforced": False},
+    )
+    assert r_mc.status_code == 200, r_mc.text
+
     r_pub = await async_client.post(
         f"/api/v1/policies/{policy_id}/publish",
         headers=owner_headers,
@@ -141,6 +148,10 @@ async def _cleanup_eval_corpus(
                 "DELETE FROM public.approvals WHERE id = ANY($1::uuid[]);",
                 approval_ids,
             )
+        await conn.execute(
+            "DELETE FROM public.tenant_security_settings WHERE tenant_id = $1::uuid;",
+            tenant_id,
+        )
     finally:
         await conn.close()
 

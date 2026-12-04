@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from app.core.config import settings
 from app.mcp import (
     ALL_MCP_TOOLS,
     MCPContextMissingError,
@@ -202,8 +203,12 @@ async def test_03_gmail_mcp_tools_success(
 async def test_04_sheets_mcp_tools_success(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verifies sync_sheets_tool, read_sheets_range_tool, and reconcile_sheets_drift_tool."""
+    monkeypatch.setattr(
+        settings, "SHEETS_RECONCILE_ENABLED", True
+    )  # legacy P1-10 fixture; delete when rebuilt in Sprint 2
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)

@@ -748,13 +748,15 @@ async def run_stage7_eval(
                             wait_s = _REAL_MODE_RETRY_BACKOFFS[attempt]
                             attempt += 1
                             if endpoint != "helpdesk" and sg in sessions_by_group:
-                                await _cleanup_failed_chat_turn(
-                                    app_db,
-                                    tenant_id=sandbox.tenant_id,
-                                    actor=actor,
-                                    session_id=sessions_by_group[sg],
-                                    question=case["question"],
-                                )
+                                await app_db.rollback()
+                                async with mig_factory() as cleanup_mig_db:
+                                    await _cleanup_failed_chat_turn(
+                                        cleanup_mig_db,
+                                        tenant_id=sandbox.tenant_id,
+                                        actor=actor,
+                                        session_id=sessions_by_group[sg],
+                                        question=case["question"],
+                                    )
                             else:
                                 await app_db.rollback()
                             print(

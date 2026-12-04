@@ -81,6 +81,13 @@ jobs:
       - name: Install Python Dependencies
         run: uv sync
 
+      - name: Run Python Dependency Audit (pip-audit)
+        continue-on-error: true
+        run: |
+          uv export --all-packages --no-hashes --no-emit-workspace -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --no-deps
+          rm -f requirements-audit.txt
+
       - name: Bootstrap Ephemeral CI Credentials
         shell: bash
         run: |

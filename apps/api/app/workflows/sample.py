@@ -31,9 +31,7 @@ class SampleOnboardingWorkflow:
         candidate_name: str = "Alex Mercer",
         candidate_email: str = "agentic.hr.test.ubaid.candidate1@gmail.com",
     ) -> dict[str, Any]:
-        workflow.logger.info(
-            f"Starting SampleOnboardingWorkflow for candidate: {candidate_name} ({candidate_email})"
-        )
+        workflow.logger.info("Starting SampleOnboardingWorkflow")
 
         # 1. Step 1: Greeting
         greeting = await workflow.execute_activity(

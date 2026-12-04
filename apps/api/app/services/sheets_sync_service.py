@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
 from app.integrations.factory import get_sheets_service
 from app.models.membership import Membership
@@ -30,6 +31,10 @@ from app.services.connector_service import (
 )
 
 logger = logging.getLogger("agentic_hr.sheets_sync")
+
+
+class SheetsReconcileDisabledError(Exception):
+    """Raised when Google Sheets drift reconciliation is disabled via configuration."""
 
 
 class SheetsSyncService:
@@ -433,6 +438,11 @@ class SheetsSyncService:
         Detects unauthorized human modifications in Sheets, logs discrepancies to sheets_drift_logs,
         and overwrites drifted Sheet cells with PostgreSQL truth.
         """
+        if not settings.SHEETS_RECONCILE_ENABLED:
+            raise SheetsReconcileDisabledError(
+                "SHEETS_RECONCILE_DISABLED: Google Sheets drift reconciliation is disabled pending Sprint 2 rebuild."
+            )
+
         t_id = UUID(str(tenant_id))
 
         # 1. Enforce Per-Tenant Redis Sliding-Window Rate Limit

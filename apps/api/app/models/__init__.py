@@ -39,6 +39,7 @@ from app.models.synthetic import (
 )
 from app.models.tenant import TenantBase
 from app.models.tenant_entity import Tenant
+from app.models.tenant_security_settings import TenantSecuritySettings
 from app.models.ticket import Ticket, TicketAssignmentRule, TicketMessage
 from app.models.user import User
 
@@ -80,6 +81,7 @@ __all__ = [
     "SyntheticPolicyDocument",
     "Tenant",
     "TenantBase",
+    "TenantSecuritySettings",
     "Ticket",
     "TicketAssignmentRule",
     "TicketMessage",

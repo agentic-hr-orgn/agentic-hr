@@ -20,6 +20,7 @@ from app.api.v1.endpoints import (
     notifications,
     onboarding,
     policies,
+    tenant_settings,
     tenants,
     workflows,
 )
@@ -38,6 +39,8 @@ api_router.include_router(audit.router, prefix="/audit", tags=["audit"])
 api_router.include_router(approvals.router, prefix="/approvals", tags=["approvals"])
 # Mount tenant administration routes under /api/v1/tenants
 api_router.include_router(tenants.router, prefix="/tenants", tags=["tenants"])
+# Mount tenant security settings routes under /api/v1/settings
+api_router.include_router(tenant_settings.router, prefix="/settings", tags=["settings"])
 # Mount connector routes under /api/v1/connectors
 api_router.include_router(connectors.router, prefix="/connectors", tags=["connectors"])
 # Stage 4: Onboarding Wizard, Departments, Policy Upload Stub & Excel Bulk Import routes

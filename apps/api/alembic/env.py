@@ -10,6 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import app.models
 from alembic import context
 from app.core.config import settings
 from app.db.base import Base
@@ -22,6 +23,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Model metadata for autogenerate support
+_ = app.models.__all__
 target_metadata = Base.metadata
 
 

@@ -177,16 +177,25 @@ async def test_02_alias_views_block_cross_tenant_mutations(
             )
             assert row is None
 
-            # Tenant B cannot DELETE Tenant A's event via public.outbox_event view
-            del_status = await conn.execute(
-                "DELETE FROM public.outbox_event WHERE id = $1::uuid;",
+            # Tenant B cannot UPDATE allowlisted mutable columns of Tenant A's event via view
+            upd_status = await conn.execute(
+                "UPDATE public.outbox_event SET status = 'published' WHERE id = $1::uuid;",
                 event_id,
             )
-            assert del_status == "DELETE 0"
+            assert upd_status == "UPDATE 0"
+
+            # Outbox alias view rejects DELETE with InsufficientPrivilegeError (42501) per P2-06
+            with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
+                async with conn.transaction():
+                    await conn.execute(
+                        "DELETE FROM public.outbox_event WHERE id = $1::uuid;",
+                        event_id,
+                    )
 
             # Audit log view rejects DELETE with InsufficientPrivilegeError (42501)
             with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
-                await conn.execute("DELETE FROM public.audit_log;")
+                async with conn.transaction():
+                    await conn.execute("DELETE FROM public.audit_log;")
     finally:
         await conn.close()
 
