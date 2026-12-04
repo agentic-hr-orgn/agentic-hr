@@ -6,8 +6,10 @@ under ADR 005 (PostgreSQL authoritative source of truth) and ADR 006 (drive.file
 
 from typing import Any
 
+from app.core.config import settings
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
+from app.mcp.exceptions import MCPFeatureDisabledError
 from app.mcp.guardrails import mcp_guardrail
 from app.services.sheets_sync_service import SheetsSyncService
 
@@ -113,6 +115,11 @@ async def reconcile_sheets_drift_tool(
     """
     Reconciles Google Sheets against PostgreSQL authoritative truth.
     """
+    if not settings.SHEETS_RECONCILE_ENABLED:
+        raise MCPFeatureDisabledError(
+            "SHEETS_RECONCILE_DISABLED: reconcile_sheets_drift_tool is disabled pending Sprint 2 rebuild."
+        )
+
     ctx = get_current_mcp_context()
     async with get_mcp_session(ctx) as session:
         response = await SheetsSyncService.reconcile_drift(

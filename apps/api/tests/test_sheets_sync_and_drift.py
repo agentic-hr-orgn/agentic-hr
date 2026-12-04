@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.core.clerk import register_test_signing_key
+from app.core.config import settings
 from app.core.redis import get_redis_client
 from app.db.session import AsyncSessionLocal
 from app.integrations.factory import get_sheets_service
@@ -155,12 +156,16 @@ async def test_01_sheets_sync_queue_batch_processing(
 async def test_02_sheets_drift_detection_and_postgres_authority(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     Verifies ADR 005: Postgres is source of truth.
     When a human modifies Google Sheets, reconcile_drift() logs drift in sheets_drift_logs
     and overwrites the Sheet with authoritative Postgres data.
     """
+    monkeypatch.setattr(
+        settings, "SHEETS_RECONCILE_ENABLED", True
+    )  # legacy P1-10 fixture; delete when rebuilt in Sprint 2
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
 
@@ -246,8 +251,12 @@ async def test_02_sheets_drift_detection_and_postgres_authority(
 async def test_03_read_only_switch_blocks_sheets_writes(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verifies that is_read_only=True blocks Sheets sync and reconcile with HTTP 403, but allows GET /drift."""
+    monkeypatch.setattr(
+        settings, "SHEETS_RECONCILE_ENABLED", True
+    )  # legacy P1-10 fixture; delete when rebuilt in Sprint 2
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
 
@@ -470,11 +479,15 @@ async def test_06_sheets_audit_logging(
 async def test_07_one_way_sync_preserves_postgres(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     Proves that external modifications in Google Sheets never mutate PostgreSQL rows.
     Sync is strictly one-way (Postgres -> Sheets).
     """
+    monkeypatch.setattr(
+        settings, "SHEETS_RECONCILE_ENABLED", True
+    )  # legacy P1-10 fixture; delete when rebuilt in Sprint 2
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
 

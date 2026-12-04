@@ -31,6 +31,7 @@ from app.services.policy_lifecycle import (
     PolicyTransitionError,
     assert_lifecycle_transition,
 )
+from app.services.tenant_settings_service import TenantSettingsService
 
 logger = logging.getLogger("agentic_hr.approvals")
 
@@ -202,7 +203,11 @@ async def decide_approval(
     # 2. Check terminal state immutability
     if approval.status in ("approved", "rejected"):
         logger.warning(
-            f"User {current_user.email} attempted decision on already terminal approval {approval_id} (current status: {approval.status})"
+            "User user_id=%s tenant_id=%s attempted decision on already terminal approval %s (current status: %s)",
+            current_user.user_id,
+            current_user.tenant_id,
+            approval_id,
+            approval.status,
         )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -227,17 +232,13 @@ async def decide_approval(
     # 4. Check approver authorization
     _verify_approver_authorization(approval, current_user)
 
-    # 5. Anti-self-approval rule: Non-owners cannot decide their own requests
-    if (
-        approval.requester_id
-        and str(approval.requester_id) == str(current_user.user_id)
-        and current_user.role != "owner"
-    ):
-        logger.warning(f"User {current_user.email} attempted to self-decide request {approval_id}")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: requesters cannot decide their own approval requests.",
-        )
+    # 5. Anti-self-approval / Maker-Checker enforcement
+    await _enforce_maker_checker(
+        db,
+        approval=approval,
+        current_user=current_user,
+        action_label="decide",
+    )
 
     # 6. Apply state transition on parent Approval
     previous_status = approval.status
@@ -391,16 +392,13 @@ async def request_changes_on_approval(
     # 3. Check approver authorization
     _verify_approver_authorization(approval, current_user)
 
-    # 4. Anti-self-approval rule
-    if (
-        approval.requester_id
-        and str(approval.requester_id) == str(current_user.user_id)
-        and current_user.role != "owner"
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: requesters cannot request changes on their own approval requests.",
-        )
+    # 4. Anti-self-approval / Maker-Checker enforcement
+    await _enforce_maker_checker(
+        db,
+        approval=approval,
+        current_user=current_user,
+        action_label="request changes on",
+    )
 
     # 5. Transition status to changes_requested
     previous_status = approval.status
@@ -522,7 +520,11 @@ async def resubmit_approval(
     is_owner = current_user.role == "owner"
     if not (is_requester or is_owner):
         logger.warning(
-            f"Unauthorized user {current_user.email} attempted to resubmit approval {approval_id} (requester: {approval.requester_id})"
+            "Unauthorized user user_id=%s tenant_id=%s attempted to resubmit approval %s (requester_id=%s)",
+            current_user.user_id,
+            current_user.tenant_id,
+            approval_id,
+            approval.requester_id,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -652,6 +654,56 @@ async def get_approval_revisions(
     return list(result.scalars().all())
 
 
+async def _enforce_maker_checker(
+    db: AsyncSession,
+    *,
+    approval: Approval,
+    current_user: AuthenticatedUserContext,
+    action_label: str,
+) -> None:
+    """
+    Enforces per-tenant maker-checker anti-self-approval control.
+    When maker_checker_enforced=True (default), even an Owner cannot self-decide.
+    When maker_checker_enforced=False, only an Owner may self-decide.
+    """
+    if approval.requester_id is None or str(approval.requester_id) != str(current_user.user_id):
+        return
+
+    enforced = await TenantSettingsService.get_maker_checker_enforced(db, approval.tenant_id)
+    if enforced:
+        logger.warning(
+            "Maker-checker violation: user_id=%s tenant_id=%s role=%s attempted to %s own approval %s",
+            current_user.user_id,
+            current_user.tenant_id,
+            current_user.role,
+            action_label,
+            approval.id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "MAKER_CHECKER_VIOLATION: Access denied -- requesters cannot decide their own "
+                "approval requests while maker-checker control is enforced. An organization owner "
+                "may disable maker-checker via /api/v1/settings/security if single-approver mode "
+                "is intentionally needed."
+            ),
+        )
+
+    if current_user.role != "owner":
+        logger.warning(
+            "Self-decision denied: user_id=%s tenant_id=%s role=%s attempted to %s own approval %s",
+            current_user.user_id,
+            current_user.tenant_id,
+            current_user.role,
+            action_label,
+            approval.id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="MAKER_CHECKER_VIOLATION: Access denied -- requesters cannot decide their own approval requests.",
+        )
+
+
 def _verify_approver_authorization(
     approval: Approval, current_user: AuthenticatedUserContext
 ) -> None:
@@ -671,8 +723,14 @@ def _verify_approver_authorization(
 
     if not is_authorized:
         logger.warning(
-            f"User {current_user.email} (role: {user_role}, hr_head: {current_user.is_hr_head}, payroll_admin: {current_user.is_payroll_admin}) "
-            f"denied decision on approval requiring '{required_role}'"
+            "User user_id=%s tenant_id=%s (role=%s, hr_head=%s, payroll_admin=%s) "
+            "denied decision on approval requiring '%s'",
+            current_user.user_id,
+            current_user.tenant_id,
+            user_role,
+            current_user.is_hr_head,
+            current_user.is_payroll_admin,
+            required_role,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

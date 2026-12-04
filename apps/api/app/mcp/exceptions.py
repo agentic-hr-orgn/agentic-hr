@@ -19,3 +19,7 @@ class MCPPermissionDeniedError(MCPError):
 
 class MCPUntrustedContextBlockedError(MCPError):
     """Raised when a mutating MCP tool is invoked while in an untrusted-data context."""
+
+
+class MCPFeatureDisabledError(MCPError):
+    """Raised when an MCP tool targets a feature disabled by configuration."""

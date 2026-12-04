@@ -69,6 +69,7 @@ from app.schemas.drive import (
     DriveFolderResponse,
     DriveUploadRequest,
 )
+from app.schemas.errors import ErrorResponse
 from app.schemas.sheets import (
     SheetsDriftLogResponse,
     SheetsReconcileResponse,
@@ -638,7 +639,13 @@ async def list_sheets_drift_logs(
     return [SheetsDriftLogResponse.model_validate(r) for r in records]
 
 
-@router.post("/sheets/reconcile", response_model=SheetsReconcileResponse)
+@router.post(
+    "/sheets/reconcile",
+    response_model=SheetsReconcileResponse,
+    responses={
+        503: {"model": ErrorResponse, "description": "Sheets drift reconciliation is disabled"}
+    },
+)
 async def reconcile_sheets_drift(
     request: SheetsSyncRequest = SheetsSyncRequest(),
     current_user: AuthenticatedUserContext = Depends(require_role(["owner", "manager"])),
@@ -649,6 +656,15 @@ async def reconcile_sheets_drift(
     Detects unauthorized human modifications in Sheets, logs discrepancies to sheets_drift_logs,
     and overwrites drifted Sheet cells with PostgreSQL truth.
     """
+    if not settings.SHEETS_RECONCILE_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "SHEETS_RECONCILE_DISABLED: Google Sheets drift reconciliation is disabled "
+                "pending Sprint 2 rebuild."
+            ),
+        )
+
     try:
         response = await SheetsSyncService.reconcile_drift(
             session=db,

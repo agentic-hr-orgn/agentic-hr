@@ -413,6 +413,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get tenant security governance settings
+         * @description Returns per-tenant security settings (such as maker-checker enforcement).
+         *     Restricted to Organization Owners and HR Heads.
+         */
+        get: operations["get_tenant_security_settings_api_v1_settings_security_get"];
+        /**
+         * Update tenant security governance settings
+         * @description Updates per-tenant security settings and writes an immutable audit log entry.
+         *     Strictly restricted to Organization Owners.
+         */
+        put: operations["update_tenant_security_settings_api_v1_settings_security_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connectors/google/oauth/authorize": {
         parameters: {
             query?: never;
@@ -4329,6 +4355,21 @@ export interface components {
             /** Bank Account */
             bank_account?: string | null;
         };
+        /** ErrorDetail */
+        ErrorDetail: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Details */
+            details?: unknown;
+            /** Request Id */
+            request_id?: string | null;
+        };
+        /** ErrorResponse */
+        ErrorResponse: {
+            error: components["schemas"]["ErrorDetail"];
+        };
         /**
          * ExpiryScanSummary
          * @description Structured summary of a tenant document expiry scan.
@@ -6044,6 +6085,31 @@ export interface components {
             updated_at: string;
         };
         /**
+         * TenantSecuritySettingsResponse
+         * @description Authoritative response describing active per-tenant security settings.
+         */
+        TenantSecuritySettingsResponse: {
+            /** Tenant Id */
+            tenant_id: string;
+            /** Maker Checker Enforced */
+            maker_checker_enforced: boolean;
+            /** Updated By */
+            updated_by?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * TenantSecuritySettingsUpdateRequest
+         * @description Payload to update per-tenant security governance flags.
+         */
+        TenantSecuritySettingsUpdateRequest: {
+            /**
+             * Maker Checker Enforced
+             * @description When True (default), requesters including Owners cannot self-decide approvals.
+             */
+            maker_checker_enforced: boolean;
+        };
+        /**
          * TicketAssignmentRuleResponse
          * @description Serialized per-category ticket assignment and SLA rule.
          */
@@ -7250,6 +7316,59 @@ export interface operations {
             };
         };
     };
+    get_tenant_security_settings_api_v1_settings_security_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantSecuritySettingsResponse"];
+                };
+            };
+        };
+    };
+    update_tenant_security_settings_api_v1_settings_security_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantSecuritySettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantSecuritySettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     google_oauth_authorize_api_v1_connectors_google_oauth_authorize_get: {
         parameters: {
             query?: never;
@@ -7787,6 +7906,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Sheets drift reconciliation is disabled */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

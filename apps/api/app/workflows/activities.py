@@ -65,7 +65,7 @@ async def send_welcome_notification(candidate_name: str, candidate_email: str) -
     Routes strictly through FakeGmailService (simulated dispatch).
     """
     _require_fake_integrations("send_welcome_notification")
-    activity.logger.info(f"Executing send_welcome_notification to {candidate_email}")
+    activity.logger.info("Executing send_welcome_notification")
     email_service = get_email_service()
 
     message = EmailMessage(

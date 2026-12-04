@@ -27,6 +27,7 @@ from app.mcp.drive_mcp import (
 from app.mcp.exceptions import (
     MCPContextMissingError,
     MCPError,
+    MCPFeatureDisabledError,
     MCPPermissionDeniedError,
     MCPUntrustedContextBlockedError,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "MCPContextMissingError",
     "MCPError",
     "MCPExecutionContext",
+    "MCPFeatureDisabledError",
     "MCPPermissionDeniedError",
     "MCPUntrustedContextBlockedError",
     "calendar_mcp_server",

@@ -71,6 +71,10 @@ async def _cleanup_policies_and_approvals(
                 "DELETE FROM public.approvals WHERE id = ANY($1::uuid[]);",
                 approval_ids,
             )
+        await conn.execute(
+            "DELETE FROM public.tenant_security_settings WHERE tenant_id = $1::uuid;",
+            tenant_id,
+        )
     finally:
         await conn.close()
 
@@ -544,7 +548,14 @@ async def test_04_soft_delete_archival_rbac_library_and_readiness(
         assert r_emp_list0.status_code == 200
         assert r_emp_list0.json() == []
 
-        # Publish & approve public handbook
+        # Publish & approve public handbook (single-owner test fixture)
+        r_mc = await async_client.put(
+            "/api/v1/settings/security",
+            headers=owner_headers,
+            json={"maker_checker_enforced": False},
+        )
+        assert r_mc.status_code == 200, r_mc.text
+
         r_sub = await async_client.post(
             f"/api/v1/policies/{pub_doc_id}/publish",
             headers=owner_headers,
