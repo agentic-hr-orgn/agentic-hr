@@ -39,6 +39,10 @@ class GmailDeliveryError(Exception):
     """Raised when Gmail API or SMTP returns a synchronous delivery rejection (e.g. 400 Bad Request, 550 SMTP rejection)."""
 
 
+class GmailPermanentDeliveryError(GmailDeliveryError):
+    """Raised when Gmail rejects a message permanently (e.g. invalid recipient/MIME headers, non-retryable 4xx)."""
+
+
 # =============================================================================
 # Google Drive Schemas (drive.file scope)
 # =============================================================================

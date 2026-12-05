@@ -22,12 +22,19 @@ from app.core.dev_identities import (
     get_role_email,
 )
 from app.db.session import AsyncSessionLocal
-from app.integrations.base import CalendarEvent, EmailMessage, GmailDeliveryError
+from app.integrations.base import (
+    CalendarEvent,
+    EmailMessage,
+    GmailDeliveryError,
+    GmailPermanentDeliveryError,
+)
 from app.integrations.factory import get_calendar_service, get_email_service
 from app.models.approval import Approval
 from app.models.tenant import set_tenant_context
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
+    ConnectorRateLimitError,
+    ConnectorServiceUnavailableError,
     CredentialNotFoundError,
     ReadOnlyConnectorError,
 )
@@ -433,10 +440,33 @@ async def send_tenant_email_activity(req: TenantEmailRequest) -> dict[str, Any]:
         except ConnectorAuthExpiredError as exc:
             await session.commit()
             return {"status": "skipped", "reason": "auth_expired", "detail": str(exc)}
+        except ConnectorRateLimitError as exc:
+            await session.rollback()
+            retry_seconds = max(1, int(getattr(exc, "retry_after", 1)))
+            raise ApplicationError(
+                f"Rate limited sending tenant email -- {exc}",
+                type="ConnectorRateLimitError",
+                non_retryable=False,
+                next_retry_delay=timedelta(seconds=retry_seconds),
+            ) from exc
+        except ConnectorServiceUnavailableError as exc:
+            await session.rollback()
+            raise ApplicationError(
+                f"Transient service unavailable sending tenant email -- {exc}",
+                type="ConnectorServiceUnavailableError",
+                non_retryable=False,
+                next_retry_delay=None,
+            ) from exc
+        except GmailPermanentDeliveryError as exc:
+            await session.commit()
+            return {"status": "skipped", "reason": "permanent_delivery_error", "detail": str(exc)}
         except GmailDeliveryError as exc:
             await session.commit()
             return {"status": "skipped", "reason": "delivery_error", "detail": str(exc)}
-        except (ReadOnlyConnectorError, CredentialNotFoundError, RecipientBlockedError) as exc:
+        except RecipientBlockedError as exc:
+            await session.rollback()
+            return {"status": "skipped", "reason": "recipient_blocked", "detail": str(exc)}
+        except (ReadOnlyConnectorError, CredentialNotFoundError) as exc:
             await session.rollback()
             return {"status": "skipped", "reason": type(exc).__name__, "detail": str(exc)}
 

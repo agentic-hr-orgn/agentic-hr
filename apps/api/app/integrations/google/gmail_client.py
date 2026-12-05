@@ -1,16 +1,23 @@
 import base64
+from email.errors import HeaderParseError
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any
 
 import httpx
 
-from app.integrations.base import EmailMessage, EmailService, GmailDeliveryError
-from app.services.connector_service import (
-    ConnectorAuthExpiredError,
-    ConnectorRateLimitError,
-    ConnectorServiceUnavailableError,
+from app.core.email_validation import (
+    normalize_single_email,
+    validate_mime_header_name,
+    validate_mime_header_text,
 )
+from app.integrations.base import (
+    EmailMessage,
+    EmailService,
+    GmailPermanentDeliveryError,
+)
+from app.integrations.google._http import classify_google_response
+from app.services.connector_service import ConnectorAuthExpiredError
 
 
 class GoogleGmailService(EmailService):
@@ -36,36 +43,71 @@ class GoogleGmailService(EmailService):
         """
         Constructs an RFC 2822 multipart/alternative MIME message
         containing both text/plain and text/html representations.
+        Validates all recipients, sender, reply-to, and headers strictly before serializing.
         """
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = message.subject
-        if message.sender_email:
-            msg["From"] = message.sender_email
-        msg["To"] = message.to_email
-        if message.cc:
-            msg["Cc"] = ", ".join(message.cc)
-        if message.bcc:
-            msg["Bcc"] = ", ".join(message.bcc)
-        if message.reply_to:
-            msg["Reply-To"] = message.reply_to
-        for header_name, header_value in message.headers.items():
-            msg[header_name] = header_value
+        try:
+            to_email = normalize_single_email(message.to_email, field_name="to_email")
+            sender_email = (
+                normalize_single_email(message.sender_email, field_name="sender_email")
+                if message.sender_email
+                else None
+            )
+            cc_list = [normalize_single_email(addr, field_name="cc") for addr in message.cc]
+            bcc_list = [normalize_single_email(addr, field_name="bcc") for addr in message.bcc]
+            reply_to = (
+                normalize_single_email(message.reply_to, field_name="reply_to")
+                if message.reply_to
+                else None
+            )
+            subject = validate_mime_header_text(message.subject, field_name="subject")
 
-        # Always attach plain text part first
-        part_text = MIMEText(message.body_text, "plain", "utf-8")
-        msg.attach(part_text)
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = subject
+            if sender_email:
+                msg["From"] = sender_email
+            msg["To"] = to_email
+            if cc_list:
+                msg["Cc"] = ", ".join(cc_list)
+            if bcc_list:
+                msg["Bcc"] = ", ".join(bcc_list)
+            if reply_to:
+                msg["Reply-To"] = reply_to
+            for header_name, header_value in message.headers.items():
+                clean_name = validate_mime_header_name(header_name)
+                clean_val = validate_mime_header_text(
+                    header_value, field_name=f"header[{clean_name}]"
+                )
+                msg[clean_name] = clean_val
 
-        # Attach HTML part as alternative if provided
-        if message.body_html:
-            part_html = MIMEText(message.body_html, "html", "utf-8")
-            msg.attach(part_html)
+            # Always attach plain text part first
+            part_text = MIMEText(message.body_text, "plain", "utf-8")
+            msg.attach(part_text)
 
-        return msg
+            # Attach HTML part as alternative if provided
+            if message.body_html:
+                part_html = MIMEText(message.body_html, "html", "utf-8")
+                msg.attach(part_html)
+
+            # Eagerly validate header folding/serialization so HeaderParseError never escapes lazily
+            msg.as_bytes()
+            return msg
+        except (HeaderParseError, TypeError, ValueError, UnicodeError) as exc:
+            detail = str(exc).replace("\r", " ").replace("\n", " ")[:240]
+            raise GmailPermanentDeliveryError(
+                f"Invalid MIME message headers or addresses -- {detail}"
+            ) from exc
 
     @staticmethod
     def encode_message_raw(mime_msg: MIMEMultipart) -> str:
         """Base64URL-encodes RFC 2822 MIME message for Google Gmail API."""
-        return base64.urlsafe_b64encode(mime_msg.as_bytes()).decode("ascii")
+        try:
+            raw_bytes = mime_msg.as_bytes()
+        except (HeaderParseError, TypeError, ValueError, UnicodeError) as exc:
+            detail = str(exc).replace("\r", " ").replace("\n", " ")[:240]
+            raise GmailPermanentDeliveryError(
+                f"Failed to serialize MIME message -- {detail}"
+            ) from exc
+        return base64.urlsafe_b64encode(raw_bytes).decode("ascii")
 
     async def send_email(
         self,
@@ -92,31 +134,18 @@ class GoogleGmailService(EmailService):
 
         async with httpx.AsyncClient(timeout=15.0, transport=self.transport) as client:
             resp = await client.post(url, headers=headers, json=body)
-
-            if resp.status_code == 200:
-                data = resp.json()
-                return {
-                    "message_id": data.get("id"),
-                    "thread_id": data.get("threadId"),
-                    "status": "success",
-                    "fake": False,
-                    "details": data,
-                }
-            elif resp.status_code == 401:
-                raise ConnectorAuthExpiredError(
-                    f"Google Gmail API 401 Unauthorized / invalid_grant: {resp.text}"
-                )
-            elif resp.status_code == 429:
-                retry_after = int(resp.headers.get("Retry-After", 1))
-                raise ConnectorRateLimitError(
-                    f"Google Gmail API 429 Rate Limit Exceeded: {resp.text}",
-                    retry_after=retry_after,
-                )
-            elif resp.status_code in (500, 502, 503, 504):
-                raise ConnectorServiceUnavailableError(
-                    f"Google Gmail API {resp.status_code} Service Unavailable: {resp.text}"
-                )
-            else:
-                raise GmailDeliveryError(
-                    f"Google Gmail API delivery error ({resp.status_code}): {resp.text}"
-                )
+            classify_google_response(
+                resp,
+                service="Gmail",
+                action="send_email",
+                not_found_exc=GmailPermanentDeliveryError,
+                permanent_exc=GmailPermanentDeliveryError,
+            )
+            data = resp.json()
+            return {
+                "message_id": data.get("id"),
+                "thread_id": data.get("threadId"),
+                "status": "success",
+                "fake": False,
+                "details": data,
+            }

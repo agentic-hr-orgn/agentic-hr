@@ -60,6 +60,10 @@ class ConnectorError(Exception):
     """Base exception for connector operations."""
 
 
+class ConnectorInvalidArgumentError(ConnectorError, ValueError):
+    """Raised when a connector identifier, query, range, or header input is malformed."""
+
+
 class ProhibitedScopeError(ConnectorError):
     """Raised when an application requests prohibited read/modify email scopes."""
 
@@ -83,9 +87,15 @@ class ConnectorAuthExpiredError(ConnectorError):
 class ConnectorRateLimitError(ConnectorError):
     """Raised when provider returns HTTP 429 or rate limits are exceeded."""
 
-    def __init__(self, message: str = "Rate limit exceeded", retry_after: int = 1) -> None:
+    def __init__(
+        self,
+        message: str = "Rate limit exceeded",
+        retry_after: int = 1,
+        quota_exhausted: bool = False,
+    ) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+        self.quota_exhausted = quota_exhausted
 
 
 class ConnectorServiceUnavailableError(ConnectorError):

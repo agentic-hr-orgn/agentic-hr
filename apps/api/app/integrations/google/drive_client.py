@@ -12,12 +12,13 @@ from typing import Any
 import httpx
 
 from app.integrations.base import DriveFile, DriveService
-from app.services.connector_service import (
-    ConnectorAuthExpiredError,
-    ConnectorError,
-    ConnectorRateLimitError,
-    ConnectorServiceUnavailableError,
+from app.integrations.google._http import (
+    classify_google_response,
+    escape_drive_query_literal,
+    quote_path_segment,
+    validate_drive_id,
 )
+from app.services.connector_service import ConnectorInvalidArgumentError
 
 logger = logging.getLogger("agentic_hr.integrations.google.drive")
 
@@ -32,6 +33,14 @@ ALLOWED_DRIVE_MIME_TYPES = {
 }
 
 MAX_DRIVE_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB limit
+MAX_DRIVE_LIST_PAGES = 20
+
+
+def _reject_control_chars(value: str, field_name: str) -> None:
+    if not isinstance(value, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ConnectorInvalidArgumentError(
+            f"Invalid {field_name} -- CR, LF, NUL, and control characters are forbidden."
+        )
 
 
 class GoogleDriveService(DriveService):
@@ -64,26 +73,12 @@ class GoogleDriveService(DriveService):
             )
 
     def _handle_error_response(self, resp: httpx.Response, action: str) -> None:
-        if resp.status_code == 401 or "invalid_grant" in resp.text:
-            raise ConnectorAuthExpiredError(
-                f"Google Drive API 401 Unauthorized during {action}: {resp.text}"
-            )
-        if resp.status_code == 429:
-            retry_after = int(resp.headers.get("Retry-After", 1))
-            raise ConnectorRateLimitError(
-                f"Google Drive API 429 Rate Limited during {action}: {resp.text}",
-                retry_after=retry_after,
-            )
-        if resp.status_code in (500, 502, 503, 504):
-            raise ConnectorServiceUnavailableError(
-                f"Google Drive API {resp.status_code} Service Unavailable during {action}: {resp.text}"
-            )
-        if resp.status_code == 404:
-            raise FileNotFoundError(f"Google Drive resource not found during {action}: {resp.text}")
-        if resp.status_code >= 400:
-            raise ConnectorError(
-                f"Google Drive API error ({resp.status_code}) during {action}: {resp.text}"
-            )
+        classify_google_response(
+            resp,
+            service="Drive",
+            action=action,
+            not_found_exc=FileNotFoundError,
+        )
 
     async def ensure_tenant_folder(
         self,
@@ -92,18 +87,26 @@ class GoogleDriveService(DriveService):
         access_token: str | None = None,
     ) -> str:
         """Finds or creates a dedicated per-tenant root folder in Google Drive."""
+        escaped_folder_name = escape_drive_query_literal(folder_name, field_name="folder_name")
+        valid_parent_id: str | None = None
+        if parent_folder_id is not None:
+            valid_parent_id = validate_drive_id(parent_folder_id, field_name="parent_folder_id")
+
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Accept": "application/json",
         }
 
         q_parts = [
-            f"name = '{folder_name}'",
+            f"name = '{escaped_folder_name}'",
             "mimeType = 'application/vnd.google-apps.folder'",
             "trashed = false",
         ]
-        if parent_folder_id:
-            q_parts.append(f"'{parent_folder_id}' in parents")
+        if valid_parent_id is not None:
+            escaped_parent_id = escape_drive_query_literal(
+                valid_parent_id, field_name="parent_folder_id"
+            )
+            q_parts.append(f"'{escaped_parent_id}' in parents")
         query_str = " and ".join(q_parts)
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
@@ -121,8 +124,8 @@ class GoogleDriveService(DriveService):
                 "name": folder_name,
                 "mimeType": "application/vnd.google-apps.folder",
             }
-            if parent_folder_id:
-                create_body["parents"] = [parent_folder_id]
+            if valid_parent_id is not None:
+                create_body["parents"] = [valid_parent_id]
 
             resp_create = await client.post(
                 "https://www.googleapis.com/drive/v3/files",
@@ -141,12 +144,21 @@ class GoogleDriveService(DriveService):
         access_token: str | None = None,
     ) -> DriveFile:
         """Uploads a file strictly inside the tenant folder using multipart upload."""
-        self._validate_file(content, mime_type)
+        _reject_control_chars(name, "name")
+        if not name.strip():
+            raise ConnectorInvalidArgumentError("Invalid name -- must be non-empty.")
+        _reject_control_chars(mime_type, "mime_type")
+        clean_mime = mime_type.strip().lower()
+        self._validate_file(content, clean_mime)
+
+        valid_folder_id: str | None = None
+        if folder_id is not None:
+            valid_folder_id = validate_drive_id(folder_id, field_name="folder_id")
 
         boundary = f"===============agentic_hr_{uuid.uuid4().hex}==============="
         metadata: dict[str, Any] = {"name": name}
-        if folder_id:
-            metadata["parents"] = [folder_id]
+        if valid_folder_id is not None:
+            metadata["parents"] = [valid_folder_id]
 
         metadata_json = json.dumps(metadata)
         body_parts = [
@@ -155,7 +167,7 @@ class GoogleDriveService(DriveService):
             metadata_json.encode(),
             b"\r\n",
             f"--{boundary}\r\n".encode(),
-            f"Content-Type: {mime_type}\r\n\r\n".encode(),
+            f"Content-Type: {clean_mime}\r\n\r\n".encode(),
             content,
             b"\r\n",
             f"--{boundary}--\r\n".encode(),
@@ -193,12 +205,12 @@ class GoogleDriveService(DriveService):
             )
             size_bytes = int(data.get("size", len(content)))
             parents = data.get("parents", [])
-            parent_id = parents[0] if parents else folder_id
+            parent_id = parents[0] if parents else valid_folder_id
 
             return DriveFile(
                 file_id=data["id"],
                 name=data.get("name", name),
-                mime_type=data.get("mimeType", mime_type),
+                mime_type=data.get("mimeType", clean_mime),
                 size_bytes=size_bytes,
                 web_view_link=data.get("webViewLink"),
                 folder_id=parent_id,
@@ -212,12 +224,14 @@ class GoogleDriveService(DriveService):
         access_token: str | None = None,
     ) -> bytes:
         """Downloads file binary bytes from Google Drive."""
+        valid_file_id = validate_drive_id(file_id, field_name="file_id")
+        safe_file_id = quote_path_segment(valid_file_id)
         headers = {
             "Authorization": f"Bearer {access_token}",
         }
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
             resp = await client.get(
-                f"https://www.googleapis.com/drive/v3/files/{file_id}",
+                f"https://www.googleapis.com/drive/v3/files/{safe_file_id}",
                 params={"alt": "media"},
                 headers=headers,
             )
@@ -231,49 +245,82 @@ class GoogleDriveService(DriveService):
         access_token: str | None = None,
     ) -> list[DriveFile]:
         """Lists files in the tenant folder created/opened by the app."""
+        if not isinstance(page_size, int) or page_size < 1:
+            raise ConnectorInvalidArgumentError("Invalid page_size -- must be a positive integer.")
+
+        valid_folder_id: str | None = None
+        if folder_id is not None:
+            valid_folder_id = validate_drive_id(folder_id, field_name="folder_id")
+
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Accept": "application/json",
         }
         q_parts = ["trashed = false"]
-        if folder_id:
-            q_parts.append(f"'{folder_id}' in parents")
+        if valid_folder_id is not None:
+            escaped_folder_id = escape_drive_query_literal(valid_folder_id, field_name="folder_id")
+            q_parts.append(f"'{escaped_folder_id}' in parents")
         query_str = " and ".join(q_parts)
 
+        result: list[DriveFile] = []
+        page_token: str | None = None
+        fields_spec = (
+            "nextPageToken, "
+            "files(id, name, mimeType, size, webViewLink, parents, createdTime, modifiedTime)"
+        )
+
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.get(
-                "https://www.googleapis.com/drive/v3/files",
-                headers=headers,
-                params={
+            for _ in range(MAX_DRIVE_LIST_PAGES):
+                remaining = page_size - len(result)
+                if remaining <= 0:
+                    break
+                params: dict[str, Any] = {
                     "q": query_str,
-                    "pageSize": page_size,
-                    "fields": "files(id, name, mimeType, size, webViewLink, parents, createdTime, modifiedTime)",
-                },
-            )
-            self._handle_error_response(resp, "list_files")
-            items = resp.json().get("files", [])
-            result: list[DriveFile] = []
-            for item in items:
-                created_time = (
-                    datetime.fromisoformat(item["createdTime"]) if item.get("createdTime") else None
+                    "pageSize": min(remaining, 1000),
+                    "fields": fields_spec,
+                }
+                if page_token:
+                    params["pageToken"] = page_token
+
+                resp = await client.get(
+                    "https://www.googleapis.com/drive/v3/files",
+                    headers=headers,
+                    params=params,
                 )
-                modified_time = (
-                    datetime.fromisoformat(item["modifiedTime"])
-                    if item.get("modifiedTime")
-                    else None
-                )
-                parents = item.get("parents", [])
-                p_id = parents[0] if parents else folder_id
-                result.append(
-                    DriveFile(
-                        file_id=item["id"],
-                        name=item["name"],
-                        mime_type=item["mimeType"],
-                        size_bytes=int(item.get("size", 0)),
-                        web_view_link=item.get("webViewLink"),
-                        folder_id=p_id,
-                        created_time=created_time,
-                        modified_time=modified_time,
+                self._handle_error_response(resp, "list_files")
+                body = resp.json()
+                items = body.get("files", [])
+                for item in items:
+                    created_time = (
+                        datetime.fromisoformat(item["createdTime"])
+                        if item.get("createdTime")
+                        else None
                     )
-                )
-            return result
+                    modified_time = (
+                        datetime.fromisoformat(item["modifiedTime"])
+                        if item.get("modifiedTime")
+                        else None
+                    )
+                    parents = item.get("parents", [])
+                    p_id = parents[0] if parents else valid_folder_id
+                    result.append(
+                        DriveFile(
+                            file_id=item["id"],
+                            name=item["name"],
+                            mime_type=item["mimeType"],
+                            size_bytes=int(item.get("size", 0)),
+                            web_view_link=item.get("webViewLink"),
+                            folder_id=p_id,
+                            created_time=created_time,
+                            modified_time=modified_time,
+                        )
+                    )
+                    if len(result) >= page_size:
+                        break
+
+                next_token = body.get("nextPageToken")
+                if not next_token or len(result) >= page_size:
+                    break
+                page_token = str(next_token)
+
+        return result[:page_size]

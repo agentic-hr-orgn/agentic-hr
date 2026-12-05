@@ -108,7 +108,7 @@ async def test_gmail_contract_400_invalid_recipient() -> None:
     transport = httpx.MockTransport(lambda req: httpx.Response(400, json=fixture))
     client = GoogleGmailService(transport=transport)
 
-    message = EmailMessage(to_email="invalid-email-format", subject="Hi", body_text="Hello")
+    message = EmailMessage(to_email="rejected@invalid.example", subject="Hi", body_text="Hello")
     with pytest.raises(GmailDeliveryError) as exc_info:
         await client.send_email(message, access_token="tok")
     assert "400" in str(exc_info.value)
@@ -210,7 +210,7 @@ async def test_sheets_contract_read_and_append_parity() -> None:
         url_str = str(request.url)
         if ":append" in url_str:
             assert request.method == "POST"
-            assert request.url.params["valueInputOption"] == "USER_ENTERED"
+            assert request.url.params["valueInputOption"] == "RAW"
             assert request.url.params["insertDataOption"] == "INSERT_ROWS"
             return httpx.Response(200, json=append_fixture)
         if "/values/" in url_str:

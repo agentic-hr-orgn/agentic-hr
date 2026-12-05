@@ -198,10 +198,19 @@ class DriveManagerService:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
         # Verify tenant owns file in database (PostgreSQL authoritative source of truth)
+        parsed_uuid: UUID | None = None
+        try:
+            parsed_uuid = UUID(file_id)
+        except ValueError:
+            parsed_uuid = None
+
+        id_filter = DriveFileRecord.drive_file_id == file_id
+        if parsed_uuid is not None:
+            id_filter = id_filter | (DriveFileRecord.id == parsed_uuid)
+
         stmt = select(DriveFileRecord).where(
             DriveFileRecord.tenant_id == t_id,
-            (DriveFileRecord.drive_file_id == file_id)
-            | (DriveFileRecord.id == UUID(file_id) if file_id.count("-") == 4 else False),
+            id_filter,
         )
         res = await session.execute(stmt)
         record = res.scalars().first()

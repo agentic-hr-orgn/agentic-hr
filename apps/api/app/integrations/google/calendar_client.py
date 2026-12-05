@@ -22,11 +22,11 @@ from app.integrations.base import (
     CalendarService,
     TimeSlot,
 )
-from app.services.connector_service import (
-    ConnectorAuthExpiredError,
-    ConnectorError,
-    ConnectorRateLimitError,
-    ConnectorServiceUnavailableError,
+from app.integrations.google._http import (
+    classify_google_response,
+    quote_path_segment,
+    validate_calendar_id,
+    validate_event_id,
 )
 
 logger = logging.getLogger("agentic_hr.integrations.google.calendar")
@@ -56,26 +56,12 @@ class GoogleCalendarService(CalendarService):
         self.transport = transport
 
     def _handle_error_response(self, resp: httpx.Response, action: str) -> None:
-        if resp.status_code == 401 or "invalid_grant" in resp.text:
-            raise ConnectorAuthExpiredError(
-                f"Google Calendar API 401 Unauthorized during {action}: {resp.text}"
-            )
-        if resp.status_code == 429:
-            retry_after = int(resp.headers.get("Retry-After", 1))
-            raise ConnectorRateLimitError(
-                f"Google Calendar API 429 Rate Limited during {action}: {resp.text}",
-                retry_after=retry_after,
-            )
-        if resp.status_code in (500, 502, 503, 504):
-            raise ConnectorServiceUnavailableError(
-                f"Google Calendar API {resp.status_code} Service Unavailable during {action}: {resp.text}"
-            )
-        if resp.status_code == 404:
-            raise ValueError(f"Google Calendar resource not found during {action}: {resp.text}")
-        if resp.status_code >= 400:
-            raise ConnectorError(
-                f"Google Calendar API error ({resp.status_code}) during {action}: {resp.text}"
-            )
+        classify_google_response(
+            resp,
+            service="Calendar",
+            action=action,
+            not_found_exc=ValueError,
+        )
 
     async def get_free_busy(
         self,
@@ -85,6 +71,7 @@ class GoogleCalendarService(CalendarService):
         access_token: str | None = None,
     ) -> dict[str, list[TimeSlot]]:
         """Queries free/busy windows for given calendar IDs within the time window."""
+        validated_ids = [validate_calendar_id(cid) for cid in calendar_ids]
         t_min = normalize_to_karachi_tz(time_min)
         t_max = normalize_to_karachi_tz(time_max)
 
@@ -97,7 +84,7 @@ class GoogleCalendarService(CalendarService):
             "timeMin": t_min.isoformat(),
             "timeMax": t_max.isoformat(),
             "timeZone": DEFAULT_TIMEZONE,
-            "items": [{"id": cid} for cid in calendar_ids],
+            "items": [{"id": cid} for cid in validated_ids],
         }
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
@@ -111,7 +98,7 @@ class GoogleCalendarService(CalendarService):
 
             calendars_data = data.get("calendars", {})
             result: dict[str, list[TimeSlot]] = {}
-            for cid in calendar_ids:
+            for cid in validated_ids:
                 busy_list = calendars_data.get(cid, {}).get("busy", [])
                 slots = [
                     TimeSlot(
@@ -148,7 +135,7 @@ class GoogleCalendarService(CalendarService):
         s_time = normalize_to_karachi_tz(event.start_time)
         e_time = normalize_to_karachi_tz(event.end_time)
 
-        cal_id = event.calendar_id or "primary"
+        cal_id = quote_path_segment(validate_calendar_id(event.calendar_id or "primary"))
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
@@ -204,6 +191,7 @@ class GoogleCalendarService(CalendarService):
         access_token: str | None = None,
     ) -> dict[str, Any]:
         """Updates or reschedules an existing calendar event."""
+        safe_event_id = quote_path_segment(validate_event_id(event_id))
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
@@ -228,7 +216,7 @@ class GoogleCalendarService(CalendarService):
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
             resp = await client.patch(
-                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{event_id}",
+                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{safe_event_id}",
                 headers=headers,
                 json=patch_body,
             )
@@ -247,12 +235,13 @@ class GoogleCalendarService(CalendarService):
         access_token: str | None = None,
     ) -> bool:
         """Cancels or deletes an existing calendar event."""
+        safe_event_id = quote_path_segment(validate_event_id(event_id))
         headers = {
             "Authorization": f"Bearer {access_token}",
         }
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
             resp = await client.delete(
-                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{event_id}",
+                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{safe_event_id}",
                 headers=headers,
             )
             if resp.status_code in (200, 204):
