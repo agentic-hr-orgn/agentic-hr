@@ -529,7 +529,7 @@ async def test_11_drive_and_calendar_auth_failure_circuit_breaker(
     cred_id = conn_resp.json()["id"]
 
     # Inject 401 fault into fake drive service
-    drive_service = get_drive_service()
+    drive_service = get_drive_service(ctx.company_a.tenant_id)
     assert isinstance(drive_service, FakeDriveService)
     drive_service.simulate_401_on_next_call = True
 

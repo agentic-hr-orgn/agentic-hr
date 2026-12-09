@@ -3376,21 +3376,20 @@ export interface components {
             attendees?: string[];
             /** Description */
             description?: string | null;
-            /**
-             * Location
-             * @default Google Meet
-             */
-            location: string | null;
+            /** Location */
+            location?: string | null;
             /**
              * Calendar Id
              * @default primary
              */
             calendar_id: string;
+            /** Timezone */
+            timezone?: string | null;
             /**
-             * Timezone
-             * @default Asia/Karachi
+             * Add Meet Link
+             * @default true
              */
-            timezone: string;
+            add_meet_link: boolean;
         };
         /** CalendarEventResponse */
         CalendarEventResponse: {
@@ -3455,6 +3454,11 @@ export interface components {
             description?: string | null;
             /** Location */
             location?: string | null;
+            /**
+             * Calendar Id
+             * @default primary
+             */
+            calendar_id: string;
         };
         /**
          * ChatMessageResponse
@@ -8122,7 +8126,9 @@ export interface operations {
     };
     cancel_calendar_event_api_v1_connectors_calendar_events__event_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                calendar_id?: string;
+            };
             header?: never;
             path: {
                 event_id: string;

@@ -51,7 +51,7 @@ async def test_reconcile_endpoint_service_and_mcp_fail_closed_by_default(
     owner = ctx.company_a.owner
     headers = {"Authorization": f"Bearer {owner.token}"}
 
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(ctx.company_a.tenant_id)
     if isinstance(sheets_service, FakeSheetsService):
         sheets_service.reset()
         sheets_service.inject_drift(

@@ -5,6 +5,7 @@ All multi-tenant entity models inherit from TenantBase.
 """
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import DateTime, String, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,3 +91,19 @@ async def reset_tenant_context(session: AsyncSession) -> None:
     """Explicitly resets the tenant and user context using separate statements for asyncpg compatibility."""
     await session.execute(text("RESET app.tenant_id"))
     await session.execute(text("RESET app.clerk_user_id"))
+
+
+async def commit_and_reset_tenant(
+    session: AsyncSession,
+    tenant_id: UUID | str,
+    clerk_user_id: str | None = None,
+) -> None:
+    """
+    Commits the current transaction and immediately re-establishes transaction-local
+    Forced RLS context (`app.tenant_id` and `app.clerk_user_id`) on the same session.
+    """
+    resolved_clerk_user_id = (
+        clerk_user_id if clerk_user_id is not None else await get_clerk_user_context(session)
+    )
+    await session.commit()
+    await set_tenant_context(session, str(tenant_id), resolved_clerk_user_id)

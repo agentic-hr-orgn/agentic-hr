@@ -45,7 +45,7 @@ class DriveManagerService:
         else:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
-        drive_svc = get_drive_service()
+        drive_svc = get_drive_service(t_id)
 
         folder_id = await execute_connector_call(
             session=session,
@@ -134,7 +134,7 @@ class DriveManagerService:
                         return cached_record
 
             # 4. Route through execute_connector_call
-            drive_svc = get_drive_service()
+            drive_svc = get_drive_service(t_id)
             drive_file: DriveFile = await execute_connector_call(
                 session=session,
                 tenant_id=t_id,
@@ -220,7 +220,7 @@ class DriveManagerService:
 
         target_file_id = record.drive_file_id
 
-        drive_svc = get_drive_service()
+        drive_svc = get_drive_service(t_id)
         content = await execute_connector_call(
             session=session,
             tenant_id=t_id,

@@ -99,7 +99,38 @@ class ConnectorRateLimitError(ConnectorError):
 
 
 class ConnectorServiceUnavailableError(ConnectorError):
-    """Raised when provider returns HTTP 503 or transient network timeout occurs."""
+    """Raised when provider returns HTTP 5xx or transient network timeout/connect error occurs."""
+
+    def __init__(
+        self,
+        message: str = "Service unavailable",
+        *,
+        request_sent: bool = True,
+    ) -> None:
+        super().__init__(message)
+        self.request_sent = request_sent
+
+
+class ConnectorTimeoutError(ConnectorServiceUnavailableError):
+    """Raised when an HTTP transport timeout or protocol error occurs."""
+
+    def __init__(
+        self,
+        message: str = "Connector request timed out",
+        *,
+        request_sent: bool = True,
+    ) -> None:
+        super().__init__(message, request_sent=request_sent)
+
+
+class ConnectorOutcomeUnknownError(ConnectorServiceUnavailableError):
+    """Raised when a non-idempotent write fails after transmission and cannot be safely retried."""
+
+    def __init__(
+        self,
+        message: str = "Connector write outcome is unknown",
+    ) -> None:
+        super().__init__(message, request_sent=True)
 
 
 class OAuthStateInvalidError(ConnectorError):

@@ -42,6 +42,33 @@ def normalize_to_karachi_tz(dt: datetime, default_tz: str = KARACHI_TZ_NAME) -> 
     return to_karachi(dt, source_tz=default_tz)
 
 
+def validate_iana_timezone(value: str) -> str:
+    """Validates an IANA timezone name via zoneinfo.ZoneInfo."""
+    if not isinstance(value, str):
+        raise TypeError("Invalid timezone -- must be an IANA timezone string.")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("Invalid timezone -- control characters are forbidden.")
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 64:
+        raise ValueError("Invalid timezone -- must be a non-empty IANA timezone name.")
+    try:
+        zoneinfo.ZoneInfo(cleaned)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+        raise ValueError(
+            f"Invalid timezone {value!r} -- expected a valid IANA timezone name."
+        ) from exc
+    return cleaned
+
+
+def normalize_to_timezone(dt: datetime, tz_name: str = KARACHI_TZ_NAME) -> datetime:
+    """Normalizes a naive or aware datetime into the validated IANA timezone `tz_name`."""
+    clean_tz = validate_iana_timezone(tz_name)
+    target_tz = zoneinfo.ZoneInfo(clean_tz)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=target_tz)
+    return dt.astimezone(target_tz)
+
+
 def iso_pkt(dt: datetime | None) -> str | None:
     """Serializes a datetime to an ISO-8601 string normalized to Asia/Karachi (+05:00)."""
     if dt is None:

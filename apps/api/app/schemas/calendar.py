@@ -33,9 +33,10 @@ class CalendarEventCreateRequest(BaseModel):
     end_time: datetime
     attendees: list[str] = Field(default_factory=list)
     description: str | None = None
-    location: str | None = "Google Meet"
+    location: str | None = None
     calendar_id: str = "primary"
-    timezone: str = "Asia/Karachi"
+    timezone: str | None = None
+    add_meet_link: bool = True
 
 
 class CalendarEventUpdateRequest(BaseModel):
@@ -45,6 +46,7 @@ class CalendarEventUpdateRequest(BaseModel):
     attendees: list[str] | None = None
     description: str | None = None
     location: str | None = None
+    calendar_id: str = "primary"
 
 
 class CalendarEventResponse(BaseModel):

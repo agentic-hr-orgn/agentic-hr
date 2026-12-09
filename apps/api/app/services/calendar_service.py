@@ -15,22 +15,55 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.idempotency import IdempotencyGate, compute_payload_hash
-from app.core.timezones import DEFAULT_TIMEZONE, KARACHI_TZ_NAME, to_karachi
+from app.core.timezones import DEFAULT_TIMEZONE, KARACHI_TZ_NAME, normalize_to_timezone, to_karachi
 from app.integrations.base import (
     CalendarEvent,
     CalendarEventUpdate,
     TimeSlot,
 )
 from app.integrations.factory import get_calendar_service
+from app.integrations.google._http import validate_iana_timezone
+from app.integrations.google.calendar_client import derive_google_calendar_event_id
 from app.models.calendar import CalendarEventRecord
+from app.models.onboarding_state import OnboardingState
 from app.services.connector_call_wrapper import execute_connector_call
-from app.services.connector_service import ConnectorService
+from app.services.connector_service import ConnectorInvalidArgumentError, ConnectorService
 
 logger = logging.getLogger("agentic_hr.services.calendar")
 
 
 class CalendarSchedulingService:
     """Orchestrates Google Calendar events and scheduling under calendar.events scope."""
+
+    @staticmethod
+    async def resolve_tenant_timezone(
+        session: AsyncSession,
+        tenant_id: UUID | str,
+    ) -> str:
+        """
+        Resolves the tenant's configured IANA timezone from `onboarding_state.structure_config["timezone"]`,
+        validating via zoneinfo.ZoneInfo and falling back to 'Asia/Karachi'.
+        """
+        t_id = UUID(str(tenant_id))
+        raw_cfg = (
+            await session.execute(
+                select(OnboardingState.structure_config)
+                .where(OnboardingState.tenant_id == t_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if isinstance(raw_cfg, dict):
+            raw_tz = raw_cfg.get("timezone")
+            if isinstance(raw_tz, str) and raw_tz.strip():
+                try:
+                    return validate_iana_timezone(raw_tz)
+                except ConnectorInvalidArgumentError:
+                    logger.warning(
+                        "Invalid stored timezone in onboarding_state for tenant_id=%s; falling back to %s",
+                        t_id,
+                        DEFAULT_TIMEZONE,
+                    )
+        return DEFAULT_TIMEZONE
 
     @staticmethod
     async def get_free_busy(
@@ -50,7 +83,7 @@ class CalendarSchedulingService:
         else:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
-        cal_svc = get_calendar_service()
+        cal_svc = get_calendar_service(t_id)
 
         return await execute_connector_call(
             session=session,
@@ -87,7 +120,7 @@ class CalendarSchedulingService:
         else:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
-        cal_svc = get_calendar_service()
+        cal_svc = get_calendar_service(t_id)
 
         return await execute_connector_call(
             session=session,
@@ -116,32 +149,45 @@ class CalendarSchedulingService:
         end_time: datetime,
         attendees: list[str] | None = None,
         description: str | None = None,
-        location: str | None = "Google Meet",
+        location: str | None = None,
         calendar_id: str = "primary",
-        timezone: str = DEFAULT_TIMEZONE,
+        timezone: str | None = None,
+        add_meet_link: bool = True,
         idempotency_key: str | None = None,
         credential_id: UUID | str | None = None,
         actor_id: UUID | str | None = None,
     ) -> CalendarEventRecord:
-        """Creates a calendar event (with Google Meet link) normalized to Asia/Karachi timezone."""
+        """Creates a calendar event with deterministic idempotency ID, tenant timezone, and optional Meet link."""
         t_id = UUID(str(tenant_id))
-        s_norm = to_karachi(start_time, source_tz=timezone)
-        e_norm = to_karachi(end_time, source_tz=timezone)
+        effective_tz = (
+            validate_iana_timezone(timezone)
+            if timezone is not None
+            else await CalendarSchedulingService.resolve_tenant_timezone(session, t_id)
+        )
+        s_norm = normalize_to_timezone(start_time, effective_tz)
+        e_norm = normalize_to_timezone(end_time, effective_tz)
         clean_attendees = [a.strip().lower() for a in (attendees or [])]
+        effective_location = (
+            location if location is not None else ("Google Meet" if add_meet_link else None)
+        )
 
         if credential_id:
             cred = await ConnectorService.get_credential_by_id(session, t_id, credential_id)
         else:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
-        # Enforce IdempotencyGate
+        # Enforce IdempotencyGate + derive one stable 26-char event_id even when idempotency_key is omitted
         effective_key = idempotency_key or f"auto_cal_{uuid.uuid4()}"
+        det_event_id = derive_google_calendar_event_id(t_id, effective_key)
         payload_hash = compute_payload_hash(
             {
                 "title": title,
                 "start": s_norm.isoformat(),
                 "end": e_norm.isoformat(),
                 "attendees": clean_attendees,
+                "calendar_id": calendar_id,
+                "timezone": effective_tz,
+                "add_meet_link": add_meet_link,
                 "credential_id": str(cred.id),
             }
         )
@@ -171,17 +217,21 @@ class CalendarSchedulingService:
                 end_time=e_norm,
                 attendees=clean_attendees,
                 description=description,
-                location=location,
+                location=effective_location,
                 calendar_id=calendar_id,
+                event_id=det_event_id,
+                timezone=effective_tz,
+                add_meet_link=add_meet_link,
             )
 
-            cal_svc = get_calendar_service()
+            cal_svc = get_calendar_service(t_id)
             result: dict[str, Any] = await execute_connector_call(
                 session=session,
                 tenant_id=t_id,
                 credential=cred,
                 operation="calendar.create_event",
                 is_write=True,
+                idempotent=True,
                 call_factory=lambda token: cal_svc.create_event(event_obj, access_token=token),
                 actor_id=actor_id,
                 rate_limit_scope="calendar.events",
@@ -192,10 +242,12 @@ class CalendarSchedulingService:
                     "title": title,
                     "start": s_norm.isoformat(),
                     "end": e_norm.isoformat(),
+                    "timezone": effective_tz,
+                    "add_meet_link": add_meet_link,
                 },
             )
 
-            google_event_id = result.get("event_id") or str(uuid.uuid4())
+            google_event_id = result.get("event_id") or det_event_id
             hangout_link = result.get("hangout_link")
 
             record = CalendarEventRecord(
@@ -204,11 +256,11 @@ class CalendarSchedulingService:
                 google_event_id=google_event_id,
                 title=title,
                 description=description,
-                location=location,
+                location=effective_location,
                 hangout_link=hangout_link,
                 start_time=s_norm,
                 end_time=e_norm,
-                timezone=KARACHI_TZ_NAME,
+                timezone=effective_tz,
                 attendees=clean_attendees,
                 status="confirmed",
             )
@@ -273,22 +325,30 @@ class CalendarSchedulingService:
             location=location,
         )
 
-        cal_svc = get_calendar_service()
+        cal_svc = get_calendar_service(t_id)
         await execute_connector_call(
             session=session,
             tenant_id=t_id,
             credential=cred,
             operation="calendar.update_event",
             is_write=True,
+            idempotent=True,
             call_factory=lambda token: cal_svc.update_event(
-                target_event_id, update_dto, access_token=token
+                target_event_id,
+                update_dto,
+                calendar_id=calendar_id,
+                access_token=token,
             ),
             actor_id=actor_id,
             rate_limit_scope="calendar.events",
             max_requests_per_minute=30,
             audit_target_type="connector_credential",
             audit_target_id=cred.id,
-            audit_details={"google_event_id": target_event_id, "title": title},
+            audit_details={
+                "google_event_id": target_event_id,
+                "calendar_id": calendar_id,
+                "title": title,
+            },
         )
 
         if record:
@@ -350,20 +410,25 @@ class CalendarSchedulingService:
         record = res.scalars().first()
         target_event_id = record.google_event_id if record else event_id
 
-        cal_svc = get_calendar_service()
+        cal_svc = get_calendar_service(t_id)
         deleted = await execute_connector_call(
             session=session,
             tenant_id=t_id,
             credential=cred,
             operation="calendar.cancel_event",
             is_write=True,
-            call_factory=lambda token: cal_svc.cancel_event(target_event_id, access_token=token),
+            idempotent=True,
+            call_factory=lambda token: cal_svc.cancel_event(
+                target_event_id,
+                calendar_id=calendar_id,
+                access_token=token,
+            ),
             actor_id=actor_id,
             rate_limit_scope="calendar.events",
             max_requests_per_minute=30,
             audit_target_type="connector_credential",
             audit_target_id=cred.id,
-            audit_details={"google_event_id": target_event_id},
+            audit_details={"google_event_id": target_event_id, "calendar_id": calendar_id},
         )
 
         if record:

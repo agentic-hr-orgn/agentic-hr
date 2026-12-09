@@ -69,7 +69,7 @@ async def get_sheets_directory(
 ) -> list[dict[str, Any]]:
     """Fetch employee directory from the Google Sheets synced view (ADR 005 & ADR 006)."""
     _require_synthetic_org_dataset(current_user)
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(current_user.tenant_id)
     return await sheets_service.get_employee_directory()
 
 
@@ -82,7 +82,7 @@ async def send_test_email(
 ) -> dict[str, Any]:
     """Test sending an email through the integration layer (ADR 006)."""
     _require_synthetic_org_dataset(current_user)
-    email_service = get_email_service()
+    email_service = get_email_service(current_user.tenant_id)
     msg = EmailMessage(
         to_email=to_email,
         subject=subject,
@@ -104,7 +104,7 @@ async def create_test_event(
 ) -> dict[str, Any]:
     """Test scheduling a calendar event through the integration layer (ADR 006)."""
     _require_synthetic_org_dataset(current_user)
-    calendar_service = get_calendar_service()
+    calendar_service = get_calendar_service(current_user.tenant_id)
     now = datetime.now(UTC)
     event = CalendarEvent(
         title=title,

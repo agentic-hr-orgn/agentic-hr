@@ -16,7 +16,7 @@ from app.integrations.base import (
     EmailService,
     GmailPermanentDeliveryError,
 )
-from app.integrations.google._http import classify_google_response
+from app.integrations.google._http import classify_google_response, execute_google_http
 from app.services.connector_service import ConnectorAuthExpiredError
 
 
@@ -133,7 +133,15 @@ class GoogleGmailService(EmailService):
         body = {"raw": raw_encoded}
 
         async with httpx.AsyncClient(timeout=15.0, transport=self.transport) as client:
-            resp = await client.post(url, headers=headers, json=body)
+            resp = await execute_google_http(
+                client,
+                "POST",
+                url,
+                service="Gmail",
+                action="send_email",
+                headers=headers,
+                json=body,
+            )
             classify_google_response(
                 resp,
                 service="Gmail",

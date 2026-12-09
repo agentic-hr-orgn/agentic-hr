@@ -111,7 +111,8 @@ async def test_p2_22_activity_permanent_error_and_recipient_blocked_return_disti
             raise GmailPermanentDeliveryError("400 Invalid To header")
 
     monkeypatch.setattr(
-        "app.services.email_delivery_service.get_email_service", lambda: _PermFailEmailSvc()
+        "app.services.email_delivery_service.get_email_service",
+        lambda _tid=None: _PermFailEmailSvc(),
     )
     req = _make_email_req(
         ctx.company_a.tenant_id,

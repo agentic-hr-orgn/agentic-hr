@@ -59,9 +59,9 @@ async def cleanup_test_state():
     import logging
 
     from app.core.redis import get_redis_client
-    from app.integrations.fake.fake_gmail import FakeGmailService
+    from app.integrations.factory import reset_all_fakes
 
-    FakeGmailService().reset()
+    reset_all_fakes()
     try:
         client = await get_redis_client()
         keys = await client.keys("rl:*")

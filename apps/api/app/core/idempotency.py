@@ -91,6 +91,7 @@ class IdempotencyGate:
         self.response_code: int = 200
         self.response_body: dict[str, Any] = {}
         self._completed: bool = False
+        self._settled: bool = False
 
     def _inspect_existing(self, existing: IdempotencyRecord) -> Self:
         """Inspects an existing idempotency record for replay, payload mismatch, or conflict."""
@@ -207,13 +208,32 @@ class IdempotencyGate:
             self.record.response_code = response_code
             self.record.response_body = response_body
 
+    def mark_failed(self) -> None:
+        """Explicitly transitions the idempotency record to 'failed' so callers can commit before re-raising."""
+        self._settled = True
+        if self.record and not self.is_replay:
+            self.record.status = "failed"
+
+    def mark_settled(self) -> None:
+        """Marks the gate as already committed/settled by a multi-phase caller."""
+        self._settled = True
+
+    def reopen_for_force_retry(self) -> None:
+        """Re-opens a completed/failed record when an explicit force_retry=True is requested."""
+        self.is_replay = False
+        self._completed = False
+        self._settled = False
+        if self.record:
+            self.record.status = "started"
+            self.record.locked_at = datetime.now(UTC)
+
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        if exc_type is not None and not self.is_replay and self.record:
+        if exc_type is not None and not self.is_replay and not self._settled and self.record:
             # Operation failed: Mark record as 'failed' so caller can retry later
             self.record.status = "failed"
             try:

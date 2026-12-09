@@ -28,6 +28,7 @@ from app.integrations.base import (
     DriveFile,
     EmailMessage,
 )
+from app.integrations.factory import reset_all_fakes
 from app.integrations.fake.fake_calendar import FakeCalendarService
 from app.integrations.fake.fake_drive import FakeDriveService
 from app.integrations.fake.fake_gmail import FakeGmailService
@@ -64,10 +65,7 @@ def setup_isolation_keys():
 async def cleanup_test_state():
     """Flushes Redis rate limit keys and resets in-memory fakes before and after each test."""
     # Reset fakes
-    FakeGmailService().reset()
-    FakeSheetsService().reset()
-    FakeDriveService().reset()
-    FakeCalendarService().reset()
+    reset_all_fakes()
 
     # Flush Redis rate limit keys
     try:
@@ -444,6 +442,7 @@ async def test_05_call_wrapper_exponential_backoff_on_transient_errors(
             credential=cred,
             operation="drive.upload",
             is_write=True,
+            idempotent=True,
             call_factory=transient_failing_call,
             max_retries=3,
             base_backoff_seconds=0.02,  # Fast backoff for unit tests

@@ -82,6 +82,7 @@ from app.services.calendar_service import CalendarSchedulingService
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
     ConnectorError,
+    ConnectorInvalidArgumentError,
     ConnectorService,
     ConnectorServiceUnavailableError,
     CredentialNotFoundError,
@@ -922,11 +923,18 @@ async def create_calendar_event(
             location=request.location,
             calendar_id=request.calendar_id,
             timezone=request.timezone,
+            add_meet_link=request.add_meet_link,
             idempotency_key=effective_idempotency_key,
             actor_id=current_user.user_id,
         )
         await db.commit()
         return CalendarEventResponse.model_validate(record)
+    except ConnectorInvalidArgumentError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except ReadOnlyConnectorError as exc:
         await db.rollback()
         raise HTTPException(
@@ -963,10 +971,14 @@ async def update_calendar_event(
             attendees=request.attendees,
             description=request.description,
             location=request.location,
+            calendar_id=request.calendar_id,
             actor_id=current_user.user_id,
         )
         await db.commit()
         return CalendarEventResponse.model_validate(record)
+    except ConnectorInvalidArgumentError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except ValueError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -990,6 +1002,7 @@ async def update_calendar_event(
 @router.delete("/calendar/events/{event_id}")
 async def cancel_calendar_event(
     event_id: str,
+    calendar_id: str = Query("primary"),
     current_user: AuthenticatedUserContext = Depends(require_role(["owner", "manager"])),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -999,10 +1012,14 @@ async def cancel_calendar_event(
             session=db,
             tenant_id=current_user.tenant_id,
             event_id=event_id,
+            calendar_id=calendar_id,
             actor_id=current_user.user_id,
         )
         await db.commit()
         return {"deleted": deleted, "event_id": event_id}
+    except ConnectorInvalidArgumentError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except ReadOnlyConnectorError as exc:
         await db.rollback()
         raise HTTPException(

@@ -1,3 +1,5 @@
+import uuid
+
 import httpx
 import pytest
 
@@ -86,7 +88,7 @@ async def test_fake_calendar_service(
 
 @pytest.mark.asyncio
 async def test_fake_drive_service_direct():
-    drive = get_drive_service()
+    drive = get_drive_service(uuid.uuid4())
     fake_cv = b"%PDF-1.4 Mock CV Content for DocuVerify OCR"
     uploaded: DriveFile = await drive.upload_file(
         name="candidate_cv.pdf",
@@ -100,7 +102,7 @@ async def test_fake_drive_service_direct():
 
 @pytest.mark.asyncio
 async def test_fake_sheets_service_direct():
-    sheets = get_sheets_service()
+    sheets = get_sheets_service(uuid.uuid4())
     directory = await sheets.get_employee_directory()
     assert len(directory) >= 6
     assert any(emp["employee_id"] == "EMP-001" for emp in directory)

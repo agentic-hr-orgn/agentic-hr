@@ -27,6 +27,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
+from app.integrations.google.calendar_client import derive_google_calendar_event_id
 from app.mcp import (
     ALL_MCP_TOOLS,
     MCPContextMissingError,
@@ -430,6 +431,7 @@ async def test_06_calendar_mcp_tools_success(
         assert "owner@acme-tech.example" in free_busy
 
         # 2. Create calendar event
+        cal_idem_key = f"idemp-mcp-cal-{uuid.uuid4().hex[:6]}"
         event_res = await create_calendar_event_tool(
             title="FastMCP Technical Interview",
             start_time=start_dt.isoformat(),
@@ -437,9 +439,11 @@ async def test_06_calendar_mcp_tools_success(
             attendees=["candidate1@globex-corp.example"],
             description="Technical assessment panel session.",
             timezone="Asia/Karachi",
-            idempotency_key=f"idemp-mcp-cal-{uuid.uuid4().hex[:6]}",
+            idempotency_key=cal_idem_key,
         )
-        assert event_res["calendar_event_id"].startswith("fake_")
+        assert event_res["calendar_event_id"] == derive_google_calendar_event_id(
+            ctx.company_a.tenant_id, cal_idem_key
+        )
         assert event_res["timezone"] == "Asia/Karachi"
         assert "meet.google.com" in event_res["meeting_link"]
         event_id = event_res["calendar_event_id"]

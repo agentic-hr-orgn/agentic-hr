@@ -9,7 +9,9 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.core.timezones import validate_iana_timezone
 
 
 # =============================================================================
@@ -73,9 +75,19 @@ class CalendarEvent(BaseModel):
     end_time: datetime
     attendees: list[str] = Field(default_factory=list)
     description: str | None = None
-    location: str | None = "Google Meet"
+    location: str | None = None
     calendar_id: str = "primary"
     event_id: str | None = None
+    timezone: str | None = None
+    add_meet_link: bool = True
+
+    @model_validator(mode="after")
+    def _apply_meet_and_timezone_defaults(self) -> "CalendarEvent":
+        if self.location is None and self.add_meet_link:
+            self.location = "Google Meet"
+        if self.timezone is not None:
+            self.timezone = validate_iana_timezone(self.timezone)
+        return self
 
 
 class CalendarEventUpdate(BaseModel):
@@ -240,6 +252,7 @@ class CalendarService(ABC):
         self,
         event_id: str,
         event: CalendarEventUpdate,
+        calendar_id: str = "primary",
         access_token: str | None = None,
     ) -> dict[str, Any]:
         """Updates/reschedules an existing calendar event."""
@@ -248,6 +261,7 @@ class CalendarService(ABC):
     async def cancel_event(
         self,
         event_id: str,
+        calendar_id: str = "primary",
         access_token: str | None = None,
     ) -> bool:
         """Cancels/deletes an existing calendar event."""

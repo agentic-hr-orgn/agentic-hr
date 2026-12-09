@@ -6,6 +6,7 @@ import base64
 import binascii
 import math
 import re
+import zoneinfo
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -14,11 +15,13 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezones import KARACHI_TZ_NAME, to_karachi
+from app.integrations.google._http import validate_calendar_id
 from app.integrations.google.drive_client import MAX_DRIVE_FILE_SIZE_BYTES
 from app.mcp.exceptions import MCPInvalidArgumentError, MCPPermissionDeniedError
 from app.models.drive import DriveFileRecord
 from app.models.onboarding_state import OnboardingState
 from app.models.sheets import SheetsDriftLog, SheetsSyncQueue
+from app.services.connector_service import ConnectorInvalidArgumentError
 
 # Sheets validation constants
 ALLOWED_SHEETS_MODES: frozenset[str] = frozenset({"append", "update"})
@@ -49,7 +52,10 @@ MAX_SENT_MESSAGES_LIMIT: int = 100
 MAX_SENT_MESSAGES_OFFSET: int = 10_000
 ALLOWED_SENT_MESSAGE_STATUSES: frozenset[str] = frozenset(
     {
+        "sending",
         "sent",
+        "deferred",
+        "unknown",
         "failed",
         "bounced",
         "hard_bounced",
@@ -451,6 +457,37 @@ def validate_sent_messages_query(
     return clean_status, escaped_recipient, clamped_limit, clamped_offset
 
 
+def validate_mcp_timezone(timezone_name: str | None) -> str | None:
+    """Validates an optional IANA timezone name, mapping ZoneInfo errors to MCPInvalidArgumentError."""
+    if timezone_name is None:
+        return None
+    if not isinstance(timezone_name, str):
+        raise MCPInvalidArgumentError("Invalid timezone -- must be a valid IANA timezone string.")
+    _reject_control_chars(timezone_name, "timezone")
+    cleaned = timezone_name.strip()
+    if not cleaned or len(cleaned) > 64:
+        raise MCPInvalidArgumentError("Invalid timezone -- must be a non-empty IANA timezone name.")
+    try:
+        zoneinfo.ZoneInfo(cleaned)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+        raise MCPInvalidArgumentError(
+            f"Invalid timezone {timezone_name!r} -- expected a valid IANA timezone name."
+        ) from exc
+    return cleaned
+
+
+def validate_mcp_calendar_id(calendar_id: str) -> str:
+    """Validates a Google Calendar ID, mapping ConnectorInvalidArgumentError to MCPInvalidArgumentError."""
+    if not isinstance(calendar_id, str):
+        raise MCPInvalidArgumentError("Invalid calendar_id -- must be a string.")
+    _reject_control_chars(calendar_id, "calendar_id")
+    cleaned = calendar_id.strip()
+    try:
+        return validate_calendar_id(cleaned)
+    except ConnectorInvalidArgumentError as exc:
+        raise MCPInvalidArgumentError(str(exc)) from exc
+
+
 def parse_mcp_iso_datetime(
     value: str,
     field_name: str,
@@ -464,13 +501,17 @@ def parse_mcp_iso_datetime(
     cleaned = value.strip()
     if not cleaned:
         raise MCPInvalidArgumentError(f"Invalid {field_name} -- datetime string must not be empty.")
+    validated_tz = validate_mcp_timezone(timezone_name) or KARACHI_TZ_NAME
     try:
         parsed = datetime.fromisoformat(cleaned)
     except (ValueError, TypeError) as exc:
         raise MCPInvalidArgumentError(
             f"Invalid {field_name} {value!r} -- expected ISO-8601 datetime ({exc})."
         ) from exc
-    return to_karachi(parsed, source_tz=timezone_name)
+    try:
+        return to_karachi(parsed, source_tz=validated_tz)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
+        raise MCPInvalidArgumentError(f"Invalid {field_name} timezone -- {exc}") from exc
 
 
 def validate_calendar_attendees(attendees: list[str] | None) -> list[str] | None:
