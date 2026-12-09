@@ -4,6 +4,7 @@ Encapsulates durable execution tasks using fake integration adapters (Gmail, Cal
 Enforces ADR 006: strictly zero real external API calls under USE_FAKE_INTEGRATIONS=true.
 """
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -33,6 +34,7 @@ from app.models.approval import Approval
 from app.models.tenant import set_tenant_context
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
+    ConnectorOutcomeUnknownError,
     ConnectorRateLimitError,
     ConnectorServiceUnavailableError,
     CredentialNotFoundError,
@@ -47,6 +49,11 @@ from app.services.leave_accrual_service import (
 from app.services.leave_service import LeaveService
 from app.services.policy_ingestion_service import PolicyIngestionService
 from app.services.ticket_service import TicketService
+
+# Isolated synthetic namespace UUID for legacy Stage 1/2 fake-only demo activities.
+_LEGACY_STAGE1_DEMO_TENANT_ID = uuid.uuid5(
+    uuid.NAMESPACE_DNS, "stage1-legacy-demo.acme-tech.example"
+)
 
 
 def _require_fake_integrations(activity_name: str) -> None:
@@ -80,7 +87,7 @@ async def send_welcome_notification(candidate_name: str, candidate_email: str) -
     """
     _require_fake_integrations("send_welcome_notification")
     activity.logger.info("Executing send_welcome_notification")
-    email_service = get_email_service()
+    email_service = get_email_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
 
     message = EmailMessage(
         to_email=candidate_email,
@@ -109,7 +116,7 @@ async def schedule_interview_activity(candidate_name: str, candidate_email: str)
     """
     _require_fake_integrations("schedule_interview_activity")
     activity.logger.info(f"Executing schedule_interview_activity for {candidate_name}")
-    calendar_service = get_calendar_service()
+    calendar_service = get_calendar_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
 
     start_time = datetime.now(UTC) + timedelta(days=2)
     end_time = start_time + timedelta(minutes=45)
@@ -146,7 +153,7 @@ async def notify_changes_requested_activity(
     """
     _require_fake_integrations("notify_changes_requested_activity")
     activity.logger.info(f"Executing notify_changes_requested_activity for approval {approval_id}")
-    email_service = get_email_service()
+    email_service = get_email_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
 
     message = EmailMessage(
         to_email=requester_email,
@@ -177,7 +184,7 @@ async def notify_approval_decision_activity(
     activity.logger.info(
         f"Executing notify_approval_decision_activity for approval {approval_id}: {decision}"
     )
-    email_service = get_email_service()
+    email_service = get_email_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
 
     message = EmailMessage(
         to_email=get_employee_email(),
@@ -206,7 +213,7 @@ async def notify_resubmitted_activity(
     activity.logger.info(
         f"Executing notify_resubmitted_activity for approval {approval_id} (rev {revision}, role {approver_role})"
     )
-    email_service = get_email_service()
+    email_service = get_email_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
 
     message = EmailMessage(
         to_email=get_role_email(approver_role),
@@ -449,6 +456,9 @@ async def send_tenant_email_activity(req: TenantEmailRequest) -> dict[str, Any]:
                 non_retryable=False,
                 next_retry_delay=timedelta(seconds=retry_seconds),
             ) from exc
+        except ConnectorOutcomeUnknownError as exc:
+            await session.commit()
+            return {"status": "unknown_outcome", "detail": str(exc)}
         except ConnectorServiceUnavailableError as exc:
             await session.rollback()
             raise ApplicationError(

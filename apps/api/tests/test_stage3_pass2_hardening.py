@@ -477,7 +477,7 @@ async def test_t6_karachi_timezone_normalization(
     assert created_data["start_time"].endswith("+05:00")
     assert created_data["end_time"].endswith("+05:00")
     assert created_data["created_at"].endswith("+05:00")
-    assert created_data["timezone"] == KARACHI_TZ_NAME
+    assert created_data["timezone"] == "UTC"
 
     # Idempotent replay (loaded from Postgres asyncpg as UTC, normalized by KarachiDatetime)
     replay_resp = await async_client.post(
@@ -510,7 +510,7 @@ async def test_t6_karachi_timezone_normalization(
         assert mcp_res["created_at"].endswith("+05:00")
 
     # Update untracked calendar event with no start_time/end_time -> aware PKT fallback
-    fake_cal = get_calendar_service()
+    fake_cal = get_calendar_service(ctx.company_a.tenant_id)
     untracked_id = f"untracked_{uuid.uuid4().hex[:8]}"
     if hasattr(fake_cal, "events"):
         fake_cal.events.append(

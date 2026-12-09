@@ -54,8 +54,14 @@ class FakeEventDispatcher:
     def __init__(self) -> None:
         self.dispatched_events: list[dict[str, Any]] = []
         self.delivered_event_ids: set[UUID] = set()
-        self.email_service = FakeGmailService()
+        self._email_services: dict[UUID, FakeGmailService] = {}
         self.custom_handlers: dict[str, Callable[[OutboxEvent], Awaitable[bool]]] = {}
+
+    def get_email_service(self, tenant_id: UUID | str) -> FakeGmailService:
+        t_id = UUID(str(tenant_id))
+        if t_id not in self._email_services:
+            self._email_services[t_id] = FakeGmailService()
+        return self._email_services[t_id]
 
     def register_handler(
         self,
@@ -69,6 +75,9 @@ class FakeEventDispatcher:
         """Resets in-memory tracking between test runs."""
         self.dispatched_events.clear()
         self.delivered_event_ids.clear()
+        for svc in self._email_services.values():
+            svc.reset()
+        self._email_services.clear()
         self.custom_handlers.clear()
 
     async def dispatch(self, event: OutboxEvent) -> bool:
@@ -96,7 +105,8 @@ class FakeEventDispatcher:
             payload = event.event_payload
             subject = f"[Action Required] Approval {event.event_type}: {payload.get('approval_type', 'General')}"
             recipient = payload.get("approver_email") or get_owner_email()
-            await self.email_service.send_email(
+            email_svc = self.get_email_service(event.tenant_id)
+            await email_svc.send_email(
                 EmailMessage(
                     to_email=recipient,
                     subject=subject,

@@ -271,7 +271,9 @@ async def test_p1_06_db_level_drive_download_with_invalid_grant_keeps_credential
     transport = httpx.MockTransport(lambda req: httpx.Response(200, content=payload_bytes))
     real_drive = GoogleDriveService(transport=transport)
     monkeypatch.setattr(settings, "USE_FAKE_INTEGRATIONS", False)
-    monkeypatch.setattr("app.services.drive_service.get_drive_service", lambda: real_drive)
+    monkeypatch.setattr(
+        "app.services.drive_service.get_drive_service", lambda _tid=None: real_drive
+    )
 
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, t_id, actor_id)

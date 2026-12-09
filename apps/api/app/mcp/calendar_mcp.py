@@ -5,9 +5,10 @@ update_calendar_event_tool, and cancel_calendar_event_tool under ADR 006 calenda
 Enforces Asia/Karachi (PKT, UTC+05:00) normalization and Google Meet link generation.
 """
 
+import zoneinfo
 from typing import Any
 
-from app.core.timezones import iso_pkt
+from app.core.timezones import KARACHI_TZ_NAME, iso_pkt
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
 from app.mcp.exceptions import MCPInvalidArgumentError
@@ -17,8 +18,11 @@ from app.mcp.validation import (
     validate_calendar_attendees,
     validate_calendar_ids,
     validate_drive_text_arg,
+    validate_mcp_calendar_id,
+    validate_mcp_timezone,
 )
 from app.services.calendar_service import CalendarSchedulingService
+from app.services.connector_service import ConnectorInvalidArgumentError
 
 calendar_mcp_server = FastMCP(
     name="agentic-hr-calendar",
@@ -70,7 +74,7 @@ async def get_calendar_free_busy_tool(
 
 @calendar_mcp_server.tool(
     name="create_calendar_event_tool",
-    description="Schedules a calendar event with automatic Google Meet link generation in Asia/Karachi timezone. Enforces read-only check and idempotency.",
+    description="Schedules a calendar event with optional Google Meet link generation in tenant or Asia/Karachi timezone. Enforces read-only check and idempotency.",
 )
 @mcp_guardrail("create_calendar_event_tool", is_write=True)
 async def create_calendar_event_tool(
@@ -81,38 +85,44 @@ async def create_calendar_event_tool(
     description: str | None = None,
     location: str | None = None,
     calendar_id: str = "primary",
-    timezone: str = "Asia/Karachi",
+    timezone: str | None = None,
+    add_meet_link: bool = True,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """
-    Creates a calendar event with Meet link.
+    Creates a calendar event with optional Meet link.
     """
     ctx = get_current_mcp_context()
     clean_title = validate_drive_text_arg(title, "title", max_len=300)
-    clean_tz = validate_drive_text_arg(timezone, "timezone", max_len=64)
-    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
-    dt_start = parse_mcp_iso_datetime(start_time, "start_time", timezone_name=clean_tz)
-    dt_end = parse_mcp_iso_datetime(end_time, "end_time", timezone_name=clean_tz)
+    clean_tz = validate_mcp_timezone(timezone)
+    clean_calendar_id = validate_mcp_calendar_id(calendar_id)
+    parse_tz = clean_tz or KARACHI_TZ_NAME
+    dt_start = parse_mcp_iso_datetime(start_time, "start_time", timezone_name=parse_tz)
+    dt_end = parse_mcp_iso_datetime(end_time, "end_time", timezone_name=parse_tz)
     if dt_end <= dt_start:
         raise MCPInvalidArgumentError("Invalid event window -- end_time must be after start_time.")
     clean_attendees = validate_calendar_attendees(attendees)
 
     async with get_mcp_session(ctx) as session:
-        record = await CalendarSchedulingService.create_event(
-            session=session,
-            tenant_id=ctx.tenant_id,
-            title=clean_title,
-            start_time=dt_start,
-            end_time=dt_end,
-            attendees=clean_attendees,
-            description=description,
-            location=location,
-            calendar_id=clean_calendar_id,
-            timezone=clean_tz,
-            idempotency_key=idempotency_key,
-            credential_id=ctx.credential_id,
-            actor_id=ctx.user_id,
-        )
+        try:
+            record = await CalendarSchedulingService.create_event(
+                session=session,
+                tenant_id=ctx.tenant_id,
+                title=clean_title,
+                start_time=dt_start,
+                end_time=dt_end,
+                attendees=clean_attendees,
+                description=description,
+                location=location,
+                calendar_id=clean_calendar_id,
+                timezone=clean_tz,
+                add_meet_link=add_meet_link,
+                idempotency_key=idempotency_key,
+                credential_id=ctx.credential_id,
+                actor_id=ctx.user_id,
+            )
+        except (zoneinfo.ZoneInfoNotFoundError, ConnectorInvalidArgumentError, ValueError) as exc:
+            raise MCPInvalidArgumentError(f"Invalid calendar argument -- {exc}") from exc
         return {
             "id": str(record.id),
             "calendar_event_id": record.google_event_id,
@@ -151,7 +161,7 @@ async def update_calendar_event_tool(
     """
     ctx = get_current_mcp_context()
     clean_event_id = validate_drive_text_arg(event_id, "event_id", max_len=255)
-    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
+    clean_calendar_id = validate_mcp_calendar_id(calendar_id)
     clean_title = (
         validate_drive_text_arg(title, "title", max_len=300) if title is not None else None
     )
@@ -208,7 +218,7 @@ async def cancel_calendar_event_tool(
     """
     ctx = get_current_mcp_context()
     clean_event_id = validate_drive_text_arg(event_id, "event_id", max_len=255)
-    clean_calendar_id = validate_drive_text_arg(calendar_id, "calendar_id", max_len=254)
+    clean_calendar_id = validate_mcp_calendar_id(calendar_id)
     async with get_mcp_session(ctx) as session:
         success = await CalendarSchedulingService.cancel_event(
             session=session,

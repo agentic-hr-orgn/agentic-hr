@@ -191,7 +191,7 @@ class SheetsSyncService:
         else:
             cred = await ConnectorService.get_active_credential(session, t_id, provider="google")
 
-        sheets_service = get_sheets_service()
+        sheets_service = get_sheets_service(t_id)
 
         spreadsheet_id = await execute_connector_call(
             session=session,
@@ -257,7 +257,7 @@ class SheetsSyncService:
             )
 
         # 5. Connectors & Service
-        sheets_service = get_sheets_service()
+        sheets_service = get_sheets_service(t_id)
 
         # 6. Fetch Pending Tasks with SKIP LOCKED
         now = datetime.now(UTC)
@@ -482,7 +482,7 @@ class SheetsSyncService:
                 f"Connector '{cred.id}' requires reconnect. Sheets reconciliation is paused."
             )
 
-        sheets_service = get_sheets_service()
+        sheets_service = get_sheets_service(t_id)
         target_sheet_id = spreadsheet_id or "fake_sheet_employee_directory"
 
         # 3. Read Current Rows from Google Sheet (Skip Header row 1)
@@ -811,7 +811,7 @@ class SheetsSyncService:
                 f"Connector '{cred.id}' requires reconnect. Sheets sync is paused."
             )
 
-        sheets_service = get_sheets_service()
+        sheets_service = get_sheets_service(t_id)
         op_name = "sheets.append_rows" if mode == "append" else "sheets.update_rows"
 
         async def _call(token: str) -> dict[str, Any]:
@@ -864,7 +864,7 @@ class SheetsSyncService:
                 f"Connector '{cred.id}' requires reconnect. Sheets read is paused."
             )
 
-        sheets_service = get_sheets_service()
+        sheets_service = get_sheets_service(t_id)
         rows = await execute_connector_call(
             session=session,
             tenant_id=t_id,

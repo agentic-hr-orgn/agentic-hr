@@ -170,7 +170,7 @@ async def test_03_suspended_tenant_fails_closed_with_zero_adapter_calls(
     ctx = isolation_context
     await _ensure_google_cred(async_client, ctx.company_b.owner.token, "owner@globex-corp.example")
 
-    fake_gmail = get_email_service()
+    fake_gmail = get_email_service(ctx.company_b.tenant_id)
     assert isinstance(fake_gmail, FakeGmailService)
 
     owner_ctx = MCPExecutionContext(
@@ -255,7 +255,7 @@ async def test_05_sheets_validation_formula_injection_and_tenant_ownership(
         )
         await session.commit()
 
-    fake_sheets = get_sheets_service()
+    fake_sheets = get_sheets_service(ctx.company_a.tenant_id)
     assert isinstance(fake_sheets, FakeSheetsService)
 
     ctx_a = MCPExecutionContext(
@@ -398,7 +398,7 @@ async def test_07_list_sent_messages_and_list_drive_files_bounds_and_ilike_liter
     literal_email = f"{literal_tag}@acme-tech.example"
     other_email = f"pct_{uuid.uuid4().hex[:4]}xyz50alit@acme-tech.example"
 
-    fake_drive = get_drive_service()
+    fake_drive = get_drive_service(ctx.company_a.tenant_id)
     assert isinstance(fake_drive, FakeDriveService)
 
     with mcp_execution_context(owner_ctx):

@@ -1,4 +1,10 @@
+"""
+Fake Google Sheets Service with per-tenant in-memory storage and deterministic fault injection.
+Enforces ADR 005 (Postgres is truth, Sheets is synced view) & ADR 006.
+"""
+
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 
 from app.core.dev_identities import (
@@ -8,6 +14,7 @@ from app.core.dev_identities import (
     get_recruiter_email,
 )
 from app.integrations.base import SheetsService
+from app.integrations.fake._faults import FakeFaultController
 from app.integrations.google._http import (
     escape_drive_query_literal,
     quote_range_for_path,
@@ -16,6 +23,7 @@ from app.integrations.google._http import (
 from app.integrations.sheet_safety import sanitize_rows, unsanitize_rows
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
+    ConnectorError,
     ConnectorRateLimitError,
     ConnectorServiceUnavailableError,
 )
@@ -23,7 +31,7 @@ from app.services.connector_service import (
 
 class FakeSheetsService(SheetsService):
     """
-    Fake Google Sheets service maintaining an in-memory grid for testing.
+    Fake Google Sheets service maintaining a per-tenant in-memory grid for testing.
     Enforces ADR 005 (Postgres is truth, Sheets is synced view) & ADR 006.
     """
 
@@ -39,6 +47,7 @@ class FakeSheetsService(SheetsService):
     ]
 
     def __init__(self) -> None:
+        self._faults = FakeFaultController("Sheets")
         self.simulate_401_on_next_call: bool = False
         self.simulate_429_on_next_call: bool = False
         self.simulate_503_on_next_call: bool = False
@@ -95,6 +104,23 @@ class FakeSheetsService(SheetsService):
         self._spreadsheets: dict[str, dict[str, list[list[Any]]]] = {}
         self._initialize_default_sheet()
 
+    @property
+    def recorded_requests(self) -> list[dict[str, Any]]:
+        return self._faults.recorded_requests
+
+    def set_before_response_hook(self, hook: Callable[[str], Awaitable[None]] | None) -> None:
+        self._faults.before_response_hook = hook
+
+    def inject_fault(
+        self,
+        fault_kind: str,
+        *,
+        retry_after: int = 1,
+        reason: str | None = None,
+        count: int = 1,
+    ) -> None:
+        self._faults.inject_fault(fault_kind, retry_after=retry_after, reason=reason, count=count)
+
     def _initialize_default_sheet(self) -> None:
         initial_rows = [list(self.HEADERS)]
         for emp in self._synthetic_employees:
@@ -117,10 +143,11 @@ class FakeSheetsService(SheetsService):
         self.simulate_401_on_next_call = False
         self.simulate_429_on_next_call = False
         self.simulate_503_on_next_call = False
+        self._faults.reset()
         self._spreadsheets.clear()
         self._initialize_default_sheet()
 
-    def _check_fault_injection(self) -> None:
+    def _check_fault_injection(self, action: str = "sheets_op") -> None:
         if self.simulate_401_on_next_call:
             self.simulate_401_on_next_call = False
             raise ConnectorAuthExpiredError("Simulated Google Sheets 401 Unauthorized")
@@ -132,8 +159,14 @@ class FakeSheetsService(SheetsService):
         if self.simulate_503_on_next_call:
             self.simulate_503_on_next_call = False
             raise ConnectorServiceUnavailableError(
-                "Simulated Google Sheets 503 Service Unavailable"
+                "Simulated Google Sheets 503 Service Unavailable",
+                request_sent=True,
             )
+        self._faults.raise_if_injected(
+            action=action,
+            permanent_exc=ConnectorError,
+            not_found_exc=ConnectorError,
+        )
 
     async def get_employee_directory(
         self, spreadsheet_id: str | None = None
@@ -141,10 +174,11 @@ class FakeSheetsService(SheetsService):
         return list(self._synthetic_employees)
 
     async def create_or_find_spreadsheet(self, title: str, access_token: str | None = None) -> str:
-        self._check_fault_injection()
         escape_drive_query_literal(title, field_name="title")
+        self._faults.record_request("create_or_find_spreadsheet", title=title)
+        await self._faults.run_before_response_hook("create_or_find_spreadsheet")
+        self._check_fault_injection("create_or_find_spreadsheet")
 
-        # Find existing by title or return default
         for s_id in self._spreadsheets:
             if s_id == self.DEFAULT_SPREADSHEET_ID:
                 return s_id
@@ -161,12 +195,18 @@ class FakeSheetsService(SheetsService):
         range_name: str,
         access_token: str | None = None,
     ) -> list[list[Any]]:
-        self._check_fault_injection()
         validate_spreadsheet_id(spreadsheet_id)
         quote_range_for_path(range_name)
+        self._faults.record_request(
+            "read_range", spreadsheet_id=spreadsheet_id, range_name=range_name
+        )
+        await self._faults.run_before_response_hook("read_range")
+        self._check_fault_injection("read_range")
+
+        if self._faults.pop_content_invalid_grant():
+            return [["EMP-IG", "invalid_grant benign cell value"]]
 
         sheet = self._get_sheet(spreadsheet_id, range_name)
-        # Parse range (e.g. 'Employees!A1:F10', 'Employees!A2:F', or 'A2:F')
         _, row_start, row_end = self._parse_range(range_name)
 
         if row_start is not None and row_start > 0:
@@ -183,9 +223,16 @@ class FakeSheetsService(SheetsService):
         rows: list[list[Any]],
         access_token: str | None = None,
     ) -> dict[str, Any]:
-        self._check_fault_injection()
         validate_spreadsheet_id(spreadsheet_id)
         quote_range_for_path(range_name)
+        self._faults.record_request(
+            "append_rows",
+            spreadsheet_id=spreadsheet_id,
+            range_name=range_name,
+            row_count=len(rows),
+        )
+        await self._faults.run_before_response_hook("append_rows")
+        self._check_fault_injection("append_rows")
 
         sanitized = sanitize_rows(rows)
         sheet = self._get_sheet(spreadsheet_id, range_name)
@@ -209,9 +256,16 @@ class FakeSheetsService(SheetsService):
         rows: list[list[Any]],
         access_token: str | None = None,
     ) -> dict[str, Any]:
-        self._check_fault_injection()
         validate_spreadsheet_id(spreadsheet_id)
         quote_range_for_path(range_name)
+        self._faults.record_request(
+            "update_rows",
+            spreadsheet_id=spreadsheet_id,
+            range_name=range_name,
+            row_count=len(rows),
+        )
+        await self._faults.run_before_response_hook("update_rows")
+        self._check_fault_injection("update_rows")
 
         sanitized = sanitize_rows(rows)
         sheet = self._get_sheet(spreadsheet_id, range_name)
@@ -280,7 +334,6 @@ class FakeSheetsService(SheetsService):
             else:
                 sheet_part = cleaned
 
-        # Parse row numbers if present (e.g. A2:F10 -> 2, 10 or A2:F -> 2, None)
         row_start: int | None = None
         row_end: int | None = None
 

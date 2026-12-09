@@ -16,7 +16,7 @@ from app.core.clerk import register_test_signing_key
 from app.core.config import settings
 from app.core.redis import get_redis_client
 from app.db.session import AsyncSessionLocal
-from app.integrations.factory import get_sheets_service
+from app.integrations.factory import get_sheets_service, reset_all_fakes
 from app.integrations.fake.fake_sheets import FakeSheetsService
 from app.integrations.google.sheets_client import GoogleSheetsService
 from app.models.audit_log import AuditLog
@@ -40,9 +40,7 @@ def setup_test_auth_keys() -> None:
 @pytest.fixture(autouse=True)
 def reset_fake_sheets() -> None:
     """Resets the fake sheets in-memory storage before each test."""
-    sheets_service = get_sheets_service()
-    if isinstance(sheets_service, FakeSheetsService):
-        sheets_service.reset()
+    reset_all_fakes()
 
 
 @pytest.fixture(autouse=True)
@@ -146,7 +144,7 @@ async def test_01_sheets_sync_queue_batch_processing(
         assert all(it.status == "completed" for it in items)
 
     # 5. Verify rows were appended into FakeSheetsService
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(ctx.company_a.tenant_id)
     if isinstance(sheets_service, FakeSheetsService):
         rows = await sheets_service.read_range("fake_sheet_employee_directory", "Employees!A1:F50")
         assert any("EMP-SYNC-001" in str(r) for r in rows)
@@ -192,7 +190,7 @@ async def test_02_sheets_drift_detection_and_postgres_authority(
         await session.commit()
 
     # Reset FakeSheetsService to a clean, synchronized baseline for fake_sheet_employee_directory
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(ctx.company_a.tenant_id)
     assert isinstance(sheets_service, FakeSheetsService)
     sheets_service.reset()
 
@@ -360,7 +358,7 @@ async def test_04_sheets_401_triggers_needs_reconnect_and_job_pause(
         await session.commit()
 
     # Trigger 401 simulation
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(ctx.company_a.tenant_id)
     assert isinstance(sheets_service, FakeSheetsService)
     sheets_service.simulate_401_on_next_call = True
 
@@ -504,7 +502,7 @@ async def test_07_one_way_sync_preserves_postgres(
     )
 
     # Mutate fake sheet
-    sheets_service = get_sheets_service()
+    sheets_service = get_sheets_service(ctx.company_a.tenant_id)
     assert isinstance(sheets_service, FakeSheetsService)
     sheets_service.inject_drift(
         "fake_sheet_employee_directory", "Employees", row_idx=1, col_idx=1, value="Hacked Name"

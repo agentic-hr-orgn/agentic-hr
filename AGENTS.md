@@ -35,7 +35,7 @@ The application is built on a decoupled, multi-tenant vertical-slice architectur
 Before writing code, altering configuration, or proposing architectural changes, future coding agents **MUST**:
 1. Read `CLAUDE.md` and this `AGENTS.md` file.
 2. Read all existing ADR documents in `docs/adr/`.
-3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 010).
+3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 011).
 4. Query user permission before altering host environments or launching standalone background processes.
 5. In planning mode (`/plan`), create a detailed implementation plan artifact and obtain explicit user approval before modifying code or files.
 
@@ -123,7 +123,7 @@ agentic-hr/
 │   └── workflows/
 │       └── ci.yml             # Monorepo CI workflow
 ├── docs/
-│   ├── adr/                   # Architecture Decision Records (001 - 010)
+│   ├── adr/                   # Architecture Decision Records (001 - 011)
 │   ├── oauth-scopes.md        # OAuth scope whitelist & CV ingestion policy
 │   └── synthetic-data-plan.md # Acme Tech Solutions synthetic dataset kit
 ├── apps/

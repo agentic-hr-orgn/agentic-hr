@@ -9,15 +9,18 @@ import re
 import urllib.parse
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Any
 
 import httpx
 
+from app.core.timezones import validate_iana_timezone as _core_validate_iana_timezone
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
     ConnectorError,
     ConnectorInvalidArgumentError,
     ConnectorRateLimitError,
     ConnectorServiceUnavailableError,
+    ConnectorTimeoutError,
 )
 
 MAX_ERROR_JSON_BYTES = 65_536
@@ -216,7 +219,8 @@ def classify_google_response(
 
     if 500 <= status_code < 600:
         raise ConnectorServiceUnavailableError(
-            f"Google {service} API {status_code} Service Unavailable during {action}{detail_suffix}"
+            f"Google {service} API {status_code} Service Unavailable during {action}{detail_suffix}",
+            request_sent=True,
         )
 
     if status_code == 404:
@@ -365,3 +369,52 @@ def _validate_sheet_part(sheet_part: str) -> None:
         raise ConnectorInvalidArgumentError(
             "Invalid range_name -- unquoted '/' is forbidden in sheet range."
         )
+
+
+def _sanitize_exc_detail(exc: Exception) -> str:
+    cleaned = _CONTROL_CHAR_EXCERPT_RE.sub(" ", str(exc))
+    cleaned = _WHITESPACE_COLLAPSE_RE.sub(" ", cleaned).strip()
+    return cleaned[:240]
+
+
+async def execute_google_http(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    service: str,
+    action: str,
+    **kwargs: Any,
+) -> httpx.Response:
+    """
+    Executes a single HTTPX request and maps transport/timeout errors into
+    explicit pre-send (`request_sent=False`) vs post-send (`request_sent=True`) exceptions.
+    """
+    try:
+        return await client.request(method, url, **kwargs)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+        detail = _sanitize_exc_detail(exc)
+        raise ConnectorServiceUnavailableError(
+            f"Google {service} API pre-send transport error during {action} -- {detail}",
+            request_sent=False,
+        ) from exc
+    except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError) as exc:
+        detail = _sanitize_exc_detail(exc)
+        raise ConnectorTimeoutError(
+            f"Google {service} API timeout/protocol error during {action} -- {detail}",
+            request_sent=True,
+        ) from exc
+    except httpx.RequestError as exc:
+        detail = _sanitize_exc_detail(exc)
+        raise ConnectorTimeoutError(
+            f"Google {service} API transport error during {action} -- {detail}",
+            request_sent=True,
+        ) from exc
+
+
+def validate_iana_timezone(value: str) -> str:
+    """Validates an IANA timezone name via zoneinfo.ZoneInfo."""
+    try:
+        return _core_validate_iana_timezone(value)
+    except (TypeError, ValueError) as exc:
+        raise ConnectorInvalidArgumentError(str(exc)) from exc

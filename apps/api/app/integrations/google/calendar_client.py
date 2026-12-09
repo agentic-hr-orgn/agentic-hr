@@ -4,10 +4,13 @@ Scope: https://www.googleapis.com/auth/calendar.events ONLY per ADR 006.
 Mandatory Default Timezone: Asia/Karachi (PKT, UTC+05:00).
 """
 
+import base64
+import hashlib
 import logging
 import uuid
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import httpx
 
@@ -15,6 +18,7 @@ from app.core.timezones import (
     DEFAULT_TIMEZONE,
     get_karachi_tz,
     normalize_to_karachi_tz,
+    normalize_to_timezone,
 )
 from app.integrations.base import (
     CalendarEvent,
@@ -24,9 +28,11 @@ from app.integrations.base import (
 )
 from app.integrations.google._http import (
     classify_google_response,
+    execute_google_http,
     quote_path_segment,
     validate_calendar_id,
     validate_event_id,
+    validate_iana_timezone,
 )
 
 logger = logging.getLogger("agentic_hr.integrations.google.calendar")
@@ -34,9 +40,20 @@ logger = logging.getLogger("agentic_hr.integrations.google.calendar")
 __all__ = [
     "DEFAULT_TIMEZONE",
     "GoogleCalendarService",
+    "derive_google_calendar_event_id",
     "get_karachi_tz",
     "normalize_to_karachi_tz",
 ]
+
+
+def derive_google_calendar_event_id(tenant_id: UUID | str, idempotency_key: str) -> str:
+    """
+    Derives a deterministic 26-char Google Calendar event ID strictly within [a-v0-9]
+    using RFC 4648 base32hex encoding of SHA-256(tenant_id:idempotency_key).
+    """
+    t_id = UUID(str(tenant_id))
+    digest = hashlib.sha256(f"{t_id}:{idempotency_key}".encode()).digest()
+    return base64.b32hexencode(digest).decode("ascii").lower().rstrip("=")[:26]
 
 
 class GoogleCalendarService(CalendarService):
@@ -88,8 +105,12 @@ class GoogleCalendarService(CalendarService):
         }
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.post(
+            resp = await execute_google_http(
+                client,
+                "POST",
                 "https://www.googleapis.com/calendar/v3/freeBusy",
+                service="Calendar",
+                action="get_free_busy",
                 headers=headers,
                 json=payload,
             )
@@ -131,9 +152,12 @@ class GoogleCalendarService(CalendarService):
         event: CalendarEvent,
         access_token: str | None = None,
     ) -> dict[str, Any]:
-        """Creates an interview or meeting event with Google Meet link in Asia/Karachi timezone."""
-        s_time = normalize_to_karachi_tz(event.start_time)
-        e_time = normalize_to_karachi_tz(event.end_time)
+        """Creates an interview or meeting event in the configured timezone with optional Meet link."""
+        effective_tz = (
+            validate_iana_timezone(event.timezone) if event.timezone else DEFAULT_TIMEZONE
+        )
+        s_time = normalize_to_timezone(event.start_time, effective_tz)
+        e_time = normalize_to_timezone(event.end_time, effective_tz)
 
         cal_id = quote_path_segment(validate_calendar_id(event.calendar_id or "primary"))
         headers = {
@@ -144,30 +168,58 @@ class GoogleCalendarService(CalendarService):
 
         req_body: dict[str, Any] = {
             "summary": event.title,
-            "start": {"dateTime": s_time.isoformat(), "timeZone": DEFAULT_TIMEZONE},
-            "end": {"dateTime": e_time.isoformat(), "timeZone": DEFAULT_TIMEZONE},
+            "start": {"dateTime": s_time.isoformat(), "timeZone": effective_tz},
+            "end": {"dateTime": e_time.isoformat(), "timeZone": effective_tz},
             "attendees": [{"email": a} for a in event.attendees],
-            "conferenceData": {
+        }
+        safe_event_id: str | None = None
+        if event.event_id:
+            valid_event_id = validate_event_id(event.event_id)
+            safe_event_id = quote_path_segment(valid_event_id)
+            req_body["id"] = valid_event_id
+
+        if event.add_meet_link:
+            req_body["conferenceData"] = {
                 "createRequest": {
-                    "requestId": f"meet_{uuid.uuid4().hex[:12]}",
+                    "requestId": event.event_id or f"meet_{uuid.uuid4().hex[:12]}",
                     "conferenceSolutionKey": {"type": "hangoutsMeet"},
                 }
-            },
-        }
+            }
+
         if event.description:
             req_body["description"] = event.description
         if event.location:
             req_body["location"] = event.location
 
+        post_params = {"conferenceDataVersion": 1} if event.add_meet_link else None
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.post(
+            resp = await execute_google_http(
+                client,
+                "POST",
                 f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events",
+                service="Calendar",
+                action="create_event",
                 headers=headers,
-                params={"conferenceDataVersion": 1},
+                params=post_params,
                 json=req_body,
             )
-            self._handle_error_response(resp, "create_event")
-            data = resp.json()
+            if resp.status_code == 409 and safe_event_id is not None:
+                get_resp = await execute_google_http(
+                    client,
+                    "GET",
+                    f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events/{safe_event_id}",
+                    service="Calendar",
+                    action="create_event.get_existing",
+                    headers={
+                        "Authorization": f"Bearer {access_token}",
+                        "Accept": "application/json",
+                    },
+                )
+                self._handle_error_response(get_resp, "create_event.get_existing")
+                data = get_resp.json()
+            else:
+                self._handle_error_response(resp, "create_event")
+                data = resp.json()
 
             hangout_link = data.get("hangoutLink")
             if not hangout_link and data.get("conferenceData", {}).get("entryPoints"):
@@ -188,9 +240,11 @@ class GoogleCalendarService(CalendarService):
         self,
         event_id: str,
         event: CalendarEventUpdate,
+        calendar_id: str = "primary",
         access_token: str | None = None,
     ) -> dict[str, Any]:
         """Updates or reschedules an existing calendar event."""
+        cal_id = quote_path_segment(validate_calendar_id(calendar_id or "primary"))
         safe_event_id = quote_path_segment(validate_event_id(event_id))
         headers = {
             "Authorization": f"Bearer {access_token}",
@@ -215,8 +269,12 @@ class GoogleCalendarService(CalendarService):
             patch_body["attendees"] = [{"email": a} for a in event.attendees]
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.patch(
-                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{safe_event_id}",
+            resp = await execute_google_http(
+                client,
+                "PATCH",
+                f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events/{safe_event_id}",
+                service="Calendar",
+                action="update_event",
                 headers=headers,
                 json=patch_body,
             )
@@ -232,16 +290,22 @@ class GoogleCalendarService(CalendarService):
     async def cancel_event(
         self,
         event_id: str,
+        calendar_id: str = "primary",
         access_token: str | None = None,
     ) -> bool:
         """Cancels or deletes an existing calendar event."""
+        cal_id = quote_path_segment(validate_calendar_id(calendar_id or "primary"))
         safe_event_id = quote_path_segment(validate_event_id(event_id))
         headers = {
             "Authorization": f"Bearer {access_token}",
         }
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.delete(
-                f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{safe_event_id}",
+            resp = await execute_google_http(
+                client,
+                "DELETE",
+                f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events/{safe_event_id}",
+                service="Calendar",
+                action="cancel_event",
                 headers=headers,
             )
             if resp.status_code in (200, 204):

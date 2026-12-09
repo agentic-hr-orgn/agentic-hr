@@ -6,7 +6,7 @@ Complies with ADR 002 (Multi-Tenancy) and ADR 006 (Google Workspace Integration)
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -85,6 +85,12 @@ class SentMessage(Base):
 
     __tablename__ = "sent_messages"
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('sending', 'sent', 'deferred', 'unknown', "
+            "'bounced', 'hard_bounced', 'soft_bounced', 'failed', "
+            "'queued', 'pending', 'delivered')",
+            name="chk_sent_messages_status",
+        ),
         Index("ix_sent_messages_tenant_id", "tenant_id"),
         Index("ix_sent_messages_tenant_idempotency", "tenant_id", "idempotency_key"),
         Index("ix_sent_messages_tenant_provider_msg_id", "tenant_id", "provider_message_id"),

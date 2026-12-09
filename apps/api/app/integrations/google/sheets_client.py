@@ -4,7 +4,6 @@ Complies with ADR 005 (Postgres is truth, Sheets is synced view) and ADR 006 (dr
 Communicates asynchronously via HTTPX with Google Sheets v4 and Drive v3 APIs.
 """
 
-import asyncio
 import logging
 from typing import Any
 
@@ -14,7 +13,7 @@ from app.integrations.base import SheetsService
 from app.integrations.google._http import (
     classify_google_response,
     escape_drive_query_literal,
-    parse_retry_after,
+    execute_google_http,
     quote_path_segment,
     quote_range_for_path,
     validate_spreadsheet_id,
@@ -22,7 +21,6 @@ from app.integrations.google._http import (
 from app.integrations.sheet_safety import sanitize_rows, unsanitize_rows
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
-    ConnectorServiceUnavailableError,
 )
 
 logger = logging.getLogger("agentic_hr.google_sheets")
@@ -86,8 +84,12 @@ class GoogleSheetsService(SheetsService):
                 "mimeType = 'application/vnd.google-apps.spreadsheet' and "
                 "trashed = false"
             )
-            resp = await client.get(
+            resp = await execute_google_http(
+                client,
+                "GET",
                 self.DRIVE_API_URL,
+                service="Sheets",
+                action="create_or_find_spreadsheet.find",
                 headers=headers,
                 params={"q": query, "fields": "files(id, name)"},
             )
@@ -111,8 +113,14 @@ class GoogleSheetsService(SheetsService):
                     }
                 ],
             }
-            create_resp = await client.post(
-                self.SHEETS_API_URL, headers=headers, json=create_payload
+            create_resp = await execute_google_http(
+                client,
+                "POST",
+                self.SHEETS_API_URL,
+                service="Sheets",
+                action="create_or_find_spreadsheet.create",
+                headers=headers,
+                json=create_payload,
             )
             classify_google_response(
                 create_resp, service="Sheets", action="create_or_find_spreadsheet.create"
@@ -132,7 +140,7 @@ class GoogleSheetsService(SheetsService):
         range_name: str,
         access_token: str | None = None,
     ) -> list[list[Any]]:
-        """Reads rows from the specified range with automatic retry on 429/503."""
+        """Reads rows from the specified range (single attempt; wrapper handles retries)."""
         if not access_token:
             raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
 
@@ -141,7 +149,7 @@ class GoogleSheetsService(SheetsService):
         headers = {"Authorization": f"Bearer {access_token}"}
         url = f"{self.SHEETS_API_URL}/{safe_id}/values/{encoded_range}"
 
-        raw_values = await self._execute_with_retry(
+        raw_values = await self._execute_request(
             method="GET",
             url=url,
             headers=headers,
@@ -156,7 +164,7 @@ class GoogleSheetsService(SheetsService):
         rows: list[list[Any]],
         access_token: str | None = None,
     ) -> dict[str, Any]:
-        """Appends rows to the specified spreadsheet."""
+        """Appends rows to the specified spreadsheet (single attempt; wrapper handles retries)."""
         if not access_token:
             raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
 
@@ -167,7 +175,7 @@ class GoogleSheetsService(SheetsService):
         params = {"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"}
         payload = {"values": sanitize_rows(rows)}
 
-        return await self._execute_with_retry(
+        return await self._execute_request(
             method="POST",
             url=url,
             headers=headers,
@@ -182,7 +190,7 @@ class GoogleSheetsService(SheetsService):
         rows: list[list[Any]],
         access_token: str | None = None,
     ) -> dict[str, Any]:
-        """Overwrites specific cells/ranges in the spreadsheet."""
+        """Overwrites specific cells/ranges in the spreadsheet (single attempt; wrapper handles retries)."""
         if not access_token:
             raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
 
@@ -193,7 +201,7 @@ class GoogleSheetsService(SheetsService):
         params = {"valueInputOption": "RAW"}
         payload = {"values": sanitize_rows(rows)}
 
-        return await self._execute_with_retry(
+        return await self._execute_request(
             method="PUT",
             url=url,
             headers=headers,
@@ -201,7 +209,7 @@ class GoogleSheetsService(SheetsService):
             json=payload,
         )
 
-    async def _execute_with_retry(
+    async def _execute_request(
         self,
         method: str,
         url: str,
@@ -209,50 +217,22 @@ class GoogleSheetsService(SheetsService):
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
         parse_key: str | None = None,
-        max_attempts: int = 3,
     ) -> Any:
-        """Executes HTTP request with exponential backoff for transient 429/503 errors."""
+        """Executes a single HTTP request and classifies responses/timeouts without retrying."""
+        if method not in ("GET", "POST", "PUT"):
+            raise ValueError(f"Unsupported HTTP method: {method}")
+
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            for attempt in range(1, max_attempts + 1):
-                try:
-                    if method == "GET":
-                        resp = await client.get(url, headers=headers, params=params)
-                    elif method == "POST":
-                        resp = await client.post(url, headers=headers, params=params, json=json)
-                    elif method == "PUT":
-                        resp = await client.put(url, headers=headers, params=params, json=json)
-                    else:
-                        raise ValueError(f"Unsupported HTTP method: {method}")
-
-                    if 200 <= resp.status_code < 300:
-                        data = resp.json()
-                        return data.get(parse_key, []) if parse_key else data
-
-                    if resp.status_code in (429, 503) and attempt < max_attempts:
-                        raw_retry_after = resp.headers.get("Retry-After")
-                        delay = (
-                            float(parse_retry_after(raw_retry_after))
-                            if raw_retry_after is not None
-                            else (2 ** (attempt - 1)) * 0.5
-                        )
-                        logger.warning(
-                            f"Sheets API returned {resp.status_code}, retrying in {delay}s "
-                            f"(attempt {attempt}/{max_attempts})"
-                        )
-                        await asyncio.sleep(delay)
-                        continue
-
-                    classify_google_response(resp, service="Sheets", action=f"{method} {url}")
-
-                except httpx.RequestError as exc:
-                    if attempt < max_attempts:
-                        delay = (2 ** (attempt - 1)) * 0.5
-                        await asyncio.sleep(delay)
-                        continue
-                    raise ConnectorServiceUnavailableError(
-                        f"Network error communicating with Google Sheets -- {exc}"
-                    ) from exc
-
-        raise ConnectorServiceUnavailableError(
-            "Google Sheets request failed after all retry attempts."
-        )
+            resp = await execute_google_http(
+                client,
+                method,
+                url,
+                service="Sheets",
+                action=f"{method} {url}",
+                headers=headers,
+                params=params,
+                json=json,
+            )
+            classify_google_response(resp, service="Sheets", action=f"{method} {url}")
+            data = resp.json()
+            return data.get(parse_key, []) if parse_key else data

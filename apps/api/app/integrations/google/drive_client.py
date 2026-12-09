@@ -15,6 +15,7 @@ from app.integrations.base import DriveFile, DriveService
 from app.integrations.google._http import (
     classify_google_response,
     escape_drive_query_literal,
+    execute_google_http,
     quote_path_segment,
     validate_drive_id,
 )
@@ -110,8 +111,12 @@ class GoogleDriveService(DriveService):
         query_str = " and ".join(q_parts)
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.get(
+            resp = await execute_google_http(
+                client,
+                "GET",
                 "https://www.googleapis.com/drive/v3/files",
+                service="Drive",
+                action="ensure_tenant_folder.find",
                 headers=headers,
                 params={"q": query_str, "fields": "files(id, name, parents)"},
             )
@@ -127,8 +132,12 @@ class GoogleDriveService(DriveService):
             if valid_parent_id is not None:
                 create_body["parents"] = [valid_parent_id]
 
-            resp_create = await client.post(
+            resp_create = await execute_google_http(
+                client,
+                "POST",
                 "https://www.googleapis.com/drive/v3/files",
+                service="Drive",
+                action="ensure_tenant_folder.create",
                 headers=headers,
                 json=create_body,
             )
@@ -181,8 +190,12 @@ class GoogleDriveService(DriveService):
         }
 
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.post(
+            resp = await execute_google_http(
+                client,
+                "POST",
                 "https://www.googleapis.com/upload/drive/v3/files",
+                service="Drive",
+                action="upload_file",
                 params={
                     "uploadType": "multipart",
                     "fields": "id, name, mimeType, size, webViewLink, parents, createdTime, modifiedTime",
@@ -230,8 +243,12 @@ class GoogleDriveService(DriveService):
             "Authorization": f"Bearer {access_token}",
         }
         async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            resp = await client.get(
+            resp = await execute_google_http(
+                client,
+                "GET",
                 f"https://www.googleapis.com/drive/v3/files/{safe_file_id}",
+                service="Drive",
+                action="download_file",
                 params={"alt": "media"},
                 headers=headers,
             )
@@ -282,8 +299,12 @@ class GoogleDriveService(DriveService):
                 if page_token:
                     params["pageToken"] = page_token
 
-                resp = await client.get(
+                resp = await execute_google_http(
+                    client,
+                    "GET",
                     "https://www.googleapis.com/drive/v3/files",
+                    service="Drive",
+                    action="list_files",
                     headers=headers,
                     params=params,
                 )
