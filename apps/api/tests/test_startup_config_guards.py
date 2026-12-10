@@ -57,6 +57,9 @@ _VALID_PROD_KWARGS = {
     "SECRET_KEY": "prod-secret-key-at-least-32-bytes-long-verified",
     "FIELD_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
     "RATE_LIMIT_FAIL_OPEN": False,
+    "STORAGE_BACKEND": "s3",
+    "STORAGE_BUCKET": "agentic-hr-prod-vault",
+    "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
 }
 
 _SENSITIVE_ENV_VARS = (
@@ -76,6 +79,12 @@ _SENSITIVE_ENV_VARS = (
     "RATE_LIMIT_FAIL_OPEN",
     "REDIS_URL",
     "TEMPORAL_ADDRESS",
+    "STORAGE_BACKEND",
+    "STORAGE_BUCKET",
+    "STORAGE_PREFIX",
+    "STORAGE_REGION",
+    "STORAGE_ENDPOINT_URL",
+    "STORAGE_KMS_KEY_ID",
 )
 
 

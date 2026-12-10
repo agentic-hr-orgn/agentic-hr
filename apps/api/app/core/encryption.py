@@ -417,28 +417,17 @@ class LocalKeyProvider(KeyProvider):
 
 
 # ==============================================================================
-# 5. Primary Field Encryption & Decryption Functions
+# 5. Primary Field & Bytes Encryption / Decryption Functions
 # ==============================================================================
-def encrypt_field(
-    plaintext: str,
+def _encrypt_raw_bytes(
+    plaintext_bytes: bytes,
     context: EncryptionContext,
     key_id: str | None = None,
     key_provider: KeyProvider | None = None,
-) -> str:
+) -> EncryptedFieldPayload:
     """
-    Encrypts a sensitive plaintext field using AES-256-GCM Envelope Encryption.
-
-    Steps:
-    1. Generates an ephemeral 256-bit (32-byte) Data Encryption Key (DEK).
-    2. Encrypts plaintext with DEK using AES-256-GCM and a fresh 12-byte data nonce.
-    3. Wraps DEK with KEK using AES-256-GCM and a fresh 12-byte wrapping nonce.
-    4. Binds both data encryption and DEK wrapping to canonical sorted JSON AAD.
-    5. Practises best-effort memory clearing on mutable DEK buffer.
-    6. Returns self-describing serialized EncryptedFieldPayload JSON string.
+    Core AES-256-GCM envelope encryption over raw bytes using existing KeyProvider & AAD.
     """
-    if plaintext is None or not isinstance(plaintext, str):
-        raise ValueError("Plaintext field must be a valid string.")
-
     provider = key_provider or LocalKeyProvider()
     canonical_aad = context.to_aad()
 
@@ -450,7 +439,7 @@ def encrypt_field(
     try:
         # 2. Encrypt data with DEK
         dek_cipher = AESGCM(bytes(dek_buf))
-        ciphertext_bytes = dek_cipher.encrypt(nonce_data, plaintext.encode("utf-8"), canonical_aad)
+        ciphertext_bytes = dek_cipher.encrypt(nonce_data, plaintext_bytes, canonical_aad)
 
         # 3. Wrap DEK with KEK
         wrapped_dek_b64, wrapping_key_id, nonce_wrap_b64, wrap_meta = provider.wrap_dek(
@@ -458,7 +447,7 @@ def encrypt_field(
         )
 
         # 4. Construct envelope payload
-        payload = EncryptedFieldPayload(
+        return EncryptedFieldPayload(
             version="v1",
             algorithm="AES-256-GCM",
             wrapping_provider=provider.provider_name,
@@ -470,8 +459,6 @@ def encrypt_field(
             nonce_data=strict_b64encode(nonce_data),
             ciphertext=strict_b64encode(ciphertext_bytes),
         )
-        return payload.serialize()
-
     finally:
         # Best-effort short-lived memory clearing
         # Note: In CPython, physical zeroization of immutable intermediate copies
@@ -480,32 +467,12 @@ def encrypt_field(
         del dek_buf
 
 
-def decrypt_field(
-    encrypted_payload: str | EncryptedFieldPayload,
+def _decrypt_payload_bytes(
+    payload: EncryptedFieldPayload,
     context: EncryptionContext,
     key_provider: KeyProvider | None = None,
-) -> str:
-    """
-    Decrypts an envelope-encrypted field using AES-256-GCM.
-
-    Steps:
-    1. Deserializes and validates EncryptedFieldPayload.
-    2. Constructs canonical sorted JSON AAD from trusted server-side context.
-    3. Unwraps ephemeral DEK using the KEK identified by wrapping_key_id.
-    4. Decrypts field ciphertext using unwrapped DEK and nonce_data.
-    5. Maps any GCM InvalidTag to generic AuthenticationFailedError.
-    6. Practises best-effort memory clearing on unwrapped DEK buffer.
-    7. Returns original plaintext string.
-    """
-    if isinstance(encrypted_payload, str):
-        payload = EncryptedFieldPayload.deserialize(encrypted_payload)
-    elif isinstance(encrypted_payload, EncryptedFieldPayload):
-        payload = encrypted_payload
-    else:
-        raise InvalidCiphertextFormatError(
-            "Payload must be a JSON string or EncryptedFieldPayload."
-        )
-
+) -> bytes:
+    """Core AES-256-GCM envelope decryption returning raw plaintext bytes."""
     provider = key_provider or LocalKeyProvider()
     canonical_aad = context.to_aad()
 
@@ -557,8 +524,7 @@ def decrypt_field(
     try:
         # 4. Decrypt data ciphertext
         dek_cipher = AESGCM(bytes(dek_buf))
-        plaintext_bytes = dek_cipher.decrypt(nonce_data_bytes, ciphertext_bytes, canonical_aad)
-        return plaintext_bytes.decode("utf-8")
+        return dek_cipher.decrypt(nonce_data_bytes, ciphertext_bytes, canonical_aad)
 
     except InvalidTag as tag_err:
         raise AuthenticationFailedError(
@@ -569,3 +535,115 @@ def decrypt_field(
         # Best-effort short-lived memory clearing
         dek_buf[:] = b"\x00" * len(dek_buf)
         del dek_buf
+
+
+def encrypt_field(
+    plaintext: str,
+    context: EncryptionContext,
+    key_id: str | None = None,
+    key_provider: KeyProvider | None = None,
+) -> str:
+    """
+    Encrypts a sensitive plaintext field using AES-256-GCM Envelope Encryption.
+
+    Steps:
+    1. Generates an ephemeral 256-bit (32-byte) Data Encryption Key (DEK).
+    2. Encrypts plaintext with DEK using AES-256-GCM and a fresh 12-byte data nonce.
+    3. Wraps DEK with KEK using AES-256-GCM and a fresh 12-byte wrapping nonce.
+    4. Binds both data encryption and DEK wrapping to canonical sorted JSON AAD.
+    5. Practises best-effort memory clearing on mutable DEK buffer.
+    6. Returns self-describing serialized EncryptedFieldPayload JSON string.
+    """
+    if plaintext is None or not isinstance(plaintext, str):
+        raise ValueError("Plaintext field must be a valid string.")
+
+    payload = _encrypt_raw_bytes(
+        plaintext.encode("utf-8"),
+        context=context,
+        key_id=key_id,
+        key_provider=key_provider,
+    )
+    return payload.serialize()
+
+
+def decrypt_field(
+    encrypted_payload: str | EncryptedFieldPayload,
+    context: EncryptionContext,
+    key_provider: KeyProvider | None = None,
+) -> str:
+    """
+    Decrypts an envelope-encrypted field using AES-256-GCM.
+
+    Steps:
+    1. Deserializes and validates EncryptedFieldPayload.
+    2. Constructs canonical sorted JSON AAD from trusted server-side context.
+    3. Unwraps ephemeral DEK using the KEK identified by wrapping_key_id.
+    4. Decrypts field ciphertext using unwrapped DEK and nonce_data.
+    5. Maps any GCM InvalidTag to generic AuthenticationFailedError.
+    6. Practises best-effort memory clearing on unwrapped DEK buffer.
+    7. Returns original plaintext string.
+    """
+    if isinstance(encrypted_payload, str):
+        payload = EncryptedFieldPayload.deserialize(encrypted_payload)
+    elif isinstance(encrypted_payload, EncryptedFieldPayload):
+        payload = encrypted_payload
+    else:
+        raise InvalidCiphertextFormatError(
+            "Payload must be a JSON string or EncryptedFieldPayload."
+        )
+
+    plaintext_bytes = _decrypt_payload_bytes(
+        payload,
+        context=context,
+        key_provider=key_provider,
+    )
+    return plaintext_bytes.decode("utf-8")
+
+
+def encrypt_bytes(
+    plaintext: bytes,
+    context: EncryptionContext,
+    key_id: str | None = None,
+    key_provider: KeyProvider | None = None,
+) -> bytes:
+    """
+    Encrypts binary document bytes using the existing AES-256-GCM KeyProvider + AAD envelope.
+    Returns canonical UTF-8 serialized EncryptedFieldPayload JSON bytes.
+    """
+    if plaintext is None or not isinstance(plaintext, (bytes, bytearray)):
+        raise ValueError("Plaintext payload must be valid bytes.")
+
+    payload = _encrypt_raw_bytes(
+        bytes(plaintext),
+        context=context,
+        key_id=key_id,
+        key_provider=key_provider,
+    )
+    return payload.serialize().encode("utf-8")
+
+
+def decrypt_bytes(
+    ciphertext: bytes,
+    context: EncryptionContext,
+    key_provider: KeyProvider | None = None,
+) -> bytes:
+    """
+    Decrypts envelope-encrypted binary document bytes produced by `encrypt_bytes`.
+    Raises InvalidCiphertextFormatError / AuthenticationFailedError on tamper or AAD mismatch.
+    """
+    if ciphertext is None or not isinstance(ciphertext, (bytes, bytearray)):
+        raise InvalidCiphertextFormatError("Encrypted bytes payload must be bytes.")
+
+    try:
+        serialized = bytes(ciphertext).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise InvalidCiphertextFormatError(
+            "Encrypted bytes payload is not valid UTF-8 envelope JSON."
+        ) from exc
+
+    payload = EncryptedFieldPayload.deserialize(serialized)
+    return _decrypt_payload_bytes(
+        payload,
+        context=context,
+        key_provider=key_provider,
+    )

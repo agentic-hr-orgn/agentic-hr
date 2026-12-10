@@ -6,7 +6,18 @@ Complies with ADR 002 (Multi-Tenancy with forced PostgreSQL RLS).
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,8 +40,12 @@ class EmployeeDocument(Base):
             name="ck_employee_documents_document_type",
         ),
         CheckConstraint(
-            "storage_provider IN ('local', 'google_drive')",
+            "storage_provider IN ('local', 'google_drive', 's3', 'gcs', 'memory')",
             name="ck_employee_documents_storage_provider",
+        ),
+        CheckConstraint(
+            "storage_encryption IN ('none', 'app_aes256gcm')",
+            name="ck_employee_documents_storage_encryption",
         ),
     )
 
@@ -68,6 +83,13 @@ class EmployeeDocument(Base):
         nullable=False,
     )
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    storage_encryption: Mapped[str] = mapped_column(
+        Text,
+        default="none",
+        server_default="none",
+        nullable=False,
+    )
     web_view_link: Mapped[str | None] = mapped_column(String(512), nullable=True)
     expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)

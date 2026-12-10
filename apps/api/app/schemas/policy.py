@@ -28,6 +28,8 @@ class PolicyDocumentResponse(BaseModel):
     size_bytes: int
     storage_provider: str
     storage_key: str
+    content_sha256: str | None = None
+    storage_encryption: Literal["none", "app_aes256gcm"] | None = None
     ingestion_status: str
     lifecycle_status: str = "draft"
     display_status: str = "DRAFT"
@@ -47,6 +49,8 @@ class PolicyDocumentResponse(BaseModel):
 
     @model_validator(mode="after")
     def _populate_display_status(self) -> "PolicyDocumentResponse":
+        if self.storage_encryption is None:
+            self.storage_encryption = "none"
         self.display_status = compute_display_status(
             self.ingestion_status,
             self.lifecycle_status,

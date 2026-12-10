@@ -141,6 +141,16 @@ class Settings(BaseSettings):
     ENABLE_LOCAL_OCR: bool = False
     OCR_LANGUAGES: str = "urd+eng"
 
+    # Sprint 2 (P2-31 / ADR 013): Object Storage, SSE-KMS & App-Layer Identity Encryption
+    STORAGE_BACKEND: Literal["local", "s3", "gcs", "memory"] = "local"
+    STORAGE_BUCKET: str | None = None
+    STORAGE_PREFIX: str = ""
+    STORAGE_REGION: str | None = None
+    STORAGE_ENDPOINT_URL: str | None = None
+    STORAGE_KMS_KEY_ID: str | None = None
+    STORAGE_ENCRYPT_IDENTITY_DOCS: bool = True
+    STORAGE_ENCRYPT_ALL_EMPLOYEE_DOCS: bool = False
+
     @field_validator("ENVIRONMENT", mode="before")
     @classmethod
     def _normalize_environment(cls, value: object) -> str:
@@ -160,13 +170,40 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must be a non-empty database URL.")
         return cleaned
 
-    @field_validator("MIGRATION_DATABASE_URL", "CLERK_ISSUER", "CLERK_JWKS_URL", mode="before")
+    @field_validator(
+        "MIGRATION_DATABASE_URL",
+        "CLERK_ISSUER",
+        "CLERK_JWKS_URL",
+        "STORAGE_BUCKET",
+        "STORAGE_REGION",
+        "STORAGE_ENDPOINT_URL",
+        "STORAGE_KMS_KEY_ID",
+        mode="before",
+    )
     @classmethod
     def _blank_to_none(cls, value: object) -> object:
         if isinstance(value, str):
             cleaned = value.strip()
             return cleaned or None
         return value
+
+    @field_validator("STORAGE_BACKEND", mode="before")
+    @classmethod
+    def _normalize_storage_backend(cls, value: object) -> str:
+        if value is None:
+            return "local"
+        if isinstance(value, str):
+            return value.strip().lower()
+        return str(value).strip().lower()
+
+    @field_validator("STORAGE_PREFIX", mode="before")
+    @classmethod
+    def _normalize_storage_prefix(cls, value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip().strip("/")
+        return str(value).strip().strip("/")
 
     @field_validator("REDIS_URL", "TEMPORAL_ADDRESS", mode="before")
     @classmethod
@@ -217,6 +254,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _enforce_production_security_guards(self) -> "Settings":
         """Enforces strict fail-closed configuration guards outside non-production environments."""
+        if self.STORAGE_BACKEND == "memory" and self.ENVIRONMENT != "test":
+            raise ValueError(
+                "STORAGE_BACKEND='memory' is strictly restricted to ENVIRONMENT='test'."
+            )
+
         if self.is_non_production:
             if not self.REDIS_URL:
                 self.REDIS_URL = "redis://localhost:6379/0"
@@ -297,6 +339,23 @@ class Settings(BaseSettings):
             if not self.clerk_authorized_parties:
                 raise ValueError(
                     "CLERK_AUTHORIZED_PARTY must contain at least one valid authorized party."
+                )
+            if self.STORAGE_BACKEND not in ("s3", "gcs"):
+                raise ValueError(
+                    "STORAGE_BACKEND must be 's3' or 'gcs' in staging/production environments; "
+                    f"got '{self.STORAGE_BACKEND}'."
+                )
+            if not self.STORAGE_BUCKET or "<" in self.STORAGE_BUCKET or ">" in self.STORAGE_BUCKET:
+                raise ValueError(
+                    "STORAGE_BUCKET must be a non-empty bucket name (no placeholders) in staging/production."
+                )
+            if (
+                not self.STORAGE_KMS_KEY_ID
+                or "<" in self.STORAGE_KMS_KEY_ID
+                or ">" in self.STORAGE_KMS_KEY_ID
+            ):
+                raise ValueError(
+                    "STORAGE_KMS_KEY_ID must be a non-empty KMS key ID (no placeholders) in staging/production."
                 )
             if self.AUTH_EMAIL_LINKING_ENABLED:
                 logging.getLogger("agentic_hr.config").warning(

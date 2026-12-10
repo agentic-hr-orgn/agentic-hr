@@ -119,6 +119,10 @@ class PolicyIngestionService:
             storage_provider=doc.storage_provider,
             storage_key=doc.storage_key,
             session=session,
+            expected_sha256=doc.content_sha256,
+            encrypted=(doc.storage_encryption == "app_aes256gcm"),
+            document_id=doc.id,
+            encryption_entity_type="policy_document",
         )
 
         parser = LayeredPolicyParser()

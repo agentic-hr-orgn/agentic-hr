@@ -7,7 +7,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.timezones import KarachiDatetime
 
@@ -146,8 +146,16 @@ class EmployeeDocumentResponse(BaseModel):
     size_bytes: int
     storage_provider: str
     storage_key: str
+    content_sha256: str | None = None
+    storage_encryption: Literal["none", "app_aes256gcm"] | None = None
     web_view_link: str | None = None
     expiry_date: date | None = None
     uploaded_by: UUID | None = None
     created_at: KarachiDatetime
     updated_at: KarachiDatetime
+
+    @model_validator(mode="after")
+    def _default_storage_encryption(self) -> "EmployeeDocumentResponse":
+        if self.storage_encryption is None:
+            self.storage_encryption = "none"
+        return self

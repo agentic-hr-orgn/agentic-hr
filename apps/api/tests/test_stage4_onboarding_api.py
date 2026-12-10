@@ -310,7 +310,7 @@ async def test_03_policy_upload_stub_validation_and_outbox(
     assert doc["ingestion_status"] in ("indexed", "needs_review", "failed")
     assert doc["lifecycle_status"] == "draft"
     assert doc["storage_provider"] == "local"
-    assert doc["storage_key"].startswith(f"{globex.tenant_id}/policies/")
+    assert doc["storage_key"].startswith(f"tenants/{globex.tenant_id}/policies/")
 
     # 3. List policies returns the uploaded record
     resp_list = await async_client.get("/api/v1/policies", headers=owner_headers)

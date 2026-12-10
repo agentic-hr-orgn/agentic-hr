@@ -134,34 +134,56 @@ class PolicyService:
         tenant_id: UUID,
         requested_provider: str,
     ) -> str:
-        prov = (requested_provider or "local").strip().lower()
-        if prov in ("local", "google_drive"):
-            return prov
-        if prov != "auto":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Unsupported storage_provider '{requested_provider}'. "
-                    "Expected 'auto', 'local', or 'google_drive'."
-                ),
-            )
+        prov = (requested_provider or "auto").strip().lower()
+        if prov == "auto":
+            return settings.STORAGE_BACKEND
 
-        cred = (
-            await session.execute(
-                select(ConnectorCredential).where(
-                    ConnectorCredential.tenant_id == tenant_id,
-                    ConnectorCredential.provider == "google",
-                    ConnectorCredential.status == "connected",
+        if prov == "memory":
+            if settings.ENVIRONMENT != "test":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="STORAGE_BACKEND='memory' is strictly restricted to ENVIRONMENT='test'.",
                 )
+            return "memory"
+
+        if prov == "local":
+            if not settings.is_non_production:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="storage_provider='local' is forbidden in staging/production environments.",
+                )
+            return "local"
+
+        if prov in ("s3", "gcs"):
+            return prov
+
+        if prov == "google_drive":
+            # Query via .scalars().all() so multiple connected credentials never trigger MultipleResultsFound.
+            _creds = (
+                (
+                    await session.execute(
+                        select(ConnectorCredential)
+                        .where(
+                            ConnectorCredential.tenant_id == tenant_id,
+                            ConnectorCredential.provider == "google",
+                            ConnectorCredential.status == "connected",
+                        )
+                        .order_by(desc(ConnectorCredential.updated_at))
+                    )
+                )
+                .scalars()
+                .all()
             )
-        ).scalar_one_or_none()
-        if (
-            cred is not None
-            and not cred.is_read_only
-            and any("drive.file" in s for s in (cred.scopes or []))
-        ):
+            del _creds
             return "google_drive"
-        return "local"
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Unsupported storage_provider '{requested_provider}'. "
+                "Expected 'auto', 'local', 's3', 'gcs', 'memory', or 'google_drive'."
+            ),
+        )
 
     @staticmethod
     async def _trigger_ingestion(
@@ -233,7 +255,7 @@ class PolicyService:
         language: str | None = None,
         effective_date: date | None = None,
         source: str = "upload",
-        storage_provider: str = "local",
+        storage_provider: str = "auto",
     ) -> PolicyDocumentResponse:
         """
         Uploads a policy file (PDF/DOCX/TXT <= 10MB) with version creation (never overwrites),
@@ -359,6 +381,8 @@ class PolicyService:
                 size_bytes=stored.size_bytes,
                 storage_provider=stored.storage_provider,
                 storage_key=stored.storage_key,
+                content_sha256=stored.content_sha256,
+                storage_encryption="none",
                 ingestion_status=PolicyIngestionStatus.QUEUED.value,
                 lifecycle_status=PolicyLifecycleStatus.DRAFT.value,
                 effective_date=effective_date,
@@ -416,8 +440,13 @@ class PolicyService:
             doc_id = doc.id
             await session.commit()
         except Exception:
-            if stored.storage_provider == "local":
-                StorageHelper.delete_local_file(tenant_id=t_id, storage_key=stored.storage_key)
+            await session.rollback()
+            if stored.storage_provider != "google_drive":
+                await StorageHelper.delete_file(
+                    tenant_id=t_id,
+                    storage_provider=stored.storage_provider,
+                    storage_key=stored.storage_key,
+                )
             raise
 
         await set_tenant_context(session, str(t_id), current_user.clerk_user_id)

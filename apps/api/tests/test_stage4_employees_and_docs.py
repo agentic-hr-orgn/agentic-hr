@@ -661,17 +661,25 @@ async def test_04_employee_document_vault_upload_download_checksum_rbac_and_isol
     finally:
         await conn.close()
 
-    drive_pdf_bytes = b"%PDF-1.4\n%GOOGLE_DRIVE_PARITY_CHECKSUM_TEST_BYTES\n%%EOF"
+    from app.integrations.factory import get_drive_service
+
+    drive_svc = get_drive_service(globex.tenant_id)
+    drive_svc.recorded_requests.clear()
+
+    drive_pdf_bytes = b"%PDF-1.4\n%DRIVE_DECOUPLED_CHECKSUM_TEST_BYTES\n%%EOF"
     resp_drive_up = await async_client.post(
         f"/api/v1/employees/{emp_id}/documents",
         files={"file": ("drive_contract.pdf", drive_pdf_bytes, "application/pdf")},
-        data={"document_type": "contract", "title": "Drive Synced Contract"},
+        data={"document_type": "contract", "title": "Drive Decoupled Contract"},
         headers=owner_headers,
     )
     assert resp_drive_up.status_code == 201, resp_drive_up.text
     drive_doc = resp_drive_up.json()
-    assert drive_doc["storage_provider"] == "google_drive"
-    assert drive_doc["web_view_link"] is not None
+    # P2-31: Employee documents NEVER route to Google Drive even when a writable Drive credential exists.
+    assert drive_doc["storage_provider"] == "local"
+    assert drive_doc["web_view_link"] is None
+    assert drive_doc["content_sha256"] == hashlib.sha256(drive_pdf_bytes).hexdigest()
+    assert drive_svc.recorded_requests == []
 
     resp_drive_dl = await async_client.get(
         f"/api/v1/employees/{emp_id}/documents/{drive_doc['id']}/download",

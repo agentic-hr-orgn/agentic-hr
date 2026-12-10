@@ -120,7 +120,7 @@ async def upload_policy_document(
     language: str | None = Form(None),
     effective_date: date | None = Form(None),
     source: str = Form("upload"),
-    storage_provider: str = Form("local"),
+    storage_provider: str = Form("auto"),
     current_user: AuthenticatedUserContext = Depends(require_hr_head),
     db: AsyncSession = Depends(get_db),
 ) -> PolicyDocumentResponse:

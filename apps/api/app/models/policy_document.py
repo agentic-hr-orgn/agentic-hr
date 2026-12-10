@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -67,6 +68,14 @@ class PolicyDocument(Base):
         CheckConstraint(
             "progress_pct >= 0 AND progress_pct <= 100",
             name="ck_policy_documents_progress_pct",
+        ),
+        CheckConstraint(
+            "storage_provider IN ('local', 'google_drive', 's3', 'gcs', 'memory')",
+            name="ck_policy_documents_storage_provider",
+        ),
+        CheckConstraint(
+            "storage_encryption IN ('none', 'app_aes256gcm')",
+            name="ck_policy_documents_storage_encryption",
         ),
         Index("ix_policy_documents_tenant_id", "tenant_id"),
         Index(
@@ -135,6 +144,13 @@ class PolicyDocument(Base):
         nullable=False,
     )
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    storage_encryption: Mapped[str] = mapped_column(
+        Text,
+        default="none",
+        server_default="none",
+        nullable=False,
+    )
     ingestion_status: Mapped[str] = mapped_column(
         String(32),
         default="queued",
