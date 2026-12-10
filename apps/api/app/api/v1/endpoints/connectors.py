@@ -41,7 +41,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dev_identities import get_owner_email
-from app.core.security import AuthenticatedUserContext, get_current_user, require_role
+from app.core.security import (
+    AuthenticatedUserContext,
+    get_current_user,
+    require_hr_head,
+    require_owner_manager_or_hr_head,
+    require_role,
+)
 from app.db.session import get_db
 from app.integrations.base import GmailDeliveryError
 from app.models.connector import SentMessage
@@ -73,9 +79,12 @@ from app.schemas.drive import (
 from app.schemas.errors import ErrorResponse
 from app.schemas.sheets import (
     SheetsDriftLogResponse,
+    SheetsProvisionRequest,
+    SheetsProvisionResponse,
     SheetsReconcileResponse,
     SheetsSyncRequest,
     SheetsSyncResponse,
+    TenantSpreadsheetResponse,
 )
 from app.services.audit_service import write_audit
 from app.services.calendar_service import CalendarSchedulingService
@@ -95,7 +104,11 @@ from app.services.connector_service import (
 )
 from app.services.drive_service import DriveManagerService
 from app.services.email_delivery_service import EmailDeliveryService, RecipientBlockedError
-from app.services.sheets_sync_service import SheetsSyncService
+from app.services.sheets_sync_service import (
+    NoSpreadsheetRegisteredError,
+    SheetsSyncService,
+    SpreadsheetNotRegisteredError,
+)
 
 logger = logging.getLogger("agentic_hr.api.connectors")
 
@@ -595,16 +608,88 @@ async def list_email_messages(
 # ==============================================================================
 
 
-@router.post("/sheets/sync", response_model=SheetsSyncResponse)
+@router.post(
+    "/sheets/provision",
+    response_model=SheetsProvisionResponse,
+    responses={
+        401: {"model": ErrorResponse, "description": "Google connector auth expired"},
+        403: {"model": ErrorResponse, "description": "Read-only connector or missing HR Head role"},
+        404: {"model": ErrorResponse, "description": "Google connector credential not found"},
+    },
+)
+async def provision_tenant_spreadsheets(
+    request: SheetsProvisionRequest = SheetsProvisionRequest(),
+    current_user: AuthenticatedUserContext = Depends(require_hr_head),
+    db: AsyncSession = Depends(get_db),
+) -> SheetsProvisionResponse:
+    """
+    Idempotently provisions one Google Spreadsheet with standard tabs ('Employees',
+    'Leave Tracker', 'Attendance') and registers active TenantSpreadsheet rows for all 3 purposes.
+    """
+    try:
+        rows = await SheetsSyncService.ensure_tenant_spreadsheets(
+            session=db,
+            tenant_id=current_user.tenant_id,
+            title=request.title,
+            actor_id=current_user.user_id,
+        )
+        await db.commit()
+        primary = rows[0]
+        return SheetsProvisionResponse(
+            spreadsheet_id=primary.spreadsheet_id,
+            title=primary.title,
+            spreadsheets=[TenantSpreadsheetResponse.model_validate(r) for r in rows],
+        )
+    except ReadOnlyConnectorError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"CONNECTOR_READ_ONLY: {exc}",
+        ) from exc
+    except ConnectorAuthExpiredError as exc:
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"CONNECTOR_AUTH_EXPIRED: {exc}",
+        ) from exc
+    except CredentialNotFoundError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get("/sheets/spreadsheets", response_model=list[TenantSpreadsheetResponse])
+async def list_tenant_spreadsheets(
+    current_user: AuthenticatedUserContext = Depends(require_owner_manager_or_hr_head),
+    db: AsyncSession = Depends(get_db),
+) -> list[TenantSpreadsheetResponse]:
+    """Lists active registered Google Spreadsheets for the current tenant."""
+    rows = await SheetsSyncService.list_tenant_spreadsheets(
+        session=db,
+        tenant_id=current_user.tenant_id,
+    )
+    return [TenantSpreadsheetResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/sheets/sync",
+    response_model=SheetsSyncResponse,
+    responses={
+        400: {"model": ErrorResponse, "description": "Spreadsheet ID not registered for tenant"},
+        409: {"model": ErrorResponse, "description": "No spreadsheet provisioned for tenant"},
+    },
+)
 async def sync_sheets_queue(
     request: SheetsSyncRequest = SheetsSyncRequest(),
     current_user: AuthenticatedUserContext = Depends(require_role(["owner", "manager"])),
     db: AsyncSession = Depends(get_db),
 ) -> SheetsSyncResponse:
     """
-    Executes one-way batch synchronization from PostgreSQL to Google Sheets.
+    Executes one-way 3-phase batch synchronization from PostgreSQL to Google Sheets.
     Pulls pending queue records using SELECT ... FOR UPDATE SKIP LOCKED.
-    Enforces per-tenant rate limit and client-side read-only switch.
+    Enforces per-tenant rate limit, tenant_spreadsheets registry ownership, and read-only switch.
     """
     try:
         response = await SheetsSyncService.process_sync_queue(
@@ -616,6 +701,18 @@ async def sync_sheets_queue(
         )
         await db.commit()
         return response
+    except NoSpreadsheetRegisteredError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except (SpreadsheetNotRegisteredError, ConnectorInvalidArgumentError) as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except ReadOnlyConnectorError as exc:
         await db.rollback()
         raise HTTPException(
@@ -656,7 +753,8 @@ async def list_sheets_drift_logs(
     "/sheets/reconcile",
     response_model=SheetsReconcileResponse,
     responses={
-        503: {"model": ErrorResponse, "description": "Sheets drift reconciliation is disabled"}
+        400: {"model": ErrorResponse, "description": "Spreadsheet ID not registered for tenant"},
+        409: {"model": ErrorResponse, "description": "No spreadsheet provisioned for tenant"},
     },
 )
 async def reconcile_sheets_drift(
@@ -665,19 +763,10 @@ async def reconcile_sheets_drift(
     db: AsyncSession = Depends(get_db),
 ) -> SheetsReconcileResponse:
     """
-    Scans Google Sheets and compares against PostgreSQL authoritative state.
-    Detects unauthorized human modifications in Sheets, logs discrepancies to sheets_drift_logs,
-    and overwrites drifted Sheet cells with PostgreSQL truth.
+    Scans Google Sheets and compares against authoritative `public.pub_employees` state.
+    Detects unauthorized human modifications in Sheets, logs discrepancies to `sheets_drift_logs`,
+    patches drifted cells (or runs detect-only when `is_read_only=True`), and enqueues missing rows.
     """
-    if not settings.SHEETS_RECONCILE_ENABLED:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "SHEETS_RECONCILE_DISABLED: Google Sheets drift reconciliation is disabled "
-                "pending Sprint 2 rebuild."
-            ),
-        )
-
     try:
         response = await SheetsSyncService.reconcile_drift(
             session=db,
@@ -688,6 +777,18 @@ async def reconcile_sheets_drift(
         )
         await db.commit()
         return response
+    except NoSpreadsheetRegisteredError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except (SpreadsheetNotRegisteredError, ConnectorInvalidArgumentError) as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except ReadOnlyConnectorError as exc:
         await db.rollback()
         raise HTTPException(

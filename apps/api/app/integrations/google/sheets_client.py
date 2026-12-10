@@ -11,6 +11,7 @@ import httpx
 
 from app.integrations.base import SheetsService
 from app.integrations.google._http import (
+    a1_range,
     classify_google_response,
     escape_drive_query_literal,
     execute_google_http,
@@ -21,15 +22,28 @@ from app.integrations.google._http import (
 from app.integrations.sheet_safety import sanitize_rows, unsanitize_rows
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
+    ConnectorInvalidArgumentError,
 )
 
 logger = logging.getLogger("agentic_hr.google_sheets")
 
 
+def _col_index_to_letter(col_count: int) -> str:
+    """Converts a 1-based column count (e.g. 7 -> 'G') to A1 column letters."""
+    if col_count < 1:
+        raise ConnectorInvalidArgumentError("Column count must be >= 1.")
+    letters: list[str] = []
+    n = col_count
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        letters.append(chr(ord("A") + rem))
+    return "".join(reversed(letters))
+
+
 class GoogleSheetsService(SheetsService):
     """
     Real Google Sheets client operating under the least-privilege drive.file scope.
-    Handles token authentication, cell formatting, exponential backoff, and 401 expiration.
+    Handles token authentication, cell formatting, batch value updates, and 401 expiration.
     """
 
     DRIVE_API_URL = "https://www.googleapis.com/drive/v3/files"
@@ -69,7 +83,7 @@ class GoogleSheetsService(SheetsService):
     async def create_or_find_spreadsheet(self, title: str, access_token: str | None = None) -> str:
         """
         Locates an existing spreadsheet matching title under drive.file,
-        or creates a new spreadsheet and initializes headers.
+        or creates a new 3-tab spreadsheet ('Employees', 'Leave Tracker', 'Attendance').
         """
         if not access_token:
             raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
@@ -101,16 +115,17 @@ class GoogleSheetsService(SheetsService):
             if files:
                 return files[0]["id"]
 
-            # 2. Not found -> Create new spreadsheet
+            # 2. Not found -> Create new spreadsheet with standard tabs
             create_payload = {
                 "properties": {"title": title},
                 "sheets": [
                     {
                         "properties": {
-                            "title": "Employees",
+                            "title": tab_title,
                             "gridProperties": {"frozenRowCount": 1},
                         }
                     }
+                    for tab_title in ("Employees", "Leave Tracker", "Attendance")
                 ],
             }
             create_resp = await execute_google_http(
@@ -129,9 +144,11 @@ class GoogleSheetsService(SheetsService):
             created_sheet = create_resp.json()
             spreadsheet_id = created_sheet["spreadsheetId"]
 
-            # 3. Add default headers
-            header_rows = [["Employee ID", "Name", "Email", "Department", "Role", "Status"]]
-            await self.update_rows(spreadsheet_id, "Employees!A1:F1", header_rows, access_token)
+            # 3. Initialize default Employees header row for backwards compatibility
+            header_rows = [
+                ["Employee ID", "Name", "Email", "Department", "Role", "Status", "Sync Key"]
+            ]
+            await self.update_rows(spreadsheet_id, "Employees!A1:G1", header_rows, access_token)
             return spreadsheet_id
 
     async def read_range(
@@ -208,6 +225,133 @@ class GoogleSheetsService(SheetsService):
             params=params,
             json=payload,
         )
+
+    async def batch_update_values(
+        self,
+        spreadsheet_id: str,
+        data: list[dict[str, Any]],
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Writes multiple A1 ranges in one Google Sheets `values:batchUpdate` request
+        with `valueInputOption=RAW` and formula sanitization applied to every range.
+        """
+        if not access_token:
+            raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
+
+        clean_id = validate_spreadsheet_id(spreadsheet_id)
+        if not data:
+            return {
+                "spreadsheetId": clean_id,
+                "totalUpdatedRows": 0,
+                "totalUpdatedColumns": 0,
+                "totalUpdatedCells": 0,
+                "responses": [],
+            }
+
+        sanitized_data: list[dict[str, Any]] = []
+        for entry in data:
+            range_str = entry.get("range")
+            values = entry.get("values")
+            if not isinstance(range_str, str) or not isinstance(values, list):
+                raise ConnectorInvalidArgumentError(
+                    "Each batch_update_values entry must provide 'range' (str) and 'values' (list)."
+                )
+            quote_range_for_path(range_str)
+            sanitized_data.append(
+                {
+                    "range": range_str,
+                    "values": sanitize_rows(values),
+                }
+            )
+
+        safe_id = quote_path_segment(clean_id)
+        headers = {"Authorization": f"Bearer {access_token}"}
+        url = f"{self.SHEETS_API_URL}/{safe_id}/values:batchUpdate"
+        payload = {
+            "valueInputOption": "RAW",
+            "data": sanitized_data,
+        }
+        return await self._execute_request(
+            method="POST",
+            url=url,
+            headers=headers,
+            json=payload,
+        )
+
+    async def ensure_headers(
+        self,
+        spreadsheet_id: str,
+        tab_headers: dict[str, list[str]],
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Ensures each worksheet tab in `tab_headers` exists on `spreadsheet_id`
+        (creating any missing tabs via `:batchUpdate` `addSheet`) and writes its
+        header row into row 1 via `batch_update_values`.
+        """
+        if not access_token:
+            raise ConnectorAuthExpiredError("Missing Google OAuth access token.")
+
+        clean_id = validate_spreadsheet_id(spreadsheet_id)
+        if not tab_headers:
+            return {"spreadsheetId": clean_id, "tabs": []}
+
+        safe_id = quote_path_segment(clean_id)
+        headers = {"Authorization": f"Bearer {access_token}"}
+
+        meta_resp = await self._execute_request(
+            method="GET",
+            url=f"{self.SHEETS_API_URL}/{safe_id}",
+            headers=headers,
+            params={"fields": "sheets.properties.title"},
+        )
+        existing_tabs = {
+            s.get("properties", {}).get("title")
+            for s in meta_resp.get("sheets", [])
+            if isinstance(s, dict)
+        }
+
+        missing_tabs = [tab for tab in tab_headers if tab not in existing_tabs]
+        if missing_tabs:
+            add_requests = [
+                {
+                    "addSheet": {
+                        "properties": {
+                            "title": tab,
+                            "gridProperties": {"frozenRowCount": 1},
+                        }
+                    }
+                }
+                for tab in missing_tabs
+            ]
+            await self._execute_request(
+                method="POST",
+                url=f"{self.SHEETS_API_URL}/{safe_id}:batchUpdate",
+                headers=headers,
+                json={"requests": add_requests},
+            )
+
+        header_data: list[dict[str, Any]] = []
+        for tab, cols in tab_headers.items():
+            if not cols:
+                continue
+            end_col = _col_index_to_letter(len(cols))
+            header_data.append(
+                {
+                    "range": a1_range(tab, f"A1:{end_col}1"),
+                    "values": [list(cols)],
+                }
+            )
+
+        update_res = await self.batch_update_values(
+            clean_id, header_data, access_token=access_token
+        )
+        return {
+            "spreadsheetId": clean_id,
+            "created_tabs": missing_tabs,
+            "header_update": update_res,
+        }
 
     async def _execute_request(
         self,

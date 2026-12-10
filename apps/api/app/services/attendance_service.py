@@ -506,6 +506,7 @@ class AttendanceService:
             tenant_id=t_id,
             entity_id=f"{emp.id}:{target_date.isoformat()}",
             action="check_out" if is_checkout else "check_in",
+            purpose="attendance",
             payload={
                 "attendance_date": target_date.isoformat(),
                 "employee_id": emp_code_or_id,
@@ -734,6 +735,7 @@ class AttendanceService:
                 tenant_id=t_id,
                 entity_id=f"{emp.id}:{payload.target_date.isoformat()}",
                 action="manager_grid",
+                purpose="attendance",
                 payload={
                     "attendance_date": payload.target_date.isoformat(),
                     "employee_id": emp.employee_code or str(emp.id)[:8].upper(),
@@ -1130,6 +1132,7 @@ class AttendanceService:
                     tenant_id=t_id,
                     entity_id=f"{emp_uuid}:{att_date.isoformat()}",
                     action="excel_import",
+                    purpose="attendance",
                     payload={
                         "attendance_date": att_date.isoformat(),
                         "employee_id": srow.get("employee_code") or str(emp_uuid)[:8].upper(),
@@ -1571,6 +1574,7 @@ class AttendanceService:
             entity_id=year_month,
             action="month_lock",
             entity_type="attendance_month_lock",
+            purpose="attendance",
             payload={
                 "year_month": year_month,
                 "employee_count": review.active_employees,

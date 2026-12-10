@@ -174,6 +174,24 @@ class SheetsService(ABC):
     ) -> dict[str, Any]:
         """Updates specific row/cell ranges in the spreadsheet."""
 
+    @abstractmethod
+    async def batch_update_values(
+        self,
+        spreadsheet_id: str,
+        data: list[dict[str, Any]],
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically writes multiple value ranges in one Sheets batchUpdate call."""
+
+    @abstractmethod
+    async def ensure_headers(
+        self,
+        spreadsheet_id: str,
+        tab_headers: dict[str, list[str]],
+        access_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Ensures each requested tab exists and has its header row written in row 1."""
+
 
 class DriveService(ABC):
     """Abstract Drive service restricted to drive.file per ADR 006."""

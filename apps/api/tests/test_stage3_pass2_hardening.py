@@ -288,6 +288,12 @@ async def test_t4_sheets_batch_no_double_counting_and_429_preserves_retries(
     )
     assert conn_resp.status_code == 200
 
+    # Provision tenant spreadsheet registry
+    prov_resp = await async_client.post(
+        "/api/v1/connectors/sheets/provision", headers=headers, json={}
+    )
+    assert prov_resp.status_code == 200, prov_resp.text
+
     # 1. Enqueue 40 pending rows
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)

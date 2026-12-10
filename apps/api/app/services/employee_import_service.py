@@ -1021,6 +1021,7 @@ class EmployeeImportService:
                     entity_type="employee",
                     entity_id=emp_id_str,
                     action="bulk_import",
+                    purpose="employee_directory",
                     payload={
                         "employee_id": emp.employee_code or emp_id_str[:8].upper(),
                         "name": emp.full_name,

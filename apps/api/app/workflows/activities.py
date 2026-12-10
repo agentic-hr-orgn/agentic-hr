@@ -10,7 +10,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -22,6 +23,7 @@ from app.core.dev_identities import (
     get_recruiter_email,
     get_role_email,
 )
+from app.core.timezones import to_karachi
 from app.db.session import AsyncSessionLocal
 from app.integrations.base import (
     CalendarEvent,
@@ -31,7 +33,12 @@ from app.integrations.base import (
 )
 from app.integrations.factory import get_calendar_service, get_email_service
 from app.models.approval import Approval
-from app.models.tenant import set_tenant_context
+from app.models.membership import Membership
+from app.models.role import Role
+from app.models.sheets import TenantSpreadsheet
+from app.models.tenant import commit_and_reset_tenant, set_tenant_context
+from app.models.user import User
+from app.services.audit_service import write_audit
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
     ConnectorOutcomeUnknownError,
@@ -47,7 +54,12 @@ from app.services.leave_accrual_service import (
     run_year_end_carry_forward,
 )
 from app.services.leave_service import LeaveService
+from app.services.notification_service import NotificationService
 from app.services.policy_ingestion_service import PolicyIngestionService
+from app.services.sheets_sync_service import (
+    NoSpreadsheetRegisteredError,
+    SheetsSyncService,
+)
 from app.services.ticket_service import TicketService
 
 # Isolated synthetic namespace UUID for legacy Stage 1/2 fake-only demo activities.
@@ -886,3 +898,294 @@ async def escalate_ticket_sla_breach_activity(
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, str(t_id))
         return await TicketService.escalate_sla_breach(session, tenant_id=t_id, ticket_id=tk_id)
+
+
+# ==============================================================================
+# Sprint 2 Prompt 2.3: Google Sheets Fan-Out Discovery, Sync & Nightly Reconcile
+# ==============================================================================
+
+
+@dataclass
+class SheetsTenantPageRequest:
+    """Keyset pagination parameters for Sheets fan-out tenant discovery."""
+
+    limit: int = 100
+    after_tenant_id: str | None = None
+
+
+@dataclass
+class TenantSheetsSyncRequest:
+    """Tenant-scoped Sheets sync queue drain parameters."""
+
+    tenant_id: str
+    batch_size: int = 100
+
+
+@dataclass
+class TenantSheetsReconcileRequest:
+    """Tenant-scoped nightly Sheets drift reconciliation parameters."""
+
+    tenant_id: str
+    sheet_name: str = "Employees"
+
+
+def _parse_sheets_tenant_uuid(tenant_id: str, activity_name: str) -> UUID:
+    try:
+        return UUID(str(tenant_id).strip())
+    except ValueError as exc:
+        raise ApplicationError(
+            f"Invalid tenant_id UUID for {activity_name}: {tenant_id}",
+            non_retryable=True,
+        ) from exc
+
+
+@activity.defn
+async def discover_sheets_sync_due_tenants_activity(
+    req: SheetsTenantPageRequest,
+) -> list[str]:
+    """Keyset-paginated discovery of active tenants with due `sheets_sync_queue` work."""
+    after_uuid = UUID(req.after_tenant_id) if req.after_tenant_id else None
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            text("SELECT tenant_id FROM public.sheets_sync_due_tenant_ids(:p_limit, :p_after)"),
+            {"p_limit": req.limit, "p_after": after_uuid},
+        )
+        return [str(row[0]) for row in result.all() if row[0] is not None]
+
+
+@activity.defn
+async def discover_sheets_reconcile_due_tenants_activity(
+    req: SheetsTenantPageRequest,
+) -> list[str]:
+    """Keyset-paginated discovery of active tenants eligible for nightly Sheets reconcile."""
+    after_uuid = UUID(req.after_tenant_id) if req.after_tenant_id else None
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            text(
+                "SELECT tenant_id FROM public.sheets_reconcile_due_tenant_ids(:p_limit, :p_after)"
+            ),
+            {"p_limit": req.limit, "p_after": after_uuid},
+        )
+        return [str(row[0]) for row in result.all() if row[0] is not None]
+
+
+@activity.defn
+async def process_tenant_sheets_queue_activity(
+    req: TenantSheetsSyncRequest,
+) -> dict[str, Any]:
+    """Drains one batch of pending `sheets_sync_queue` work for a single tenant."""
+    t_id = _parse_sheets_tenant_uuid(req.tenant_id, "process_tenant_sheets_queue_activity")
+    async with AsyncSessionLocal() as session:
+        await set_tenant_context(session, str(t_id))
+        try:
+            res = await SheetsSyncService.process_sync_queue(
+                session=session,
+                tenant_id=t_id,
+                batch_size=req.batch_size,
+                raise_on_rate_limit=True,
+            )
+            await session.commit()
+            return res.model_dump(mode="json")
+        except ConnectorRateLimitError as exc:
+            await session.commit()
+            retry_seconds = max(1, int(getattr(exc, "retry_after", 1)))
+            raise ApplicationError(
+                f"Rate limited processing tenant Sheets sync -- {exc}",
+                type="ConnectorRateLimitError",
+                non_retryable=False,
+                next_retry_delay=timedelta(seconds=retry_seconds),
+            ) from exc
+        except ConnectorAuthExpiredError as exc:
+            await session.commit()
+            raise ApplicationError(
+                f"Google OAuth expired during Sheets sync -- {exc}",
+                type="ConnectorAuthExpiredError",
+                non_retryable=True,
+            ) from exc
+        except (
+            ReadOnlyConnectorError,
+            CredentialNotFoundError,
+            NoSpreadsheetRegisteredError,
+        ) as exc:
+            await session.rollback()
+            return {"status": "skipped", "reason": type(exc).__name__, "detail": str(exc)}
+
+
+async def _emit_sheets_reconcile_alert(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    registry_row_id: UUID | None,
+    spreadsheet_id: str | None,
+    drifts_detected: int,
+    flagged_for_review_count: int,
+    scan_truncated: bool,
+    failed: bool,
+    error_type: str | None = None,
+) -> None:
+    """
+    Records an immutable `sheets.reconcile_alert` audit entry (IDs + counts only) and
+    creates deduped `system` notifications for all active tenant Owners and HR Heads.
+    """
+    today_pkt = to_karachi(datetime.now(UTC)).date().isoformat()
+    severity = "critical" if failed else "warning"
+    if failed:
+        title = "Google Sheets drift reconciliation failed"
+        message = (
+            f"Nightly Google Sheets reconciliation failed ({error_type or 'error'}) "
+            f"for spreadsheet {spreadsheet_id or 'unregistered'}."
+        )
+        alert_kind = f"failed:{error_type or 'error'}"
+    else:
+        title = "Google Sheets drift reconciliation requires attention"
+        message = (
+            f"Nightly reconcile detected {drifts_detected} drift(s), "
+            f"{flagged_for_review_count} flagged row(s), scan_truncated={scan_truncated}."
+        )
+        alert_kind = f"d{drifts_detected}-f{flagged_for_review_count}-t{int(scan_truncated)}"
+
+    recipient_rows = (
+        await session.execute(
+            select(User.id, User.email)
+            .join(Membership, Membership.user_id == User.id)
+            .join(Role, Role.id == Membership.role_id)
+            .where(
+                Membership.tenant_id == tenant_id,
+                Membership.status == "active",
+                (Role.role_key == "owner") | (Membership.is_hr_head.is_(True)),
+            )
+            .order_by(User.id)
+        )
+    ).all()
+
+    seen_users: set[UUID] = set()
+    notified_user_ids: list[str] = []
+    for uid, email in recipient_rows:
+        if uid in seen_users:
+            continue
+        seen_users.add(uid)
+        dedupe_key = f"sheets-reconcile-alert:{tenant_id}:{today_pkt}:{alert_kind}:u:{uid}"
+        await NotificationService.create_deduped(
+            session,
+            tenant_id=tenant_id,
+            recipient_user_id=uid,
+            recipient_email=email.strip().lower() if email else None,
+            category="system",
+            severity=severity,
+            title=title,
+            message=message,
+            entity_type="tenant_spreadsheet",
+            entity_id=registry_row_id,
+            dedupe_key=dedupe_key,
+        )
+        notified_user_ids.append(str(uid))
+
+    await write_audit(
+        session,
+        action="sheets.reconcile_alert",
+        target_type="tenant_spreadsheet",
+        target_id=registry_row_id or tenant_id,
+        details={
+            "tenant_id": str(tenant_id),
+            "spreadsheet_id": spreadsheet_id,
+            "drifts_detected": drifts_detected,
+            "flagged_for_review_count": flagged_for_review_count,
+            "scan_truncated": scan_truncated,
+            "failed": failed,
+            "error_type": error_type,
+            "notified_user_ids": notified_user_ids,
+        },
+        tenant_id=tenant_id,
+    )
+    await commit_and_reset_tenant(session, tenant_id)
+
+
+@activity.defn
+async def reconcile_tenant_sheets_activity(
+    req: TenantSheetsReconcileRequest,
+) -> dict[str, Any]:
+    """
+    Runs authoritative `pub_employees`-based drift reconciliation for one tenant and emits
+    Owner/HR Head alerts + `sheets.reconcile_alert` audit rows on high drift, truncation,
+    human-review flags, or failures.
+    """
+    t_id = _parse_sheets_tenant_uuid(req.tenant_id, "reconcile_tenant_sheets_activity")
+    async with AsyncSessionLocal() as session:
+        await set_tenant_context(session, str(t_id))
+        reg_row = (
+            await session.execute(
+                select(TenantSpreadsheet).where(
+                    TenantSpreadsheet.tenant_id == t_id,
+                    TenantSpreadsheet.purpose == "employee_directory",
+                    TenantSpreadsheet.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        reg_id = reg_row.id if reg_row is not None else None
+        reg_sheet_id = reg_row.spreadsheet_id if reg_row is not None else None
+
+        try:
+            res = await SheetsSyncService.reconcile_drift(
+                session=session,
+                tenant_id=t_id,
+                sheet_name=req.sheet_name,
+            )
+            if res.drifts_detected > 20 or res.scan_truncated or res.flagged_for_review_count > 0:
+                await _emit_sheets_reconcile_alert(
+                    session,
+                    tenant_id=t_id,
+                    registry_row_id=reg_id,
+                    spreadsheet_id=res.spreadsheet_id,
+                    drifts_detected=res.drifts_detected,
+                    flagged_for_review_count=res.flagged_for_review_count,
+                    scan_truncated=res.scan_truncated,
+                    failed=False,
+                )
+            await session.commit()
+            return res.model_dump(mode="json")
+        except ConnectorRateLimitError as exc:
+            await session.rollback()
+            retry_seconds = max(1, int(getattr(exc, "retry_after", 1)))
+            raise ApplicationError(
+                f"Rate limited during Sheets reconcile -- {exc}",
+                type="ConnectorRateLimitError",
+                non_retryable=False,
+                next_retry_delay=timedelta(seconds=retry_seconds),
+            ) from exc
+        except ConnectorAuthExpiredError as exc:
+            await session.commit()
+            await set_tenant_context(session, str(t_id))
+            await _emit_sheets_reconcile_alert(
+                session,
+                tenant_id=t_id,
+                registry_row_id=reg_id,
+                spreadsheet_id=reg_sheet_id,
+                drifts_detected=0,
+                flagged_for_review_count=0,
+                scan_truncated=False,
+                failed=True,
+                error_type="ConnectorAuthExpiredError",
+            )
+            raise ApplicationError(
+                f"Google OAuth expired during Sheets reconcile -- {exc}",
+                type="ConnectorAuthExpiredError",
+                non_retryable=True,
+            ) from exc
+        except (CredentialNotFoundError, NoSpreadsheetRegisteredError) as exc:
+            await session.rollback()
+            return {"status": "skipped", "reason": type(exc).__name__, "detail": str(exc)}
+        except Exception as exc:
+            await session.rollback()
+            await set_tenant_context(session, str(t_id))
+            await _emit_sheets_reconcile_alert(
+                session,
+                tenant_id=t_id,
+                registry_row_id=reg_id,
+                spreadsheet_id=reg_sheet_id,
+                drifts_detected=0,
+                flagged_for_review_count=0,
+                scan_truncated=False,
+                failed=True,
+                error_type=type(exc).__name__,
+            )
+            raise

@@ -60,7 +60,7 @@ from app.mcp import (
     upload_drive_file_tool,
 )
 from app.mcp.validation import MAX_BASE64_UPLOAD_CHARS
-from app.models.drive import DriveFileRecord
+from app.models.sheets import TenantSpreadsheet
 from app.models.tenant import set_tenant_context
 from app.models.tenant_entity import Tenant
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
@@ -244,13 +244,23 @@ async def test_05_sheets_validation_formula_injection_and_tenant_ownership(
     sheet_id_a = f"sheet_owned_a_{uuid.uuid4().hex[:8]}"
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
+        await session.execute(
+            update(TenantSpreadsheet)
+            .where(
+                TenantSpreadsheet.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
+                TenantSpreadsheet.purpose == "employee_directory",
+                TenantSpreadsheet.status == "active",
+            )
+            .values(status="archived")
+        )
         session.add(
-            DriveFileRecord(
+            TenantSpreadsheet(
                 tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                drive_file_id=sheet_id_a,
-                name="Acme Sheet",
-                mime_type="application/vnd.google-apps.spreadsheet",
-                size_bytes=0,
+                purpose="employee_directory",
+                spreadsheet_id=sheet_id_a,
+                sheet_name="Employees",
+                title="Acme Sheet",
+                status="active",
             )
         )
         await session.commit()

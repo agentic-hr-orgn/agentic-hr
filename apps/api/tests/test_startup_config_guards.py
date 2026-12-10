@@ -69,7 +69,6 @@ _SENSITIVE_ENV_VARS = (
     "CLERK_AUTHORIZED_PARTY",
     "DEV_CLERK_ORG_FALLBACK",
     "AUTH_EMAIL_LINKING_ENABLED",
-    "SHEETS_RECONCILE_ENABLED",
     "USE_FAKE_INTEGRATIONS",
     "DEBUG",
     "SECRET_KEY",
@@ -216,12 +215,11 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
             **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "TEMPORAL_ADDRESS": "   "},
         )
 
-    # Fallback / debug / fake-integration / reconcile bans
+    # Fallback / debug / fake-integration bans
     for bad_override in (
         {"DEV_CLERK_ORG_FALLBACK": True},
         {"DEBUG": True},
         {"USE_FAKE_INTEGRATIONS": True},
-        {"SHEETS_RECONCILE_ENABLED": True},
     ):
         with pytest.raises(ValidationError):
             Settings(

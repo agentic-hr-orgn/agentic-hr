@@ -27,7 +27,6 @@ from app.mcp.drive_mcp import (
 from app.mcp.exceptions import (
     MCPContextMissingError,
     MCPError,
-    MCPFeatureDisabledError,
     MCPInvalidArgumentError,
     MCPPermissionDeniedError,
     MCPTenantSuspendedError,
@@ -58,7 +57,6 @@ __all__ = [
     "MCPContextMissingError",
     "MCPError",
     "MCPExecutionContext",
-    "MCPFeatureDisabledError",
     "MCPInvalidArgumentError",
     "MCPPermissionDeniedError",
     "MCPTenantSuspendedError",

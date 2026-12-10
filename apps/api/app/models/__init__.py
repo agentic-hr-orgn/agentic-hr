@@ -29,7 +29,7 @@ from app.models.policy_chunk_embedding import PolicyChunkEmbedding
 from app.models.policy_document import PolicyDocument
 from app.models.policy_document_page import PolicyDocumentPage
 from app.models.role import Role
-from app.models.sheets import SheetsDriftLog, SheetsSyncQueue
+from app.models.sheets import SheetsDriftLog, SheetsSyncQueue, TenantSpreadsheet
 from app.models.synthetic import (
     CompanyProfile,
     EmployeeRecord,
@@ -82,6 +82,7 @@ __all__ = [
     "Tenant",
     "TenantBase",
     "TenantSecuritySettings",
+    "TenantSpreadsheet",
     "Ticket",
     "TicketAssignmentRule",
     "TicketMessage",
