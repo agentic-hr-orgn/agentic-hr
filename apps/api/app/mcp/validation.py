@@ -11,16 +11,14 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezones import KARACHI_TZ_NAME, to_karachi
 from app.integrations.google._http import validate_calendar_id
 from app.integrations.google.drive_client import MAX_DRIVE_FILE_SIZE_BYTES
 from app.mcp.exceptions import MCPInvalidArgumentError, MCPPermissionDeniedError
-from app.models.drive import DriveFileRecord
-from app.models.onboarding_state import OnboardingState
-from app.models.sheets import SheetsDriftLog, SheetsSyncQueue
+from app.models.sheets import TenantSpreadsheet
 from app.services.connector_service import ConnectorInvalidArgumentError
 
 # Sheets validation constants
@@ -34,10 +32,6 @@ _SPREADSHEET_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,255}$")
 _A1_RANGE_RE = re.compile(
     r"^(?:(?:'[A-Za-z0-9 _-]{1,100}'|[A-Za-z0-9 _-]{1,100})!)?"
     r"[A-Z]{1,3}(?:[1-9][0-9]{0,6}(?::[A-Z]{1,3}(?:[1-9][0-9]{0,6})?)?|:[A-Z]{1,3})$"
-)
-_SPREADSHEET_MIME_TYPES: tuple[str, ...] = (
-    "application/vnd.google-apps.spreadsheet",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
 
 # Drive validation constants
@@ -194,62 +188,23 @@ async def verify_tenant_spreadsheet_ownership(
     spreadsheet_id: str,
 ) -> str:
     """
-    Fail-closed check verifying that spreadsheet_id is registered to tenant_id in at least one
-    authoritative Forced-RLS table (drive_files, sheets_sync_queue, sheets_drift_logs, or
-    onboarding_state.structure_config).
+    Fail-closed check verifying that spreadsheet_id is an active registered spreadsheet
+    for `tenant_id` in `public.tenant_spreadsheets` (Forced RLS).
     """
     cleaned = validate_spreadsheet_id_format(spreadsheet_id)
 
-    drive_match = (
+    match = (
         await session.execute(
-            select(DriveFileRecord.id)
+            select(TenantSpreadsheet.id)
             .where(
-                DriveFileRecord.tenant_id == tenant_id,
-                DriveFileRecord.drive_file_id == cleaned,
+                TenantSpreadsheet.tenant_id == tenant_id,
+                TenantSpreadsheet.spreadsheet_id == cleaned,
+                TenantSpreadsheet.status == "active",
             )
             .limit(1)
         )
     ).scalar_one_or_none()
-    if drive_match is not None:
-        return cleaned
-
-    queue_match = (
-        await session.execute(
-            select(SheetsSyncQueue.id)
-            .where(
-                SheetsSyncQueue.tenant_id == tenant_id,
-                SheetsSyncQueue.spreadsheet_id == cleaned,
-            )
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if queue_match is not None:
-        return cleaned
-
-    drift_match = (
-        await session.execute(
-            select(SheetsDriftLog.id)
-            .where(
-                SheetsDriftLog.tenant_id == tenant_id,
-                SheetsDriftLog.spreadsheet_id == cleaned,
-            )
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if drift_match is not None:
-        return cleaned
-
-    onb_match = (
-        await session.execute(
-            select(OnboardingState.id)
-            .where(
-                OnboardingState.tenant_id == tenant_id,
-                OnboardingState.structure_config["spreadsheet_id"].astext == cleaned,
-            )
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if onb_match is not None:
+    if match is not None:
         return cleaned
 
     raise MCPPermissionDeniedError(
@@ -262,57 +217,22 @@ async def resolve_tenant_default_spreadsheet(
     tenant_id: UUID,
 ) -> str:
     """
-    Resolves a tenant's own registered spreadsheet_id when spreadsheet_id=None.
-    Fails closed with MCPPermissionDeniedError if no spreadsheet is registered for tenant_id.
+    Resolves a tenant's active `employee_directory` spreadsheet_id when spreadsheet_id=None.
+    Fails closed with MCPPermissionDeniedError if no active spreadsheet is registered.
     """
-    onb_sheet = (
+    sheet_id = (
         await session.execute(
-            select(OnboardingState.structure_config["spreadsheet_id"].astext)
+            select(TenantSpreadsheet.spreadsheet_id)
             .where(
-                OnboardingState.tenant_id == tenant_id,
-                OnboardingState.structure_config["spreadsheet_id"].astext.is_not(None),
+                TenantSpreadsheet.tenant_id == tenant_id,
+                TenantSpreadsheet.purpose == "employee_directory",
+                TenantSpreadsheet.status == "active",
             )
             .limit(1)
         )
     ).scalar_one_or_none()
-    if isinstance(onb_sheet, str) and onb_sheet.strip():
-        return validate_spreadsheet_id_format(onb_sheet)
-
-    drive_sheet = (
-        await session.execute(
-            select(DriveFileRecord.drive_file_id)
-            .where(
-                DriveFileRecord.tenant_id == tenant_id,
-                DriveFileRecord.mime_type.in_(_SPREADSHEET_MIME_TYPES),
-            )
-            .order_by(desc(DriveFileRecord.created_at))
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if isinstance(drive_sheet, str) and drive_sheet.strip():
-        return validate_spreadsheet_id_format(drive_sheet)
-
-    queue_sheet = (
-        await session.execute(
-            select(SheetsSyncQueue.spreadsheet_id)
-            .where(SheetsSyncQueue.tenant_id == tenant_id)
-            .order_by(desc(SheetsSyncQueue.created_at))
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if isinstance(queue_sheet, str) and queue_sheet.strip():
-        return validate_spreadsheet_id_format(queue_sheet)
-
-    drift_sheet = (
-        await session.execute(
-            select(SheetsDriftLog.spreadsheet_id)
-            .where(SheetsDriftLog.tenant_id == tenant_id)
-            .order_by(desc(SheetsDriftLog.created_at))
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if isinstance(drift_sheet, str) and drift_sheet.strip():
-        return validate_spreadsheet_id_format(drift_sheet)
+    if isinstance(sheet_id, str) and sheet_id.strip():
+        return validate_spreadsheet_id_format(sheet_id)
 
     raise MCPPermissionDeniedError(
         f"No spreadsheet is registered for tenant '{tenant_id}' -- "

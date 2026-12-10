@@ -577,6 +577,7 @@ async def _enqueue_leave_sheets_once(
         tenant_id=tenant_id,
         leave_request_id=str(leave_req.id),
         action=action,
+        purpose="leave_tracker",
         payload={
             "leave_request_id": str(leave_req.id),
             "employee_id": emp.employee_code or str(emp.id)[:8].upper(),

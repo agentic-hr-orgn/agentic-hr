@@ -62,7 +62,6 @@ class Settings(BaseSettings):
     USE_FAKE_INTEGRATIONS: bool = True
     DEV_CLERK_ORG_FALLBACK: bool = False
     AUTH_EMAIL_LINKING_ENABLED: bool = False
-    SHEETS_RECONCILE_ENABLED: bool = False
 
     # ADR 002: Infrastructure (Postgres + pgvector, Redis, Temporal)
     MIGRATION_DATABASE_URL: str | None = None
@@ -245,10 +244,6 @@ class Settings(BaseSettings):
             if self.DEV_CLERK_ORG_FALLBACK:
                 raise ValueError(
                     "DEV_CLERK_ORG_FALLBACK=true is strictly forbidden in staging/production environments."
-                )
-            if self.SHEETS_RECONCILE_ENABLED:
-                raise ValueError(
-                    "SHEETS_RECONCILE_ENABLED=true is strictly forbidden in staging/production environments."
                 )
             default_secret = "agentic-hr-development-secret-key-at-least-32-bytes-long"
             if (

@@ -108,8 +108,22 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
             "updated_at",
         }
 
-        # Maker-checker settings table: NO DELETE, NO TRUNCATE
+        # Maker-checker settings & tenant_spreadsheets tables: NO DELETE, NO TRUNCATE
         assert await _table_privs("tenant_security_settings") == {"INSERT", "SELECT", "UPDATE"}
+        assert await _table_privs("tenant_spreadsheets") == {"INSERT", "SELECT", "UPDATE"}
+
+        # Migration 0024 SECURITY DEFINER fan-out functions: EXECUTE granted ONLY to agentic_hr_app
+        for fn_name in ("sheets_sync_due_tenant_ids", "sheets_reconcile_due_tenant_ids"):
+            app_can_exec = await conn.fetchval(
+                "SELECT has_function_privilege('agentic_hr_app', $1, 'EXECUTE');",
+                f"public.{fn_name}(integer, uuid)",
+            )
+            public_can_exec = await conn.fetchval(
+                "SELECT has_function_privilege('public', $1, 'EXECUTE');",
+                f"public.{fn_name}(integer, uuid)",
+            )
+            assert app_can_exec is True, f"agentic_hr_app missing EXECUTE on {fn_name}"
+            assert public_can_exec is False, f"PUBLIC unexpectedly has EXECUTE on {fn_name}"
 
         # 3. pg_default_acl must hold zero agentic_hr_app table grants for postgres or migrator
         default_acl_rows = await conn.fetch(

@@ -9,12 +9,14 @@ import asyncio
 import logging
 import signal
 import sys
+from datetime import timedelta
 
 from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
     ScheduleAlreadyRunningError,
+    ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
@@ -38,10 +40,16 @@ from app.workflows import (
     LeaveRequestWorkflow,
     PolicyIngestionWorkflow,
     SampleOnboardingWorkflow,
+    SheetsReconcileFanoutInput,
+    SheetsReconcileFanoutWorkflow,
+    SheetsSyncFanoutInput,
+    SheetsSyncFanoutWorkflow,
     TicketSLAWorkflow,
     WaitForApprovalWorkflow,
     approve_leave_request_activity,
     chunk_policy_document_activity,
+    discover_sheets_reconcile_due_tenants_activity,
+    discover_sheets_sync_due_tenants_activity,
     embed_policy_chunks_activity,
     escalate_leave_request_activity,
     escalate_ticket_sla_breach_activity,
@@ -58,6 +66,8 @@ from app.workflows import (
     notify_leave_requested_activity,
     notify_resubmitted_activity,
     parse_policy_document_activity,
+    process_tenant_sheets_queue_activity,
+    reconcile_tenant_sheets_activity,
     release_leave_reservation_activity,
     run_tenant_carry_forward_activity,
     run_tenant_monthly_accrual_activity,
@@ -85,6 +95,11 @@ MONTHLY_LEAVE_ACCRUAL_CRON = "5 0 1 * *"
 ANNUAL_LEAVE_CARRY_FORWARD_SCHEDULE_ID = "annual-leave-carry-forward"
 ANNUAL_LEAVE_CARRY_FORWARD_CRON = "10 0 1 1 *"
 LEAVE_SCHEDULE_TZ = "Asia/Karachi"
+
+SHEETS_SYNC_FANOUT_SCHEDULE_ID = "sheets-sync-fanout"
+SHEETS_RECONCILE_NIGHTLY_SCHEDULE_ID = "sheets-reconcile-nightly"
+SHEETS_RECONCILE_CRON = "0 2 * * *"
+SHEETS_SCHEDULE_TZ = "Asia/Karachi"
 
 
 def build_daily_document_expiry_schedule() -> Schedule:
@@ -204,6 +219,74 @@ async def ensure_leave_accrual_schedules(client: Client) -> dict[str, str]:
     return outcomes
 
 
+def build_sheets_sync_schedule() -> Schedule:
+    """Builds the canonical Sheets sync fan-out schedule (every 2 minutes, overlap SKIP)."""
+    return Schedule(
+        action=ScheduleActionStartWorkflow(
+            SheetsSyncFanoutWorkflow.run,
+            SheetsSyncFanoutInput(),
+            id="sheets-sync-fanout-run",
+            task_queue=settings.TEMPORAL_TASK_QUEUE,
+        ),
+        spec=ScheduleSpec(
+            intervals=[ScheduleIntervalSpec(every=timedelta(minutes=2))],
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+
+
+def build_sheets_reconcile_schedule() -> Schedule:
+    """Builds the canonical nightly Sheets drift reconcile schedule (02:00 Asia/Karachi, overlap SKIP)."""
+    return Schedule(
+        action=ScheduleActionStartWorkflow(
+            SheetsReconcileFanoutWorkflow.run,
+            SheetsReconcileFanoutInput(),
+            id="sheets-reconcile-nightly-run",
+            task_queue=settings.TEMPORAL_TASK_QUEUE,
+        ),
+        spec=ScheduleSpec(
+            cron_expressions=[SHEETS_RECONCILE_CRON],
+            time_zone_name=SHEETS_SCHEDULE_TZ,
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+
+
+async def ensure_sheets_schedules(client: Client) -> dict[str, str]:
+    """
+    Idempotently creates or updates both Google Sheets Temporal Schedules:
+    - `sheets-sync-fanout` (every 2 minutes, overlap SKIP)
+    - `sheets-reconcile-nightly` (02:00 Asia/Karachi daily, overlap SKIP)
+    """
+    desired_schedules: dict[str, Schedule] = {
+        SHEETS_SYNC_FANOUT_SCHEDULE_ID: build_sheets_sync_schedule(),
+        SHEETS_RECONCILE_NIGHTLY_SCHEDULE_ID: build_sheets_reconcile_schedule(),
+    }
+    outcomes: dict[str, str] = {}
+    for schedule_id, desired_schedule in desired_schedules.items():
+        try:
+            await client.create_schedule(schedule_id, desired_schedule)
+            logger.info("Created Temporal Schedule '%s' (%s).", schedule_id, SHEETS_SCHEDULE_TZ)
+            outcomes[schedule_id] = "created"
+        except ScheduleAlreadyRunningError:
+            handle = client.get_schedule_handle(schedule_id)
+
+            async def _updater(
+                _input: ScheduleUpdateInput,
+                _sched: Schedule = desired_schedule,
+            ) -> ScheduleUpdate:
+                return ScheduleUpdate(schedule=_sched)
+
+            await handle.update(_updater)
+            logger.info(
+                "Updated existing Temporal Schedule '%s' (%s).",
+                schedule_id,
+                SHEETS_SCHEDULE_TZ,
+            )
+            outcomes[schedule_id] = "updated"
+    return outcomes
+
+
 async def run_worker() -> None:
     logger.info("Initializing Agentic HR Background Worker...")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
@@ -239,6 +322,14 @@ async def run_worker() -> None:
             exc,
         )
 
+    try:
+        await ensure_sheets_schedules(client)
+    except Exception as exc:
+        logger.warning(
+            "Could not register Google Sheets fan-out schedules at startup (continuing worker): %s",
+            exc,
+        )
+
     worker = Worker(
         client,
         task_queue=settings.TEMPORAL_TASK_QUEUE,
@@ -253,6 +344,8 @@ async def run_worker() -> None:
             LeaveCarryForwardWorkflow,
             LeaveRequestWorkflow,
             TicketSLAWorkflow,
+            SheetsSyncFanoutWorkflow,
+            SheetsReconcileFanoutWorkflow,
         ],
         activities=[
             greeting_activity,
@@ -283,6 +376,10 @@ async def run_worker() -> None:
             approve_leave_request_activity,
             send_ticket_sla_reminder_activity,
             escalate_ticket_sla_breach_activity,
+            discover_sheets_sync_due_tenants_activity,
+            discover_sheets_reconcile_due_tenants_activity,
+            process_tenant_sheets_queue_activity,
+            reconcile_tenant_sheets_activity,
         ],
     )
 

@@ -761,6 +761,7 @@ class EmployeeService:
             entity_type="employee",
             entity_id=str(emp.id),
             action="create",
+            purpose="employee_directory",
             payload={
                 "employee_id": emp.employee_code or str(emp.id)[:8].upper(),
                 "name": emp.full_name,
@@ -1073,6 +1074,7 @@ class EmployeeService:
             entity_type="employee",
             entity_id=str(emp.id),
             action="update",
+            purpose="employee_directory",
             payload={
                 "employee_id": emp.employee_code or str(emp.id)[:8].upper(),
                 "name": emp.full_name,

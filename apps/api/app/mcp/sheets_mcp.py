@@ -6,10 +6,8 @@ under ADR 005 (PostgreSQL authoritative source of truth) and ADR 006 (drive.file
 
 from typing import Any
 
-from app.core.config import settings
 from app.mcp.base import FastMCP
 from app.mcp.context import get_current_mcp_context, get_mcp_session
-from app.mcp.exceptions import MCPFeatureDisabledError
 from app.mcp.guardrails import mcp_guardrail
 from app.mcp.validation import (
     resolve_tenant_default_spreadsheet,
@@ -68,7 +66,7 @@ async def sync_sheets_tool(
         if isinstance(response, dict):
             status = response.get("status", "completed")
             spreadsheet_id_val = response.get(
-                "spreadsheet_id", response.get("spreadsheetId", spreadsheet_id)
+                "spreadsheet_id", response.get("spreadsheetId", resolved_spreadsheet_id)
             )
             updates = response.get("updates", {})
             updated_rows = updates.get("updatedRows", response.get("updatedRows", len(rows or [])))
@@ -83,7 +81,7 @@ async def sync_sheets_tool(
             }
         return {
             "status": getattr(response, "status", "completed"),
-            "spreadsheet_id": getattr(response, "spreadsheet_id", spreadsheet_id),
+            "spreadsheet_id": getattr(response, "spreadsheet_id", resolved_spreadsheet_id),
             "processed_items": getattr(
                 response, "processed_count", getattr(response, "processed_items", len(rows or []))
             ),
@@ -128,7 +126,7 @@ async def read_sheets_range_tool(
 
 @sheets_mcp_server.tool(
     name="reconcile_sheets_drift_tool",
-    description="Scans Google Sheets for human tampering/drift, logs discrepancies, and overwrites drifted cells with PostgreSQL authoritative truth.",
+    description="Scans Google Sheets for human tampering/drift against authoritative pub_employees, logs discrepancies, and reconciles drifted cells.",
 )
 @mcp_guardrail("reconcile_sheets_drift_tool", is_write=True)
 async def reconcile_sheets_drift_tool(
@@ -136,13 +134,8 @@ async def reconcile_sheets_drift_tool(
     sheet_name: str = "Employees",
 ) -> dict[str, Any]:
     """
-    Reconciles Google Sheets against PostgreSQL authoritative truth.
+    Reconciles Google Sheets against PostgreSQL authoritative `pub_employees` truth.
     """
-    if not settings.SHEETS_RECONCILE_ENABLED:
-        raise MCPFeatureDisabledError(
-            "SHEETS_RECONCILE_DISABLED: reconcile_sheets_drift_tool is disabled pending Sprint 2 rebuild."
-        )
-
     ctx = get_current_mcp_context()
     clean_sheet_name = validate_sheet_name(sheet_name)
     async with get_mcp_session(ctx) as session:
@@ -165,15 +158,18 @@ async def reconcile_sheets_drift_tool(
             "scanned_rows": response.scanned_rows,
             "drifts_detected": response.drifts_detected,
             "reconciled_count": response.reconciled_count,
+            "enqueued_missing_count": response.enqueued_missing_count,
+            "flagged_for_review_count": response.flagged_for_review_count,
+            "scan_truncated": response.scan_truncated,
+            "read_only_detect_only": response.read_only_detect_only,
             "drifts": [
                 {
-                    "entity_type": getattr(d, "entity_type", "employee"),
+                    "entity_type": "employee",
                     "entity_id": d.entity_id,
                     "field_name": d.field_name,
                     "postgres_value": d.postgres_value,
                     "sheets_value": d.sheets_value,
-                    "resolution": getattr(d, "resolution", "overwritten_from_postgres"),
-                    "row_index": getattr(d, "row_index", None),
+                    "resolution": d.resolution,
                 }
                 for d in response.drifts
             ],

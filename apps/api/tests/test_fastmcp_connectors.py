@@ -23,9 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select
 
-from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.integrations.google.calendar_client import derive_google_calendar_event_id
 from app.mcp import (
@@ -54,9 +52,9 @@ from app.mcp import (
     update_calendar_event_tool,
     upload_drive_file_tool,
 )
-from app.models.drive import DriveFileRecord
 from app.models.tenant import set_tenant_context
 from app.services.connector_service import ReadOnlyConnectorError
+from app.services.sheets_sync_service import SheetsSyncService
 from tests.isolation_harness import MultiTenantTestContext
 
 
@@ -172,29 +170,6 @@ async def test_03_gmail_mcp_tools_success(
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
 
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
-
     mcp_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
         user_id=uuid.UUID(ctx.company_a.owner.user_id),
@@ -231,38 +206,21 @@ async def test_03_gmail_mcp_tools_success(
 async def test_04_sheets_mcp_tools_success(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verifies sync_sheets_tool, read_sheets_range_tool, and reconcile_sheets_drift_tool."""
-    monkeypatch.setattr(
-        settings, "SHEETS_RECONCILE_ENABLED", True
-    )  # legacy P1-10 fixture; delete when rebuilt in Sprint 2
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
 
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
+    # Provision tenant spreadsheet registry under Company A
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
+        rows = await SheetsSyncService.ensure_tenant_spreadsheets(
+            session=session,
+            tenant_id=ctx.company_a.tenant_id,
+            actor_id=ctx.company_a.owner.user_id,
+        )
+        sheet_id = rows[0].spreadsheet_id
 
     mcp_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
@@ -273,7 +231,7 @@ async def test_04_sheets_mcp_tools_success(
     with mcp_execution_context(mcp_ctx):
         # 1. Sync rows tool (append)
         sync_res = await sync_sheets_tool(
-            spreadsheet_id="fake_sheet_employee_directory",
+            spreadsheet_id=sheet_id,
             sheet_name="Employees",
             rows=[["EMP-777", "MCP Worker", "mcp@example.com", "AI", "Agent", "Active"]],
             mode="append",
@@ -283,14 +241,14 @@ async def test_04_sheets_mcp_tools_success(
 
         # 2. Read range tool
         read_res = await read_sheets_range_tool(
-            spreadsheet_id="fake_sheet_employee_directory",
-            range_name="Employees!A1:F50",
+            spreadsheet_id=sheet_id,
+            range_name="Employees!A1:G50",
         )
         assert isinstance(read_res, list)
 
         # 3. Reconcile drift tool
         reconcile_res = await reconcile_sheets_drift_tool(
-            spreadsheet_id="fake_sheet_employee_directory",
+            spreadsheet_id=sheet_id,
             sheet_name="Employees",
         )
         assert reconcile_res["status"] == "completed"
@@ -311,29 +269,6 @@ async def test_05_drive_mcp_tools_success(
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
-
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
 
     mcp_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
@@ -385,29 +320,6 @@ async def test_06_calendar_mcp_tools_success(
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
-
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
 
     mcp_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
@@ -478,29 +390,6 @@ async def test_07_rbac_enforcement_employee_blocked(
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
-
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
 
     mcp_employee_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
@@ -611,29 +500,6 @@ async def test_08_rbac_hr_head_override(
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
 
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
-
     mcp_hr_head_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),
         user_id=uuid.UUID(ctx.company_a.employee.user_id),
@@ -734,29 +600,6 @@ async def test_10_untrusted_context_blocks_mutating_tools(
     ctx = isolation_context
     headers = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     await ensure_clean_connected_credential(async_client, headers)
-
-    # Register fake_sheet_employee_directory under Company A for fail-closed ownership check
-    async with AsyncSessionLocal() as session:
-        await set_tenant_context(session, ctx.company_a.tenant_id, ctx.company_a.owner.user_id)
-        existing_sheet = (
-            await session.execute(
-                select(DriveFileRecord).where(
-                    DriveFileRecord.tenant_id == uuid.UUID(ctx.company_a.tenant_id),
-                    DriveFileRecord.drive_file_id == "fake_sheet_employee_directory",
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_sheet is None:
-            session.add(
-                DriveFileRecord(
-                    tenant_id=uuid.UUID(ctx.company_a.tenant_id),
-                    drive_file_id="fake_sheet_employee_directory",
-                    name="Agentic HR - Employee Directory",
-                    mime_type="application/vnd.google-apps.spreadsheet",
-                    size_bytes=0,
-                )
-            )
-            await session.commit()
 
     mcp_untrusted_ctx = MCPExecutionContext(
         tenant_id=uuid.UUID(ctx.company_a.tenant_id),

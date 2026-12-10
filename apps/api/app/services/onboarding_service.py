@@ -450,6 +450,7 @@ class OnboardingService:
                     entity_type="employee",
                     entity_id=emp_id_str,
                     action="onboarding_launch",
+                    purpose="employee_directory",
                     payload={
                         "employee_id": emp.employee_code or emp_id_str[:8].upper(),
                         "name": emp.full_name,

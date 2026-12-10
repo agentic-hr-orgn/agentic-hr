@@ -747,6 +747,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connectors/sheets/provision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Provision Tenant Spreadsheets
+         * @description Idempotently provisions one Google Spreadsheet with standard tabs ('Employees',
+         *     'Leave Tracker', 'Attendance') and registers active TenantSpreadsheet rows for all 3 purposes.
+         */
+        post: operations["provision_tenant_spreadsheets_api_v1_connectors_sheets_provision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/sheets/spreadsheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tenant Spreadsheets
+         * @description Lists active registered Google Spreadsheets for the current tenant.
+         */
+        get: operations["list_tenant_spreadsheets_api_v1_connectors_sheets_spreadsheets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connectors/sheets/sync": {
         parameters: {
             query?: never;
@@ -758,9 +799,9 @@ export interface paths {
         put?: never;
         /**
          * Sync Sheets Queue
-         * @description Executes one-way batch synchronization from PostgreSQL to Google Sheets.
+         * @description Executes one-way 3-phase batch synchronization from PostgreSQL to Google Sheets.
          *     Pulls pending queue records using SELECT ... FOR UPDATE SKIP LOCKED.
-         *     Enforces per-tenant rate limit and client-side read-only switch.
+         *     Enforces per-tenant rate limit, tenant_spreadsheets registry ownership, and read-only switch.
          */
         post: operations["sync_sheets_queue_api_v1_connectors_sheets_sync_post"];
         delete?: never;
@@ -800,9 +841,9 @@ export interface paths {
         put?: never;
         /**
          * Reconcile Sheets Drift
-         * @description Scans Google Sheets and compares against PostgreSQL authoritative state.
-         *     Detects unauthorized human modifications in Sheets, logs discrepancies to sheets_drift_logs,
-         *     and overwrites drifted Sheet cells with PostgreSQL truth.
+         * @description Scans Google Sheets and compares against authoritative `public.pub_employees` state.
+         *     Detects unauthorized human modifications in Sheets, logs discrepancies to `sheets_drift_logs`,
+         *     patches drifted cells (or runs detect-only when `is_read_only=True`), and enqueues missing rows.
          */
         post: operations["reconcile_sheets_drift_api_v1_connectors_sheets_reconcile_post"];
         delete?: never;
@@ -5939,6 +5980,29 @@ export interface components {
             created_at: string;
         };
         /**
+         * SheetsProvisionRequest
+         * @description Payload to idempotently provision a tenant's Google Spreadsheet and tabs.
+         */
+        SheetsProvisionRequest: {
+            /**
+             * Title
+             * @description Optional spreadsheet title override.
+             */
+            title?: string | null;
+        };
+        /**
+         * SheetsProvisionResponse
+         * @description Result of idempotent tenant Google Spreadsheet provisioning.
+         */
+        SheetsProvisionResponse: {
+            /** Spreadsheet Id */
+            spreadsheet_id: string;
+            /** Title */
+            title: string;
+            /** Spreadsheets */
+            spreadsheets?: components["schemas"]["TenantSpreadsheetResponse"][];
+        };
+        /**
          * SheetsReconcileResponse
          * @description Result of a drift detection and authoritative reconciliation run.
          */
@@ -5953,12 +6017,32 @@ export interface components {
             drifts_detected: number;
             /** Reconciled Count */
             reconciled_count: number;
+            /**
+             * Enqueued Missing Count
+             * @default 0
+             */
+            enqueued_missing_count: number;
+            /**
+             * Flagged For Review Count
+             * @default 0
+             */
+            flagged_for_review_count: number;
+            /**
+             * Scan Truncated
+             * @default false
+             */
+            scan_truncated: boolean;
+            /**
+             * Read Only Detect Only
+             * @default false
+             */
+            read_only_detect_only: boolean;
             /** Drifts */
             drifts?: components["schemas"]["SheetsDriftItem"][];
         };
         /**
          * SheetsSyncRequest
-         * @description Payload to trigger immediate synchronization of pending queue or full directory.
+         * @description Payload to trigger immediate synchronization of pending queue or drift reconcile.
          */
         SheetsSyncRequest: {
             /**
@@ -6112,6 +6196,50 @@ export interface components {
              * @description When True (default), requesters including Owners cannot self-decide approvals.
              */
             maker_checker_enforced: boolean;
+        };
+        /**
+         * TenantSpreadsheetResponse
+         * @description Registered active or archived tenant spreadsheet record.
+         */
+        TenantSpreadsheetResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Credential Id */
+            credential_id: string | null;
+            /** Purpose */
+            purpose: string;
+            /** Spreadsheet Id */
+            spreadsheet_id: string;
+            /** Sheet Name */
+            sheet_name: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Last Reconciled At */
+            last_reconciled_at: string | null;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * TicketAssignmentRuleResponse
@@ -7828,6 +7956,86 @@ export interface operations {
             };
         };
     };
+    provision_tenant_spreadsheets_api_v1_connectors_sheets_provision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SheetsProvisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetsProvisionResponse"];
+                };
+            };
+            /** @description Google connector auth expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Read-only connector or missing HR Head role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Google connector credential not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tenant_spreadsheets_api_v1_connectors_sheets_spreadsheets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantSpreadsheetResponse"][];
+                };
+            };
+        };
+    };
     sync_sheets_queue_api_v1_connectors_sheets_sync_post: {
         parameters: {
             query?: never;
@@ -7848,6 +8056,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SheetsSyncResponse"];
+                };
+            };
+            /** @description Spreadsheet ID not registered for tenant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No spreadsheet provisioned for tenant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7903,6 +8129,24 @@ export interface operations {
                     "application/json": components["schemas"]["SheetsReconcileResponse"];
                 };
             };
+            /** @description Spreadsheet ID not registered for tenant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No spreadsheet provisioned for tenant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -7910,15 +8154,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Sheets drift reconciliation is disabled */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
