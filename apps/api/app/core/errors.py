@@ -145,6 +145,7 @@ def register_error_handlers(app: FastAPI) -> None:
         CredentialNotFoundError,
         ReadOnlyConnectorError,
     )
+    from app.services.storage_helper import StorageIntegrityError
 
     async def connector_auth_expired_handler(
         request: Request, exc: ConnectorAuthExpiredError
@@ -198,6 +199,26 @@ def register_error_handlers(app: FastAPI) -> None:
             message=str(exc),
         )
 
+    async def storage_integrity_failure_handler(
+        request: Request, exc: StorageIntegrityError
+    ) -> JSONResponse:
+        logger.error(
+            "STORAGE_INTEGRITY_FAILURE: request_id=%s tenant_id=%s document_id=%s "
+            "storage_provider=%s storage_key=%s reason=%s",
+            _resolve_request_id(request),
+            exc.tenant_id,
+            exc.document_id,
+            exc.storage_provider,
+            exc.storage_key,
+            exc.reason,
+        )
+        return _build_error_response(
+            request,
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            code="STORAGE_INTEGRITY_FAILURE",
+            message="STORAGE_INTEGRITY_FAILURE: Stored document failed cryptographic integrity verification.",
+        )
+
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(ConnectorAuthExpiredError, connector_auth_expired_handler)
@@ -205,4 +226,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ConnectorServiceUnavailableError, connector_unavailable_handler)
     app.add_exception_handler(ReadOnlyConnectorError, connector_read_only_handler)
     app.add_exception_handler(CredentialNotFoundError, credential_not_found_handler)
+    app.add_exception_handler(StorageIntegrityError, storage_integrity_failure_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

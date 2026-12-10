@@ -1,13 +1,15 @@
 """
-Per-Employee Document Vault Service for Agentic HR Core (Stage 4 Prompt 4).
+Per-Employee Document Vault Service for Agentic HR Core (Stage 4+ / P2-31).
 Supports CNIC scans, employment contracts, certificates, and other employee files.
 
 Storage routing:
-- Uses `StorageHelper` with `google_drive` (`drive.file` scope) when the tenant has
-  an active, connected, non-read-only Google connector with `drive.file` scope.
-- Falls back cleanly to tenant-scoped local storage when Drive is disconnected,
-  read-only, or returns a connector error (committing any 401 circuit-breaker trip first
-  and re-establishing transaction-local RLS context before DB writes).
+- Stores strictly to the configured `ObjectStorageProvider` (`settings.STORAGE_BACKEND`:
+  `local`, `s3`, `gcs`, or `memory` in tests) -- NEVER routes employee documents to Google Drive.
+- Encrypts identity documents (`document_type == "cnic"` when `STORAGE_ENCRYPT_IDENTITY_DOCS=True`)
+  and optionally all employee documents (`STORAGE_ENCRYPT_ALL_EMPLOYEE_DOCS=True`) at the application
+  layer using AES-256-GCM envelope encryption bound to tenant/document AAD.
+- Verifies plaintext SHA-256 checksums (`content_sha256`) on every download.
+- Legacy `google_drive` rows remain readable for backward compatibility.
 """
 
 import logging
@@ -20,19 +22,14 @@ from fastapi import HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import AuthenticatedUserContext
-from app.models.connector import ConnectorCredential
 from app.models.employee import Employee
 from app.models.employee_document import EmployeeDocument
-from app.models.tenant import set_tenant_context
+from app.models.tenant import commit_and_reset_tenant
 from app.schemas.employee import EmployeeDocumentResponse
 from app.services.audit_service import write_audit
-from app.services.connector_service import (
-    ConnectorAuthExpiredError,
-    ConnectorError,
-    CredentialNotFoundError,
-    ReadOnlyConnectorError,
-)
+from app.services.connector_service import ConnectorAuthExpiredError
 from app.services.employee_service import EmployeeService
 from app.services.storage_helper import (
     MAX_UPLOAD_SIZE_BYTES,
@@ -53,11 +50,6 @@ ALLOWED_EMPLOYEE_DOC_EXTENSIONS: dict[str, str] = {
 }
 
 ALLOWED_EMPLOYEE_DOC_MIME_TYPES: set[str] = set(ALLOWED_EMPLOYEE_DOC_EXTENSIONS.values())
-
-DRIVE_FILE_SCOPES = {
-    "drive.file",
-    "https://www.googleapis.com/auth/drive.file",
-}
 
 
 class EmployeeDocumentService:
@@ -175,24 +167,6 @@ class EmployeeDocumentService:
         )
 
     @staticmethod
-    async def _has_writable_google_drive(session: AsyncSession, tenant_id: UUID) -> bool:
-        """Returns True if the tenant has an active, connected, writable Google Drive connector."""
-        stmt = (
-            select(ConnectorCredential)
-            .where(
-                ConnectorCredential.tenant_id == tenant_id,
-                ConnectorCredential.provider == "google",
-                ConnectorCredential.status == "connected",
-            )
-            .order_by(desc(ConnectorCredential.created_at))
-        )
-        cred = (await session.execute(stmt)).scalars().first()
-        if not cred or cred.is_read_only:
-            return False
-        scopes = set(cred.scopes or [])
-        return bool(scopes & DRIVE_FILE_SCOPES)
-
-    @staticmethod
     async def _get_employee_or_404(
         session: AsyncSession,
         tenant_id: UUID,
@@ -226,9 +200,9 @@ class EmployeeDocumentService:
         actor: AuthenticatedUserContext,
     ) -> EmployeeDocumentResponse:
         """
-        Validates MIME type & size (<=10MB), stores via Google Drive when connected/writable
-        (or falls back cleanly to tenant-scoped local storage), persists `employee_documents`,
-        and writes immutable `audit_logs`.
+        Validates MIME type & size (<=10MB), stores strictly to configured `STORAGE_BACKEND`
+        (encrypting CNIC / configured identity docs before upload) prior to DB writes,
+        persists `employee_documents` + `audit_logs`, and commits atomically.
         """
         t_id = UUID(str(tenant_id))
         emp = await cls._get_employee_or_404(session, t_id, employee_id)
@@ -281,53 +255,28 @@ class EmployeeDocumentService:
         )
 
         category = f"employee_docs_{employee_id}"
-        stored = None
+        should_encrypt = (
+            clean_doc_type == "cnic" and bool(settings.STORAGE_ENCRYPT_IDENTITY_DOCS)
+        ) or bool(settings.STORAGE_ENCRYPT_ALL_EMPLOYEE_DOCS)
 
-        # Execute external Drive upload BEFORE inserting the employee_documents DB row.
-        if await cls._has_writable_google_drive(session, t_id):
-            try:
-                stored = await StorageHelper.store_file(
-                    tenant_id=t_id,
-                    category=category,
-                    file_name=clean_file_name,
-                    content=file_bytes,
-                    mime_type=resolved_mime,
-                    storage_provider="google_drive",
-                    session=session,
-                    actor_id=actor.user_id,
-                )
-            except ConnectorAuthExpiredError:
-                # Durable 401 circuit-breaker: commit the tripped credential status
-                # and re-establish transaction-local RLS context before falling back to local.
-                logger.warning(
-                    "Google Drive 401 during employee document upload for tenant %s; "
-                    "committing circuit-breaker trip and falling back to local storage.",
-                    t_id,
-                )
-                await session.commit()
-                await set_tenant_context(session, str(t_id), actor.clerk_user_id)
-            except (ReadOnlyConnectorError, CredentialNotFoundError, ConnectorError) as exc:
-                logger.info(
-                    "Google Drive unavailable (%s) for tenant %s; falling back to local storage.",
-                    type(exc).__name__,
-                    t_id,
-                )
-
-        if stored is None:
-            stored = await StorageHelper.store_file(
-                tenant_id=t_id,
-                category=category,
-                file_name=clean_file_name,
-                content=file_bytes,
-                mime_type=resolved_mime,
-                storage_provider="local",
-                session=session,
-                actor_id=actor.user_id,
-            )
+        # Execute external object storage PUT BEFORE any uncommitted domain writes.
+        stored = await StorageHelper.store_file(
+            tenant_id=t_id,
+            category=category,
+            file_name=clean_file_name,
+            content=file_bytes,
+            mime_type=resolved_mime,
+            storage_provider=settings.STORAGE_BACKEND,
+            session=None,
+            actor_id=actor.user_id,
+            encrypt=should_encrypt,
+            encryption_entity_type="employee_document",
+        )
 
         resolved_title = (title or "").strip() or Path(clean_file_name).stem.replace(
             "_", " "
         ).strip()
+        encryption_mode = "app_aes256gcm" if stored.encrypted else "none"
 
         try:
             doc = EmployeeDocument(
@@ -340,6 +289,8 @@ class EmployeeDocumentService:
                 size_bytes=stored.size_bytes,
                 storage_provider=stored.storage_provider,
                 storage_key=stored.storage_key,
+                content_sha256=stored.content_sha256,
+                storage_encryption=encryption_mode,
                 web_view_link=stored.web_view_link,
                 expiry_date=expiry_date,
                 uploaded_by=UUID(str(actor.user_id)),
@@ -360,17 +311,25 @@ class EmployeeDocumentService:
                     "mime_type": doc.mime_type,
                     "size_bytes": doc.size_bytes,
                     "storage_provider": doc.storage_provider,
+                    "storage_encryption": doc.storage_encryption,
+                    "content_sha256": doc.content_sha256,
                     "expiry_date": doc.expiry_date.isoformat() if doc.expiry_date else None,
                 },
                 actor_id=actor.user_id,
                 tenant_id=t_id,
             )
+            response = EmployeeDocumentResponse.model_validate(doc)
+            await commit_and_reset_tenant(session, t_id, actor.clerk_user_id)
         except Exception:
-            if stored.storage_provider == "local":
-                StorageHelper.delete_local_file(tenant_id=t_id, storage_key=stored.storage_key)
+            await session.rollback()
+            await StorageHelper.delete_file(
+                tenant_id=t_id,
+                storage_provider=stored.storage_provider,
+                storage_key=stored.storage_key,
+            )
             raise
 
-        return EmployeeDocumentResponse.model_validate(doc)
+        return response
 
     @classmethod
     async def list_documents(
@@ -444,6 +403,10 @@ class EmployeeDocumentService:
                 storage_key=doc.storage_key,
                 session=session,
                 actor_id=actor.user_id,
+                expected_sha256=doc.content_sha256,
+                encrypted=(doc.storage_encryption == "app_aes256gcm"),
+                document_id=doc.id,
+                encryption_entity_type="employee_document",
             )
         except ConnectorAuthExpiredError as exc:
             await session.commit()
@@ -534,7 +497,23 @@ class EmployeeDocumentService:
             tenant_id=t_id,
         )
 
-        if storage_provider == "local":
-            StorageHelper.delete_local_file(tenant_id=t_id, storage_key=storage_key)
+        # Commit DB deletion BEFORE external object deletion.
+        await commit_and_reset_tenant(session, t_id, actor.clerk_user_id)
+
+        if storage_provider != "google_drive":
+            deleted = await StorageHelper.delete_file(
+                tenant_id=t_id,
+                storage_provider=storage_provider,
+                storage_key=storage_key,
+            )
+            if not deleted:
+                logger.warning(
+                    "Best-effort object delete did not remove object (orphan warning): "
+                    "tenant_id=%s document_id=%s storage_provider=%s storage_key=%s",
+                    str(t_id),
+                    str(document_id),
+                    storage_provider,
+                    storage_key,
+                )
 
         return {"status": "deleted", "id": str(document_id)}

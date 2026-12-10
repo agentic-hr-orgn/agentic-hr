@@ -3347,7 +3347,7 @@ export interface components {
             source: string;
             /**
              * Storage Provider
-             * @default local
+             * @default auto
              */
             storage_provider: string;
         };
@@ -3378,7 +3378,7 @@ export interface components {
             source: string;
             /**
              * Storage Provider
-             * @default local
+             * @default auto
              */
             storage_provider: string;
         };
@@ -4114,6 +4114,10 @@ export interface components {
             storage_provider: string;
             /** Storage Key */
             storage_key: string;
+            /** Content Sha256 */
+            content_sha256?: string | null;
+            /** Storage Encryption */
+            storage_encryption?: ("none" | "app_aes256gcm") | null;
             /** Web View Link */
             web_view_link?: string | null;
             /** Expiry Date */
@@ -5601,6 +5605,10 @@ export interface components {
             storage_provider: string;
             /** Storage Key */
             storage_key: string;
+            /** Content Sha256 */
+            content_sha256?: string | null;
+            /** Storage Encryption */
+            storage_encryption?: ("none" | "app_aes256gcm") | null;
             /** Ingestion Status */
             ingestion_status: string;
             /**
