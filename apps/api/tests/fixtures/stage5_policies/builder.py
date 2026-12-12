@@ -454,6 +454,105 @@ def build_all_stage5_policy_files(output_dir: Path | None = None) -> dict[str, P
     return written
 
 
+def build_styled_pdf_bytes(pages: list[list[tuple[str, float, bool]]]) -> bytes:
+    """
+    Constructs a valid multi-font PDF-1.4 document in memory with `/Helvetica` (`/F1`)
+    and `/Helvetica-Bold` (`/F2`) and arbitrary per-line font sizes.
+    An empty page entry `[]` emits an empty content stream (`chars == []`).
+    """
+    objects: list[bytes] = []
+    page_count = len(pages)
+    page_obj_ids = [5 + i * 2 for i in range(page_count)]
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
+
+    objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    objects.append(
+        f"2 0 obj\n<< /Type /Pages /Kids [{kids_str}] /Count {page_count} >>\nendobj\n".encode(
+            "ascii"
+        )
+    )
+    objects.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+    objects.append(
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n"
+    )
+
+    for idx, line_specs in enumerate(pages):
+        page_id = 5 + idx * 2
+        content_id = page_id + 1
+        cmds: list[str] = []
+        if line_specs:
+            cmds.append("BT")
+            y = 740.0
+            for text, font_size, is_bold in line_specs:
+                font_ref = "/F2" if is_bold else "/F1"
+                escaped = _pdf_escape(text)
+                cmds.append(f"{font_ref} {font_size:g} Tf 1 0 0 1 54 {y:.1f} Tm ({escaped}) Tj")
+                y -= max(14.0, font_size + 6.0)
+            cmds.append("ET")
+        stream_bytes = "\n".join(cmds).encode("latin-1")
+        page_obj = (
+            f"{page_id} 0 obj\n"
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >>\n"
+            f"endobj\n"
+        ).encode("ascii")
+        content_obj = (
+            f"{content_id} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream\nendobj\n"
+        )
+        objects.append(page_obj)
+        objects.append(content_obj)
+
+    body = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = [0]
+    for obj in objects:
+        offsets.append(len(body))
+        body.extend(obj)
+
+    xref_pos = len(body)
+    body.extend(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    body.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        body.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    body.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+            "ascii"
+        )
+    )
+    return bytes(body)
+
+
+def build_custom_docx_bytes(
+    blocks: list[tuple[str, str | list[list[str]]]],
+) -> bytes:
+    """
+    Builds an in-memory `.docx` document from structured blocks:
+    `("title"|"h1"|"h2"|"h3"|"p"|"page_break", str)` or `("table", list[list[str]])`.
+    """
+    doc = docx.Document()
+    for kind, payload in blocks:
+        if kind == "title" and isinstance(payload, str):
+            doc.add_heading(payload, level=0)
+        elif kind == "h1" and isinstance(payload, str):
+            doc.add_heading(payload, level=1)
+        elif kind == "h2" and isinstance(payload, str):
+            doc.add_heading(payload, level=2)
+        elif kind == "h3" and isinstance(payload, str):
+            doc.add_heading(payload, level=3)
+        elif kind == "p" and isinstance(payload, str):
+            doc.add_paragraph(payload)
+        elif kind == "page_break":
+            doc.add_page_break()
+        elif kind == "table" and isinstance(payload, list) and payload:
+            col_count = max(len(r) for r in payload)
+            tbl = doc.add_table(rows=len(payload), cols=col_count)
+            for r_idx, row_vals in enumerate(payload):
+                for c_idx, val in enumerate(row_vals):
+                    tbl.cell(r_idx, c_idx).text = val
+    return _save_docx(doc)
+
+
 if __name__ == "__main__":
     paths = build_all_stage5_policy_files()
     for key, path in paths.items():
