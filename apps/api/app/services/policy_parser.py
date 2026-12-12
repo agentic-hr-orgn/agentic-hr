@@ -44,6 +44,10 @@ _HEADING_GUARD_RE = re.compile(
     r"(?:دفعہ|شق|باب|حصہ)\s*[\d۰-۹]+)",
     flags=re.IGNORECASE,
 )
+_BOLD_FONT_RE = re.compile(
+    r"(?:bold|(?:^|[-,_+\s])(?:black|heavy)|(?:semi|demi|extra|ultra)bold)",
+    flags=re.IGNORECASE,
+)
 
 
 class PolicyParseError(ValueError):
@@ -336,16 +340,114 @@ def _attempt_optional_ocr(pdf_bytes: bytes, page_number: int) -> str | None:
         return None
 
 
-def _extract_pdf_pages(content: bytes) -> list[tuple[str, int]]:
+def _weighted_median_font_size(chars: list[dict[str, Any]]) -> float | None:
+    """Computes character-weighted median font size over valid positive `size` values."""
+    non_ws_pairs: list[tuple[float, int]] = []
+    all_pairs: list[tuple[float, int]] = []
+    for ch in chars:
+        raw_size = ch.get("size")
+        if raw_size is None:
+            continue
+        try:
+            size_val = float(raw_size)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(size_val) or size_val <= 0.0:
+            continue
+        text_val = str(ch.get("text") or "")
+        all_pairs.append((size_val, max(1, len(text_val))))
+        stripped_len = len(text_val.strip())
+        if stripped_len > 0:
+            non_ws_pairs.append((size_val, stripped_len))
+
+    pairs = non_ws_pairs or all_pairs
+    if not pairs:
+        return None
+    pairs.sort(key=lambda item: item[0])
+    total_weight = sum(w for _, w in pairs)
+    midpoint = total_weight / 2.0
+    cumulative = 0
+    for idx, (size_val, weight) in enumerate(pairs):
+        cumulative += weight
+        if cumulative > midpoint:
+            return size_val
+        if cumulative == midpoint and idx + 1 < len(pairs):
+            return (size_val + pairs[idx + 1][0]) / 2.0
+    return pairs[-1][0]
+
+
+def _extract_pdf_styled_heading_candidates(
+    page: Any,
+    prose_page: Any,
+    *,
+    has_tables: bool,
+) -> list[dict[str, Any]]:
+    """
+    Identifies non-table lines that are visually styled as headings via font size (>= 1.15x body)
+    or bold weight (>= body size). Returns `[]` safely if chars or font sizes are missing.
+    """
+    all_chars = getattr(page, "chars", None) or []
+    prose_chars = getattr(prose_page, "chars", None) or []
+    if not prose_chars:
+        return []
+
+    try:
+        prose_lines = prose_page.extract_text_lines(layout=False, return_chars=True) or []
+    except Exception:
+        return []
+
+    body_size = _weighted_median_font_size(prose_chars)
+    if body_size is None or (len(prose_lines) <= 1 and has_tables):
+        alt_size = _weighted_median_font_size(all_chars)
+        if alt_size is not None:
+            body_size = alt_size
+    if body_size is None:
+        return []
+
+    candidates: list[dict[str, Any]] = []
+    for line_obj in prose_lines:
+        cleaned_line = normalize_bilingual_text(str(line_obj.get("text") or ""))
+        if (
+            not cleaned_line
+            or len(cleaned_line) > 100
+            or cleaned_line.endswith((".", "۔", "?", "؟", ";"))
+        ):
+            continue
+
+        line_chars = line_obj.get("chars") or []
+        line_size = _weighted_median_font_size(line_chars)
+        if line_size is None:
+            continue
+
+        non_ws_weight = 0
+        bold_weight = 0
+        for ch in line_chars:
+            stripped_ch = str(ch.get("text") or "").strip()
+            if not stripped_ch:
+                continue
+            weight = len(stripped_ch)
+            non_ws_weight += weight
+            fontname = str(ch.get("fontname") or "")
+            if _BOLD_FONT_RE.search(fontname):
+                bold_weight += weight
+
+        is_bold = non_ws_weight > 0 and (bold_weight / float(non_ws_weight)) >= 0.60
+        if line_size >= (1.15 * body_size) or (is_bold and line_size >= body_size):
+            candidates.append({"text": cleaned_line, "size": round(line_size, 1)})
+
+    return candidates
+
+
+def _extract_pdf_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
     """
     Extracts pages from PDF bytes using `pdfplumber` (MIT).
     Excludes table bounding boxes from prose extraction via `page.filter(...)` and interleaves
     prose lines and Markdown tables strictly by vertical `top` coordinate to prevent duplication.
-    Returns list of `(raw_page_text, table_count)` tuples.
+    Returns list of `(raw_page_text, table_count, styled_heading_candidates)` tuples.
     """
     import pdfplumber
 
-    results: list[tuple[str, int]] = []
+    results: list[tuple[str, int, list[dict[str, Any]]]] = []
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             for page in pdf.pages:
@@ -397,7 +499,12 @@ def _extract_pdf_pages(content: bytes) -> list[tuple[str, int]]:
                 else:
                     page_text = prose_page.extract_text() or ""
 
-                results.append((page_text, table_count))
+                styled_candidates = _extract_pdf_styled_heading_candidates(
+                    page,
+                    prose_page,
+                    has_tables=bool(table_bboxes),
+                )
+                results.append((page_text, table_count, styled_candidates))
     except Exception as exc:
         raise PolicyParseError(f"PDF_PARSE_FAILED: Could not parse PDF document: {exc}") from exc
 
@@ -413,7 +520,7 @@ def _docx_paragraph_has_page_break(paragraph_elem: Any) -> bool:
     return False
 
 
-def _extract_docx_pages(content: bytes) -> list[tuple[str, int]]:
+def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
     """
     Extracts `.docx` paragraphs and tables in exact document reading order using `python-docx`.
     Preserves Heading 1..6 / Title styles as Markdown headings and handles explicit page breaks
@@ -431,6 +538,7 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int]]:
     w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     pages_blocks: list[list[str]] = [[]]
     pages_table_counts: list[int] = [0]
+    pages_styled_headings: list[list[dict[str, Any]]] = [[]]
 
     for child in document.element.body.iterchildren():
         if child.tag == f"{w_ns}p":
@@ -438,6 +546,7 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int]]:
             if para.paragraph_format.page_break_before and pages_blocks[-1]:
                 pages_blocks.append([])
                 pages_table_counts.append(0)
+                pages_styled_headings.append([])
 
             has_br = _docx_paragraph_has_page_break(child)
             raw_txt = (para.text or "").strip()
@@ -445,17 +554,24 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int]]:
                 style_name = (para.style.name if para.style else "") or ""
                 if style_name == "Title":
                     pages_blocks[-1].append(f"# {raw_txt}")
+                    cleaned_heading = normalize_bilingual_text(raw_txt)
+                    if cleaned_heading:
+                        pages_styled_headings[-1].append({"text": cleaned_heading, "level": 1})
                 elif style_name.startswith("Heading "):
                     level_part = style_name.replace("Heading ", "").strip()
                     level = int(level_part) if level_part.isdigit() else 2
                     level = max(1, min(6, level))
                     pages_blocks[-1].append(f"{'#' * level} {raw_txt}")
+                    cleaned_heading = normalize_bilingual_text(raw_txt)
+                    if cleaned_heading:
+                        pages_styled_headings[-1].append({"text": cleaned_heading, "level": level})
                 else:
                     pages_blocks[-1].append(raw_txt)
 
             if has_br:
                 pages_blocks.append([])
                 pages_table_counts.append(0)
+                pages_styled_headings.append([])
 
         elif child.tag == f"{w_ns}tbl":
             tbl = Table(child, document)
@@ -469,14 +585,20 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int]]:
     while len(pages_blocks) > 1 and not pages_blocks[-1]:
         pages_blocks.pop()
         pages_table_counts.pop()
+        pages_styled_headings.pop()
 
     return [
-        ("\n\n".join(blocks), tbl_cnt)
-        for blocks, tbl_cnt in zip(pages_blocks, pages_table_counts, strict=True)
+        ("\n\n".join(blocks), tbl_cnt, styled)
+        for blocks, tbl_cnt, styled in zip(
+            pages_blocks,
+            pages_table_counts,
+            pages_styled_headings,
+            strict=True,
+        )
     ]
 
 
-def _extract_txt_pages(content: bytes) -> list[tuple[str, int]]:
+def _extract_txt_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
     """Extracts strict UTF-8 plain text (with BOM support) and optional form-feed page splits."""
     try:
         decoded = content.decode("utf-8-sig")
@@ -486,7 +608,7 @@ def _extract_txt_pages(content: bytes) -> list[tuple[str, int]]:
         ) from exc
 
     raw_pages = decoded.split("\f") if "\f" in decoded else [decoded]
-    return [(page_text, 0) for page_text in raw_pages]
+    return [(page_text, 0, []) for page_text in raw_pages]
 
 
 class LayeredPolicyParser:
@@ -533,6 +655,7 @@ class LayeredPolicyParser:
 
         raw_texts = [entry[0] for entry in raw_entries]
         table_counts = [entry[1] for entry in raw_entries]
+        raw_styled_headings = [entry[2] for entry in raw_entries]
 
         normalized_pre_strip = [normalize_bilingual_text(t) for t in raw_texts]
         stripped_texts, removed_headers, removed_footers = strip_repeated_headers_and_footers(
@@ -542,9 +665,10 @@ class LayeredPolicyParser:
         pages: list[ParsedPolicyPage] = []
         low_confidence_pages: list[dict[str, Any]] = []
         all_injection_signals: list[str] = []
+        surviving_candidates_per_page: list[list[dict[str, Any]]] = []
 
-        for idx, (raw_text, cleaned_text, table_count) in enumerate(
-            zip(raw_texts, stripped_texts, table_counts, strict=True),
+        for idx, (raw_text, cleaned_text, table_count, raw_styled) in enumerate(
+            zip(raw_texts, stripped_texts, table_counts, raw_styled_headings, strict=True),
             start=1,
         ):
             report = score_page_extraction(cleaned_text, page_number=idx)
@@ -560,6 +684,24 @@ class LayeredPolicyParser:
                         final_cleaned = ocr_cleaned
                         report = ocr_report
                         ocr_applied = True
+
+            if ocr_applied:
+                surviving_styled: list[dict[str, Any]] = []
+            else:
+                surviving_norm_lines: set[str] = set()
+                for ln in final_cleaned.split("\n"):
+                    s_ln = ln.strip()
+                    if not s_ln:
+                        continue
+                    surviving_norm_lines.add(" ".join(s_ln.split()))
+                    no_hash = re.sub(r"^#+\s+", "", s_ln)
+                    surviving_norm_lines.add(" ".join(no_hash.split()))
+                surviving_styled = [
+                    item
+                    for item in raw_styled
+                    if " ".join(str(item.get("text") or "").split()) in surviving_norm_lines
+                ]
+            surviving_candidates_per_page.append(surviving_styled)
 
             page_signals = detect_prompt_injection_signals(raw_text)
             for sig in detect_prompt_injection_signals(final_cleaned):
@@ -590,6 +732,7 @@ class LayeredPolicyParser:
                     "replacement_char_ratio": report.replacement_char_ratio,
                     "arabic_script_ratio": report.arabic_script_ratio,
                     "injection_signals": page_signals,
+                    "styled_headings": [],
                 },
             )
             pages.append(page_record)
@@ -603,6 +746,34 @@ class LayeredPolicyParser:
                         "extraction_status": report.extraction_status,
                     }
                 )
+
+        if is_pdf:
+            distinct_sizes = sorted(
+                {
+                    float(item["size"])
+                    for page_items in surviving_candidates_per_page
+                    for item in page_items
+                },
+                reverse=True,
+            )
+            size_to_level = {sz: min(3, idx + 1) for idx, sz in enumerate(distinct_sizes)}
+            for page_record, page_items in zip(pages, surviving_candidates_per_page, strict=True):
+                page_record.metadata_json["styled_headings"] = [
+                    {
+                        "text": str(item["text"]),
+                        "level": size_to_level[float(item["size"])],
+                    }
+                    for item in page_items
+                ]
+        else:
+            for page_record, page_items in zip(pages, surviving_candidates_per_page, strict=True):
+                page_record.metadata_json["styled_headings"] = [
+                    {
+                        "text": str(item["text"]),
+                        "level": int(item["level"]),
+                    }
+                    for item in page_items
+                ]
 
         return ParsedPolicyDocument(
             file_name=file_name,
