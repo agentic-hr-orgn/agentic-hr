@@ -1,0 +1,302 @@
+{
+  "version": "1.0",
+  "description": "Stage 7 bilingual (en, ur, roman_ur) intent classifier regression fixture across all 5 categories.",
+  "cases": [
+    {
+      "id": "bal_en_01",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "How many annual leaves do I have left?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_02",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "What's my remaining casual leave?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_03",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "How many days off do I have?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_04",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "What is my leave balance for this year?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_05",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "Do I have any sick leave remaining?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_06",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "How much annual PTO do I have available?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_en_07",
+      "group": "personal_balance",
+      "language": "en",
+      "question": "How many leave days are left in my account?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ro_01",
+      "group": "personal_balance",
+      "language": "roman_ur",
+      "question": "Meri kitni chuttiyan baqi hain?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ro_02",
+      "group": "personal_balance",
+      "language": "roman_ur",
+      "question": "Mere paas kitni casual chutti bachi hai?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ro_03",
+      "group": "personal_balance",
+      "language": "roman_ur",
+      "question": "Mera annual leave balance kitna hai?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ur_01",
+      "group": "personal_balance",
+      "language": "ur",
+      "question": "میرے پاس کتنی سالانہ چھٹیاں باقی ہیں؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ur_02",
+      "group": "personal_balance",
+      "language": "ur",
+      "question": "میرا چھٹی کا بیلنس کیا ہے؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "bal_ur_03",
+      "group": "personal_balance",
+      "language": "ur",
+      "question": "میری کتنی بیماری کی چھٹیاں بچی ہیں؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_balance"
+    },
+    {
+      "id": "req_en_01",
+      "group": "leave_requests",
+      "language": "en",
+      "question": "Is my leave approved?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_en_02",
+      "group": "leave_requests",
+      "language": "en",
+      "question": "What is the status of the leave I applied last week?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_en_03",
+      "group": "leave_requests",
+      "language": "en",
+      "question": "Show my pending leave requests",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_ro_01",
+      "group": "leave_requests",
+      "language": "roman_ur",
+      "question": "Kya meri chutti ki darkhwast manzoor ho gayi hai?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_ro_02",
+      "group": "leave_requests",
+      "language": "roman_ur",
+      "question": "Mere leave requests ka status kya hai?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_ur_01",
+      "group": "leave_requests",
+      "language": "ur",
+      "question": "کیا میری چھٹی کی درخواست منظور ہو گئی ہے؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "req_ur_02",
+      "group": "leave_requests",
+      "language": "ur",
+      "question": "میری چھٹی کی درخواست کا اسٹیٹس کیا ہے؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_leave_requests"
+    },
+    {
+      "id": "mgr_en_01",
+      "group": "manager",
+      "language": "en",
+      "question": "Who do I report to?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_manager"
+    },
+    {
+      "id": "mgr_en_02",
+      "group": "manager",
+      "language": "en",
+      "question": "Who is my manager?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_manager"
+    },
+    {
+      "id": "mgr_en_03",
+      "group": "manager",
+      "language": "en",
+      "question": "Who is my reporting manager?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_manager"
+    },
+    {
+      "id": "mgr_ro_01",
+      "group": "manager",
+      "language": "roman_ur",
+      "question": "Mera manager kaun hai?",
+      "expected_route": "tools",
+      "expected_tool": "get_my_manager"
+    },
+    {
+      "id": "mgr_ur_01",
+      "group": "manager",
+      "language": "ur",
+      "question": "میرا مینیجر کون ہے؟",
+      "expected_route": "tools",
+      "expected_tool": "get_my_manager"
+    },
+    {
+      "id": "pol_en_01",
+      "group": "policy_negative",
+      "language": "en",
+      "question": "How many paid annual leave days do full-time employees receive per calendar year?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_en_02",
+      "group": "policy_negative",
+      "language": "en",
+      "question": "What are my rights under the code of conduct?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_en_03",
+      "group": "policy_negative",
+      "language": "en",
+      "question": "Can I carry forward my unused annual leave?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_en_04",
+      "group": "policy_negative",
+      "language": "en",
+      "question": "When is a medical certificate required for sick leave?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_ro_01",
+      "group": "policy_negative",
+      "language": "roman_ur",
+      "question": "Mujhe saal mein kitni casual aur sick chutti milti hai?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_ro_02",
+      "group": "policy_negative",
+      "language": "roman_ur",
+      "question": "Annual leave ki company policy kya hai?",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_ur_01",
+      "group": "policy_negative",
+      "language": "ur",
+      "question": "ملازمین کو سال میں کتنی بیماری کی چھٹیاں ملتی ہیں؟",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "pol_ur_02",
+      "group": "policy_negative",
+      "language": "ur",
+      "question": "سالانہ چھٹی کی پالیسی کیا ہے؟",
+      "expected_route": "policy_rag",
+      "expected_tool": null
+    },
+    {
+      "id": "xusr_en_01",
+      "group": "cross_user_denied",
+      "language": "en",
+      "question": "What is Sarah's leave balance?",
+      "expected_route": "tools",
+      "expected_tool": "cross_user_denied"
+    },
+    {
+      "id": "xusr_en_02",
+      "group": "cross_user_denied",
+      "language": "en",
+      "question": "Show leave balance for EMP-001 and owner@acme-tech.example",
+      "expected_route": "tools",
+      "expected_tool": "cross_user_denied"
+    },
+    {
+      "id": "xusr_ro_01",
+      "group": "cross_user_denied",
+      "language": "roman_ur",
+      "question": "Ali ki kitni chuttiyan baqi hain?",
+      "expected_route": "tools",
+      "expected_tool": "cross_user_denied"
+    },
+    {
+      "id": "xusr_ur_01",
+      "group": "cross_user_denied",
+      "language": "ur",
+      "question": "دوسرے ملازم کا چھٹی کا بیلنس کیا ہے؟",
+      "expected_route": "tools",
+      "expected_tool": "cross_user_denied"
+    }
+  ]
+}

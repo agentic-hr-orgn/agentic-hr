@@ -41,6 +41,16 @@ class Ticket(Base):
         Index("ix_tickets_tenant_requester", "tenant_id", "requester_user_id"),
         Index("ix_tickets_tenant_assignee", "tenant_id", "assigned_to_user_id"),
         Index("ix_tickets_tenant_sla_due", "tenant_id", "sla_due_at"),
+        Index(
+            "uq_tickets_open_dedupe",
+            "tenant_id",
+            "requester_user_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text(
+                "dedupe_key IS NOT NULL AND status IN ('open', 'in_progress', 'waiting_on_employee')"
+            ),
+        ),
         CheckConstraint(
             "category IN ('hr_policy', 'leave_attendance', 'payroll', 'it_access', 'facilities', 'general')",
             name="ck_tickets_category",
@@ -112,6 +122,7 @@ class Ticket(Base):
         ForeignKey("chat_sessions.id", ondelete="SET NULL"),
         nullable=True,
     )
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     sla_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sla_reminder_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sla_reminder_sent_at: Mapped[datetime | None] = mapped_column(

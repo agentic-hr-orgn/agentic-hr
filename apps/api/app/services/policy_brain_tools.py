@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, get_args
+from typing import Any, cast, get_args
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -269,19 +269,23 @@ class PolicyBrainToolkit:
         *,
         source: str = "chat_ask_hr",
         source_session_id: UUID | None = None,
+        dedupe_key: str | None = None,
     ) -> dict[str, Any]:
         """
         Delegates to Prompt 2's `TicketService.create_ticket(...)` for the authenticated user,
         then immediately restores PostgreSQL Forced-RLS transaction context (`set_tenant_context`).
         """
-        clean_cat: TicketCategory = (
-            category if category in _VALID_TICKET_CATEGORIES else "hr_policy"  # type: ignore[assignment]
+        clean_cat = cast(
+            TicketCategory,
+            category if category in _VALID_TICKET_CATEGORIES else "hr_policy",
         )
-        clean_pri: TicketPriority = (
-            priority if priority in _VALID_TICKET_PRIORITIES else "medium"  # type: ignore[assignment]
+        clean_pri = cast(
+            TicketPriority,
+            priority if priority in _VALID_TICKET_PRIORITIES else "medium",
         )
-        clean_src: TicketSource = (
-            source if source in _VALID_TICKET_SOURCES else "chat_ask_hr"  # type: ignore[assignment]
+        clean_src = cast(
+            TicketSource,
+            source if source in _VALID_TICKET_SOURCES else "chat_ask_hr",
         )
         safe_subject = (subject or "Policy Brain HR Inquiry").strip()[:255]
         if len(safe_subject) < 3:
@@ -302,6 +306,7 @@ class PolicyBrainToolkit:
                 source_session_id=source_session_id,
                 start_workflow=self.start_ticket_workflow,
             ),
+            dedupe_key=dedupe_key,
         )
         # Re-establish transaction-local Forced RLS after TicketService.create_ticket commits
         await set_tenant_context(
