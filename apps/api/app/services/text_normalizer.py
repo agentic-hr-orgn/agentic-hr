@@ -35,16 +35,9 @@ _DISPLAY_URDU_TRANSLATION = str.maketrans(
     }
 )
 
-# Aggressive search-time canonicalization (applied on top of display normalization):
-# Unifies Alef variants (آ/أ/إ/ٱ -> ا), Yeh-Hamza (ئ -> ی), and Arabic/Urdu digits -> ASCII 0-9
-_SEARCH_URDU_TRANSLATION = str.maketrans(
+# Eastern Arabic-Indic (٠-٩) and Extended Arabic-Indic / Urdu (۰-۹) digits -> ASCII 0-9
+_ASCII_DIGIT_TRANSLATION = str.maketrans(
     {
-        "\u0622": "\u0627",  # Alef with Madda آ -> ا
-        "\u0623": "\u0627",  # Alef with Hamza Above أ -> ا
-        "\u0625": "\u0627",  # Alef with Hamza Below إ -> ا
-        "\u0671": "\u0627",  # Alef Wasla ٱ -> ا
-        "\u0626": "\u06cc",  # Yeh with Hamza Above ئ -> ی
-        # Eastern Arabic-Indic digits (٠-٩) -> ASCII 0-9
         "\u0660": "0",
         "\u0661": "1",
         "\u0662": "2",
@@ -55,7 +48,6 @@ _SEARCH_URDU_TRANSLATION = str.maketrans(
         "\u0667": "7",
         "\u0668": "8",
         "\u0669": "9",
-        # Extended Arabic-Indic / Urdu digits (۰-۹) -> ASCII 0-9
         "\u06f0": "0",
         "\u06f1": "1",
         "\u06f2": "2",
@@ -66,6 +58,19 @@ _SEARCH_URDU_TRANSLATION = str.maketrans(
         "\u06f7": "7",
         "\u06f8": "8",
         "\u06f9": "9",
+    }
+)
+
+# Aggressive search-time canonicalization (applied on top of display normalization):
+# Unifies Alef variants (آ/أ/إ/ٱ -> ا), Yeh-Hamza (ئ -> ی), and Arabic/Urdu digits -> ASCII 0-9
+_SEARCH_URDU_TRANSLATION = str.maketrans(
+    {
+        "\u0622": "\u0627",  # Alef with Madda آ -> ا
+        "\u0623": "\u0627",  # Alef with Hamza Above أ -> ا
+        "\u0625": "\u0627",  # Alef with Hamza Below إ -> ا
+        "\u0671": "\u0627",  # Alef Wasla ٱ -> ا
+        "\u0626": "\u06cc",  # Yeh with Hamza Above ئ -> ی
+        **_ASCII_DIGIT_TRANSLATION,
     }
 )
 
@@ -134,6 +139,13 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+
+
+def to_ascii_digits(text: str) -> str:
+    """Normalizes Arabic-Indic (`٠-٩`) and Extended Arabic-Indic / Urdu (`۰-۹`) digits to ASCII `0-9`."""
+    if not text:
+        return ""
+    return str(text).translate(_ASCII_DIGIT_TRANSLATION)
 
 
 def strip_zero_width_and_control(text: str) -> str:

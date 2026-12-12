@@ -9,7 +9,7 @@ so irrelevant chunks are filtered out cleanly before answer synthesis.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, Field
 
@@ -214,7 +214,18 @@ async def grade_retrieved_chunks(
     lexical/concept scoring (fake mode), returning `(relevant_chunks, grades, telemetry)`.
     """
     if not chunks:
-        return [], [], {"model_tier": "cheap", "latency_ms": 0, "tokens": 0, "cost_usd": None}
+        return (
+            [],
+            [],
+            {
+                "model_tier": "cheap",
+                "latency_ms": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "tokens": 0,
+                "cost_usd": None,
+            },
+        )
 
     if settings.USE_FAKE_INTEGRATIONS:
         grades = [
@@ -231,7 +242,14 @@ async def grade_retrieved_chunks(
         return (
             relevant_chunks,
             grades,
-            {"model_tier": "cheap", "latency_ms": 1, "tokens": 0, "cost_usd": None},
+            {
+                "model_tier": "cheap",
+                "latency_ms": 1,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "tokens": 0,
+                "cost_usd": None,
+            },
         )
 
     chunk_blocks = "\n\n".join(
@@ -259,7 +277,7 @@ async def grade_retrieved_chunks(
             f"CHUNKS:\n{chunk_blocks}"
         ),
     )
-    batch: _BatchChunkGrades = resp.content  # type: ignore[assignment]
+    batch = cast(_BatchChunkGrades, resp.content)
     by_id = {g.chunk_id: g for g in batch.grades}
     grades: list[ChunkGrade] = []
     relevant_chunks: list[dict[str, Any]] = []
@@ -276,6 +294,8 @@ async def grade_retrieved_chunks(
     telemetry = {
         "model_tier": resp.route,
         "latency_ms": round(resp.latency_ms),
+        "prompt_tokens": int(resp.usage.prompt_tokens),
+        "completion_tokens": int(resp.usage.completion_tokens),
         "tokens": int(resp.usage.total_tokens),
         "cost_usd": resp.cost_usd,
     }

@@ -16,8 +16,9 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.common import WorkflowIDReusePolicy
 
@@ -29,7 +30,7 @@ from app.integrations.base import GmailDeliveryError
 from app.models.employee import Employee
 from app.models.membership import Membership
 from app.models.role import Role
-from app.models.tenant import set_tenant_context
+from app.models.tenant import commit_and_reset_tenant, set_tenant_context
 from app.models.ticket import Ticket, TicketAssignmentRule, TicketMessage
 from app.models.user import User
 from app.schemas.ticket import (
@@ -106,6 +107,7 @@ DEFAULT_TICKET_RULES: tuple[dict[str, Any], ...] = (
 )
 
 TEMPORAL_CALL_TIMEOUT_SECONDS = 2.0
+OPEN_TICKET_STATUSES: tuple[str, ...] = ("open", "in_progress", "waiting_on_employee")
 
 
 def ticket_sla_workflow_id(ticket_id: UUID | str) -> str:
@@ -575,11 +577,108 @@ class TicketService:
         return response
 
     @staticmethod
+    async def find_open_ticket_by_dedupe_key(
+        db: AsyncSession,
+        *,
+        tenant_id: UUID,
+        requester_user_id: UUID,
+        dedupe_key: str,
+    ) -> Ticket | None:
+        """Returns the existing open ticket for `(tenant_id, requester_user_id, dedupe_key)`, if any."""
+        return (
+            await db.execute(
+                select(Ticket)
+                .where(
+                    Ticket.tenant_id == tenant_id,
+                    Ticket.requester_user_id == requester_user_id,
+                    Ticket.dedupe_key == dedupe_key,
+                    Ticket.status.in_(OPEN_TICKET_STATUSES),
+                )
+                .order_by(Ticket.created_at.desc(), Ticket.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    @staticmethod
+    async def count_recent_abstain_tickets(
+        db: AsyncSession,
+        *,
+        tenant_id: UUID,
+        requester_user_id: UUID,
+        window_minutes: int = 60,
+    ) -> int:
+        """Counts `source='chat_abstain'` tickets created by `requester_user_id` within `window_minutes`."""
+        cutoff = datetime.now(UTC) - timedelta(minutes=max(1, int(window_minutes)))
+        count = (
+            await db.execute(
+                select(func.count(Ticket.id)).where(
+                    Ticket.tenant_id == tenant_id,
+                    Ticket.requester_user_id == requester_user_id,
+                    Ticket.source == "chat_abstain",
+                    Ticket.created_at >= cutoff,
+                )
+            )
+        ).scalar_one()
+        return int(count or 0)
+
+    @staticmethod
+    async def find_latest_open_abstain_ticket(
+        db: AsyncSession,
+        *,
+        tenant_id: UUID,
+        requester_user_id: UUID,
+    ) -> Ticket | None:
+        """Returns the requester's most recent open `chat_abstain` ticket, or None if all are closed/resolved."""
+        return (
+            await db.execute(
+                select(Ticket)
+                .where(
+                    Ticket.tenant_id == tenant_id,
+                    Ticket.requester_user_id == requester_user_id,
+                    Ticket.source == "chat_abstain",
+                    Ticket.status.in_(OPEN_TICKET_STATUSES),
+                )
+                .order_by(Ticket.created_at.desc(), Ticket.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    @staticmethod
+    async def record_abstain_ticket_reused(
+        db: AsyncSession,
+        *,
+        actor: AuthenticatedUserContext,
+        ticket: Ticket,
+        reason: str,
+    ) -> TicketResponse:
+        """Emits an ID-only `ticket.abstain_reused` audit entry and commits while preserving Forced RLS."""
+        t_id = UUID(str(actor.tenant_id))
+        actor_uuid = UUID(str(actor.user_id))
+        await write_audit(
+            db,
+            tenant_id=t_id,
+            actor_id=actor_uuid,
+            action="ticket.abstain_reused",
+            target_type="ticket",
+            target_id=ticket.id,
+            details={
+                "ticket_id": str(ticket.id),
+                "ticket_number": ticket.ticket_number,
+                "source": ticket.source,
+                "reason": reason,
+            },
+        )
+        response = TicketResponse.model_validate(ticket)
+        await commit_and_reset_tenant(db, t_id, actor.clerk_user_id)
+        return response
+
+    @staticmethod
     async def create_ticket(
         db: AsyncSession,
         *,
         actor: AuthenticatedUserContext,
         payload: TicketCreateRequest,
+        dedupe_key: str | None = None,
     ) -> TicketResponse:
         t_id = UUID(str(actor.tenant_id))
         requester_uuid = UUID(str(actor.user_id))
@@ -625,21 +724,40 @@ class TicketService:
             description=payload.description.strip(),
             source=payload.source,
             source_session_id=payload.source_session_id,
+            dedupe_key=dedupe_key,
             sla_due_at=sla_due_at,
             sla_reminder_at=sla_reminder_at,
         )
-        db.add(ticket)
-        await db.flush()
-
-        db.add(
-            TicketMessage(
-                tenant_id=t_id,
-                ticket_id=ticket.id,
-                author_user_id=requester_uuid,
-                body=payload.description.strip(),
-                is_internal=False,
-            )
-        )
+        try:
+            async with db.begin_nested():
+                db.add(ticket)
+                await db.flush()
+                db.add(
+                    TicketMessage(
+                        tenant_id=t_id,
+                        ticket_id=ticket.id,
+                        author_user_id=requester_uuid,
+                        body=payload.description.strip(),
+                        is_internal=False,
+                    )
+                )
+                await db.flush()
+        except IntegrityError:
+            if dedupe_key is not None:
+                winner = await TicketService.find_open_ticket_by_dedupe_key(
+                    db,
+                    tenant_id=t_id,
+                    requester_user_id=requester_uuid,
+                    dedupe_key=dedupe_key,
+                )
+                if winner is not None:
+                    return await TicketService.record_abstain_ticket_reused(
+                        db,
+                        actor=actor,
+                        ticket=winner,
+                        reason="concurrent_dedupe",
+                    )
+            raise
 
         await write_audit(
             db,
@@ -692,8 +810,7 @@ class TicketService:
             )
 
         response = TicketResponse.model_validate(ticket)
-        await db.commit()
-        await set_tenant_context(db, actor.tenant_id, actor.clerk_user_id)
+        await commit_and_reset_tenant(db, t_id, actor.clerk_user_id)
 
         # Post-commit Gmail notification to assignee
         if assignee_user is not None:
@@ -1211,6 +1328,23 @@ class TicketService:
         sla_due_at = now + timedelta(hours=int(rule.sla_hours))
         sla_reminder_at = sla_due_at - timedelta(hours=int(rule.reminder_before_hours))
         sla_reminder_at = min(sla_reminder_at, sla_due_at)
+
+        if ticket.dedupe_key is not None:
+            existing_open = (
+                await db.execute(
+                    select(Ticket.id)
+                    .where(
+                        Ticket.tenant_id == t_id,
+                        Ticket.requester_user_id == ticket.requester_user_id,
+                        Ticket.dedupe_key == ticket.dedupe_key,
+                        Ticket.status.in_(OPEN_TICKET_STATUSES),
+                        Ticket.id != ticket.id,
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_open is not None:
+                ticket.dedupe_key = None
 
         ticket.status = "open"
         ticket.resolved_at = None

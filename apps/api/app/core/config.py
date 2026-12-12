@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -150,6 +150,11 @@ class Settings(BaseSettings):
     STORAGE_KMS_KEY_ID: str | None = None
     STORAGE_ENCRYPT_IDENTITY_DOCS: bool = True
     STORAGE_ENCRYPT_ALL_EMPLOYEE_DOCS: bool = False
+
+    # Sprint 3 (P1-05, P1-09, P2-12): Policy Brain Verifier, Classifier & Abstention Ticket Cap
+    POLICY_BRAIN_LLM_SUPPORT_CHECK_ENABLED: bool = False
+    POLICY_BRAIN_LLM_INTENT_ENABLED: bool = True
+    POLICY_BRAIN_MAX_AUTO_TICKETS_PER_HOUR: int = Field(default=5, ge=0)
 
     @field_validator("ENVIRONMENT", mode="before")
     @classmethod
