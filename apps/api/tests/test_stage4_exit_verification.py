@@ -5,7 +5,7 @@ and Live `agentic_hr_app` RLS / Secure View Audit.
 Verifies:
 1. Full 10-employee Milestone B End-to-End Walkthrough on isolated Globex Corp tenant:
    - Connect Google Workspace credential + save Onboarding Steps 1..3 (Stage 6 defaults).
-   - Upload policy document stub (`ingestion_status="queued_stub"`, outbox `policy.uploaded.stub`).
+   - Upload policy document (`ingestion_status="queued"` -> Stage 5 ingestion, outbox `policy.uploaded`).
    - Create departments + run two-phase Excel bulk import of 10 employees (3-level internal
      `manager_email` hierarchy + encrypted Pakistani CNIC & IBAN).
    - Verify `GET /api/v1/employees` excludes PII, `GET /api/v1/employees/org-chart` renders
@@ -362,7 +362,7 @@ async def test_01_full_milestone_b_10_employee_exit_walkthrough(
         assert step3_data["current_step"] == 4
         assert step3_data["structure_config"]["weekends"] == ["Saturday", "Sunday"]
 
-        # 2. Upload a Policy Document stub (`queued_stub` + outbox event)
+        # 2. Upload a Policy Document (`policy.uploaded` outbox event + Stage 5 ingestion)
         resp_policy = await async_client.post(
             "/api/v1/policies",
             data={"title": "Globex Leave & Attendance Policy", "language": "en"},

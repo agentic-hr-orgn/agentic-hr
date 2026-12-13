@@ -55,11 +55,17 @@ from app.services.leave_accrual_service import (
 )
 from app.services.leave_service import LeaveService
 from app.services.notification_service import NotificationService
-from app.services.policy_ingestion_service import PolicyIngestionService
+from app.services.policy_chunker import ChunkSizeError
+from app.services.policy_ingestion_service import (
+    PolicyDocumentNotFoundError,
+    PolicyIngestionService,
+)
+from app.services.policy_parser import PolicyParseError
 from app.services.sheets_sync_service import (
     NoSpreadsheetRegisteredError,
     SheetsSyncService,
 )
+from app.services.storage_helper import StorageIntegrityError
 from app.services.ticket_service import TicketService
 
 # Isolated synthetic namespace UUID for legacy Stage 1/2 fake-only demo activities.
@@ -574,46 +580,116 @@ def _parse_policy_activity_uuids(req: PolicyIngestionStepRequest) -> tuple[UUID,
         ) from exc
 
 
+def get_policy_ingestion_activity_timeouts() -> dict[str, timedelta]:
+    """Derives Temporal `start_to_close_timeout` durations from runtime settings."""
+    parse_seconds = max(60, int(settings.POLICY_PARSE_TIMEOUT_SECONDS) + 60)
+    gateway_budget = int(
+        float(settings.MODEL_GATEWAY_TIMEOUT_SECONDS)
+        * (int(settings.MODEL_GATEWAY_MAX_RETRIES) + 1)
+        * 4
+    )
+    embed_seconds = max(120, gateway_budget + 60)
+    return {
+        "parse": timedelta(seconds=parse_seconds),
+        "chunk": timedelta(seconds=120),
+        "embed": timedelta(seconds=embed_seconds),
+        "finalize": timedelta(seconds=60),
+        "fail": timedelta(seconds=30),
+    }
+
+
+def _raise_if_non_retryable_ingestion_error(exc: Exception) -> None:
+    if isinstance(
+        exc,
+        (PolicyParseError, ChunkSizeError, StorageIntegrityError, PolicyDocumentNotFoundError),
+    ):
+        raw = f"{type(exc).__name__}: {exc}"
+        cleaned = " ".join("".join(ch if (32 <= ord(ch) < 127) else " " for ch in raw).split())
+        raise ApplicationError(
+            cleaned[:300],
+            type=type(exc).__name__,
+            non_retryable=True,
+        ) from exc
+
+
 @activity.defn
 async def parse_policy_document_activity(req: PolicyIngestionStepRequest) -> dict[str, Any]:
-    """Step 1 Activity: Parses stored policy file and persists `policy_document_pages`."""
+    """Step 1 Activity: Parses stored policy file in isolated worker and persists pages."""
     t_id, d_id = _parse_policy_activity_uuids(req)
     async with AsyncSessionLocal() as session:
-        result = await PolicyIngestionService.parse_and_store_pages(
-            session,
-            tenant_id=t_id,
-            document_id=d_id,
-        )
-        await session.commit()
-        return result
+        try:
+            result = await PolicyIngestionService.parse_and_store_pages(
+                session,
+                tenant_id=t_id,
+                document_id=d_id,
+            )
+            await session.commit()
+            return result
+        except Exception as exc:
+            await session.rollback()
+            _raise_if_non_retryable_ingestion_error(exc)
+            raise
 
 
 @activity.defn
 async def chunk_policy_document_activity(req: PolicyIngestionStepRequest) -> dict[str, Any]:
-    """Step 2 Activity: Runs clause-aware chunker and indexes `policy_chunks` (`tsv`)."""
+    """Step 2 Activity: Runs clause-aware chunker off-loop and indexes `policy_chunks`."""
     t_id, d_id = _parse_policy_activity_uuids(req)
     async with AsyncSessionLocal() as session:
-        result = await PolicyIngestionService.chunk_and_index_lexical(
-            session,
-            tenant_id=t_id,
-            document_id=d_id,
-        )
-        await session.commit()
-        return result
+        try:
+            result = await PolicyIngestionService.chunk_and_index_lexical(
+                session,
+                tenant_id=t_id,
+                document_id=d_id,
+            )
+            await session.commit()
+            return result
+        except Exception as exc:
+            await session.rollback()
+            _raise_if_non_retryable_ingestion_error(exc)
+            raise
 
 
 @activity.defn
 async def embed_policy_chunks_activity(req: PolicyIngestionStepRequest) -> dict[str, Any]:
-    """Step 3 Activity: Reuses cached embeddings by `content_hash` and embeds only new chunks."""
+    """
+    Step 3 Activity: Splits read-only plan, off-DB embedding computation, and atomic persist
+    across independent short DB sessions so no transaction is held open during `embed_texts`.
+    """
     t_id, d_id = _parse_policy_activity_uuids(req)
-    async with AsyncSessionLocal() as session:
-        result = await PolicyIngestionService.embed_chunks_idempotent(
-            session,
-            tenant_id=t_id,
-            document_id=d_id,
-        )
-        await session.commit()
-        return result
+    async with AsyncSessionLocal() as read_session:
+        try:
+            plan = await PolicyIngestionService.plan_chunk_embeddings(
+                read_session,
+                tenant_id=t_id,
+                document_id=d_id,
+            )
+        except Exception as exc:
+            await read_session.rollback()
+            _raise_if_non_retryable_ingestion_error(exc)
+            raise
+
+    try:
+        computed_vectors = await PolicyIngestionService.compute_embeddings(plan)
+    except Exception as exc:
+        _raise_if_non_retryable_ingestion_error(exc)
+        raise
+
+    async with AsyncSessionLocal() as write_session:
+        try:
+            result = await PolicyIngestionService.persist_chunk_embeddings(
+                write_session,
+                tenant_id=t_id,
+                document_id=d_id,
+                plan=plan,
+                computed_vectors=computed_vectors,
+            )
+            await write_session.commit()
+            return result
+        except Exception as exc:
+            await write_session.rollback()
+            _raise_if_non_retryable_ingestion_error(exc)
+            raise
 
 
 @activity.defn
@@ -621,13 +697,18 @@ async def finalize_policy_ingestion_activity(req: PolicyIngestionStepRequest) ->
     """Step 4 Activity: Finalizes `ingestion_status` (`indexed` or `needs_review`)."""
     t_id, d_id = _parse_policy_activity_uuids(req)
     async with AsyncSessionLocal() as session:
-        result = await PolicyIngestionService.finalize_ingestion(
-            session,
-            tenant_id=t_id,
-            document_id=d_id,
-        )
-        await session.commit()
-        return result
+        try:
+            result = await PolicyIngestionService.finalize_ingestion(
+                session,
+                tenant_id=t_id,
+                document_id=d_id,
+            )
+            await session.commit()
+            return result
+        except Exception as exc:
+            await session.rollback()
+            _raise_if_non_retryable_ingestion_error(exc)
+            raise
 
 
 @activity.defn

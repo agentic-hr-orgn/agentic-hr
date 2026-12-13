@@ -30,9 +30,10 @@ Verifies:
      of an oversized stream into memory.
 7. Orphan Local File Cleanup on DB Failure:
    - When a DB error occurs after `StorageHelper.store_file` writes a local file in
-     `PolicyStubService.upload_policy_stub`, the newly written file is deleted from `.local_storage/`.
+     `PolicyService.upload_policy`, the newly written file is deleted from `.local_storage/`.
 """
 
+import importlib
 import io
 import zipfile
 from unittest.mock import patch
@@ -43,9 +44,10 @@ from fastapi import HTTPException, UploadFile
 from pydantic import ValidationError
 
 from app.core.config import Settings, settings
+from app.core.security import AuthenticatedUserContext
 from app.db.session import AsyncSessionLocal
 from app.models.tenant import set_tenant_context
-from app.services.policy_stub_service import PolicyStubService
+from app.services.policy_service import PolicyService
 from app.services.storage_helper import StorageHelper, read_upload_bytes_limited
 from tests.isolation_harness import MultiTenantTestContext
 
@@ -324,10 +326,27 @@ async def test_06_orphan_local_file_cleaned_up_on_db_error(
     isolation_context: MultiTenantTestContext,
 ) -> None:
     """
-    Verifies that if a database error occurs after `StorageHelper.store_file` writes a local
-    file during `PolicyStubService.upload_policy_stub`, the orphan file on disk is removed.
+    Verifies that dead `PolicyStubService` is removed and that if a database error occurs
+    after `StorageHelper.store_file` writes a local file during `PolicyService.upload_policy`,
+    the orphan file on disk is removed.
     """
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("app.services.policy_stub_service")
+
     globex = isolation_context.company_b
+    actor = AuthenticatedUserContext(
+        user_id=globex.owner.user_id,
+        clerk_user_id=globex.owner.clerk_user_id,
+        email=globex.owner.email,
+        name="Globex Owner",
+        tenant_id=globex.tenant_id,
+        clerk_org_id=globex.clerk_org_id,
+        tenant_name=globex.name,
+        role="owner",
+        is_hr_head=True,
+        is_payroll_admin=False,
+        permissions=["owner"],
+    )
     captured_paths = []
     orig_store = StorageHelper.store_file
 
@@ -342,20 +361,19 @@ async def test_06_orphan_local_file_cleaned_up_on_db_error(
         with (
             patch.object(StorageHelper, "store_file", side_effect=_spy_store_file),
             patch(
-                "app.services.policy_stub_service.write_audit",
+                "app.services.policy_service.write_audit",
                 side_effect=RuntimeError("Simulated DB failure after file write"),
             ),
             pytest.raises(RuntimeError, match="Simulated DB failure after file write"),
         ):
-            await PolicyStubService.upload_policy_stub(
+            await PolicyService.upload_policy(
                 session=session,
-                tenant_id=globex.tenant_id,
+                current_user=actor,
                 file_name="orphan_check.pdf",
                 content=b"%PDF-1.4\n%orphan test\n%%EOF",
                 content_type="application/pdf",
                 title="Orphan Check",
                 storage_provider="local",
-                actor_id=globex.owner.user_id,
             )
         await session.rollback()
 

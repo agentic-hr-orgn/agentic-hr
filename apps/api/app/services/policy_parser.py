@@ -12,13 +12,19 @@ Explicitly avoids AGPL `PyMuPDF` and defers `Docling` to the Stage 14 worker con
 the `PolicyDocumentParser` protocol.
 """
 
+import importlib
 import io
+import logging
 import math
 import re
+import time
+import zipfile
+import zlib
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 
 from app.core.config import settings
 from app.services.text_normalizer import (
@@ -27,7 +33,10 @@ from app.services.text_normalizer import (
     normalize_bilingual_text,
 )
 
+logger = logging.getLogger("agentic_hr.services.policy_parser")
+
 ExtractionStatus = Literal["ok", "needs_ocr", "failed"]
+DocumentLanguage = Literal["en", "ur", "mixed"]
 
 MIN_PAGE_NON_WS_CHARS = 25
 QUALITY_OCR_THRESHOLD = 0.60
@@ -52,6 +61,100 @@ _BOLD_FONT_RE = re.compile(
 
 class PolicyParseError(ValueError):
     """Raised when an uploaded policy file cannot be decoded or parsed."""
+
+
+@dataclass(frozen=True)
+class ParseLimitsConfig:
+    """Explicit parser, archive, timeout, and OCR bounds passed into isolated workers."""
+
+    max_pages: int = 300
+    max_extracted_chars: int = 2_000_000
+    parse_timeout_seconds: int = 120
+    parse_max_memory_mb: int = 1024
+    docx_max_uncompressed_mb: int = 100
+    docx_max_entries: int = 2000
+    docx_max_ratio: int = 200
+    enable_local_ocr: bool = False
+    ocr_languages: str = "urd+eng"
+    ocr_max_pixels: int = 25_000_000
+    ocr_page_timeout_seconds: int = 30
+    ocr_document_budget_seconds: int = 180
+
+    @classmethod
+    def from_settings(cls, cfg: Any = None) -> "ParseLimitsConfig":
+        src = cfg if cfg is not None else settings
+        return cls(
+            max_pages=int(getattr(src, "POLICY_MAX_PAGES", 300)),
+            max_extracted_chars=int(getattr(src, "POLICY_MAX_EXTRACTED_CHARS", 2_000_000)),
+            parse_timeout_seconds=int(getattr(src, "POLICY_PARSE_TIMEOUT_SECONDS", 120)),
+            parse_max_memory_mb=int(getattr(src, "POLICY_PARSE_MAX_MEMORY_MB", 1024)),
+            docx_max_uncompressed_mb=int(getattr(src, "POLICY_DOCX_MAX_UNCOMPRESSED_MB", 100)),
+            docx_max_entries=int(getattr(src, "POLICY_DOCX_MAX_ENTRIES", 2000)),
+            docx_max_ratio=int(getattr(src, "POLICY_DOCX_MAX_RATIO", 200)),
+            enable_local_ocr=bool(getattr(src, "ENABLE_LOCAL_OCR", False)),
+            ocr_languages=str(getattr(src, "OCR_LANGUAGES", "urd+eng")),
+            ocr_max_pixels=int(getattr(src, "OCR_MAX_PIXELS", 25_000_000)),
+            ocr_page_timeout_seconds=int(getattr(src, "OCR_PAGE_TIMEOUT_SECONDS", 30)),
+            ocr_document_budget_seconds=int(getattr(src, "OCR_DOCUMENT_BUDGET_SECONDS", 180)),
+        )
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {
+            "max_pages": self.max_pages,
+            "max_extracted_chars": self.max_extracted_chars,
+            "parse_timeout_seconds": self.parse_timeout_seconds,
+            "parse_max_memory_mb": self.parse_max_memory_mb,
+            "docx_max_uncompressed_mb": self.docx_max_uncompressed_mb,
+            "docx_max_entries": self.docx_max_entries,
+            "docx_max_ratio": self.docx_max_ratio,
+            "enable_local_ocr": self.enable_local_ocr,
+            "ocr_languages": self.ocr_languages,
+            "ocr_max_pixels": self.ocr_max_pixels,
+            "ocr_page_timeout_seconds": self.ocr_page_timeout_seconds,
+            "ocr_document_budget_seconds": self.ocr_document_budget_seconds,
+        }
+
+    @classmethod
+    def from_json_dict(cls, data: dict[str, Any]) -> "ParseLimitsConfig":
+        return cls(
+            max_pages=int(data["max_pages"]),
+            max_extracted_chars=int(data["max_extracted_chars"]),
+            parse_timeout_seconds=int(data["parse_timeout_seconds"]),
+            parse_max_memory_mb=int(data["parse_max_memory_mb"]),
+            docx_max_uncompressed_mb=int(data["docx_max_uncompressed_mb"]),
+            docx_max_entries=int(data["docx_max_entries"]),
+            docx_max_ratio=int(data["docx_max_ratio"]),
+            enable_local_ocr=bool(data["enable_local_ocr"]),
+            ocr_languages=str(data["ocr_languages"]),
+            ocr_max_pixels=int(data["ocr_max_pixels"]),
+            ocr_page_timeout_seconds=int(data["ocr_page_timeout_seconds"]),
+            ocr_document_budget_seconds=int(data["ocr_document_budget_seconds"]),
+        )
+
+
+def _coerce_document_language(value: Any) -> DocumentLanguage:
+    if value == "en":
+        return "en"
+    if value == "ur":
+        return "ur"
+    return "mixed"
+
+
+def _coerce_extraction_status(value: Any) -> ExtractionStatus:
+    if value == "ok":
+        return "ok"
+    if value == "needs_ocr":
+        return "needs_ocr"
+    return "failed"
+
+
+@dataclass(frozen=True)
+class OcrPageResult:
+    """Result of bounded optional OCR for a single low-confidence PDF page."""
+
+    text: str | None
+    reason: str | None = None
+    error_class: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +187,39 @@ class ParsedPolicyPage:
     error_message: str | None = None
     metadata_json: dict[str, Any] = field(default_factory=dict)
 
+    def to_json_dict(self) -> dict[str, Any]:
+        return {
+            "page_number": int(self.page_number),
+            "raw_text": self.raw_text,
+            "cleaned_text": self.cleaned_text,
+            "language": self.language,
+            "quality_score": float(self.quality_score),
+            "needs_ocr": bool(self.needs_ocr),
+            "ocr_applied": bool(self.ocr_applied),
+            "extraction_status": self.extraction_status,
+            "error_message": self.error_message,
+            "metadata_json": dict(self.metadata_json),
+        }
+
+    @classmethod
+    def from_json_dict(cls, data: dict[str, Any]) -> "ParsedPolicyPage":
+        raw_meta = data.get("metadata_json")
+        metadata = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        return cls(
+            page_number=int(data["page_number"]),
+            raw_text=str(data["raw_text"]),
+            cleaned_text=str(data["cleaned_text"]),
+            language=_coerce_document_language(data.get("language")),
+            quality_score=float(data["quality_score"]),
+            needs_ocr=bool(data["needs_ocr"]),
+            ocr_applied=bool(data["ocr_applied"]),
+            extraction_status=_coerce_extraction_status(data.get("extraction_status")),
+            error_message=(
+                str(data["error_message"]) if data.get("error_message") is not None else None
+            ),
+            metadata_json=metadata,
+        )
+
 
 @dataclass
 class ParsedPolicyDocument:
@@ -98,6 +234,38 @@ class ParsedPolicyDocument:
     low_confidence_pages: list[dict[str, Any]] = field(default_factory=list)
     has_prompt_injection_warning: bool = False
     injection_signals: list[str] = field(default_factory=list)
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {
+            "file_name": self.file_name,
+            "mime_type": self.mime_type,
+            "page_count": int(self.page_count),
+            "pages": [page.to_json_dict() for page in self.pages],
+            "removed_headers": list(self.removed_headers),
+            "removed_footers": list(self.removed_footers),
+            "low_confidence_pages": [dict(item) for item in self.low_confidence_pages],
+            "has_prompt_injection_warning": bool(self.has_prompt_injection_warning),
+            "injection_signals": list(self.injection_signals),
+        }
+
+    @classmethod
+    def from_json_dict(cls, data: dict[str, Any]) -> "ParsedPolicyDocument":
+        raw_pages = data.get("pages")
+        if not isinstance(raw_pages, list):
+            raise PolicyParseError("PARSE_WORKER_FAILED: invalid_pages_payload")
+        pages = [ParsedPolicyPage.from_json_dict(dict(p)) for p in raw_pages]
+        raw_low_conf = data.get("low_confidence_pages") or []
+        return cls(
+            file_name=str(data["file_name"]),
+            mime_type=str(data["mime_type"]),
+            page_count=int(data["page_count"]),
+            pages=pages,
+            removed_headers=[str(x) for x in (data.get("removed_headers") or [])],
+            removed_footers=[str(x) for x in (data.get("removed_footers") or [])],
+            low_confidence_pages=[dict(item) for item in raw_low_conf],
+            has_prompt_injection_warning=bool(data.get("has_prompt_injection_warning", False)),
+            injection_signals=[str(x) for x in (data.get("injection_signals") or [])],
+        )
 
 
 class PolicyDocumentParser(Protocol):
@@ -314,30 +482,176 @@ def _format_markdown_table(rows: list[list[str | None]]) -> str:
     return "\n".join([header, separator, *body])
 
 
-def _attempt_optional_ocr(pdf_bytes: bytes, page_number: int) -> str | None:
-    """
-    Runs optional local Tesseract OCR (`urd+eng`) ONLY when `settings.ENABLE_LOCAL_OCR=True`
-    and both `pytesseract` and `pypdfium2` / Tesseract binary are installed.
-    Never raises on missing optional binaries; returns None to trigger `needs_ocr` fallback.
-    """
-    if not settings.ENABLE_LOCAL_OCR:
-        return None
+_OCR_TIMEOUT_EXCEPTIONS: tuple[type[BaseException], ...] = (TimeoutError,)
+try:
+    import subprocess as _subprocess
 
-    try:
-        import pypdfium2 as pdfium  # type: ignore[import-untyped]
-        import pytesseract  # type: ignore[import-untyped]
+    _OCR_TIMEOUT_EXCEPTIONS = (TimeoutError, _subprocess.TimeoutExpired)
+except ImportError:
+    pass
 
-        pdf = pdfium.PdfDocument(pdf_bytes)
+
+def _is_ocr_timeout_exception(exc: BaseException) -> bool:
+    if isinstance(exc, _OCR_TIMEOUT_EXCEPTIONS):
+        return True
+    name_lower = type(exc).__name__.lower()
+    if "timeout" in name_lower:
+        return True
+    return isinstance(exc, RuntimeError) and "timeout" in str(exc).lower()
+
+
+class _OcrSession:
+    """
+    Bounded, single-open OCR session for PDF documents (P3-25).
+    Opens `pypdfium2.PdfDocument` at most once per document, caps rendered image
+    pixels (`OCR_MAX_PIXELS`), passes per-page timeout (`OCR_PAGE_TIMEOUT_SECONDS`),
+    and enforces a whole-document wall-clock budget (`OCR_DOCUMENT_BUDGET_SECONDS`).
+    """
+
+    def __init__(
+        self,
+        pdf_bytes: bytes,
+        *,
+        enabled: bool,
+        languages: str,
+        max_pixels: int,
+        page_timeout_seconds: int,
+        document_budget_seconds: int,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self._pdf_bytes = pdf_bytes
+        self._enabled = enabled
+        self._languages = languages
+        self._max_pixels = max(1, int(max_pixels))
+        self._page_timeout_seconds = max(1, int(page_timeout_seconds))
+        self._document_budget_seconds = max(1, int(document_budget_seconds))
+        self._clock = clock if clock is not None else time.monotonic
+        self._start_ts: float = self._clock()
+        self._pdf: Any = None
+        self._pytesseract: Any = None
+        self._init_error_class: str | None = None
+
+    def __enter__(self) -> Self:
+        self._start_ts = self._clock()
+        return self
+
+    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+        if self._pdf is not None:
+            try:
+                self._pdf.close()
+            except Exception as exc:
+                logger.debug("Ignoring OCR PDF close failure: %s", type(exc).__name__)
+            finally:
+                self._pdf = None
+
+    def _ensure_open(self) -> bool:
+        if self._pdf is not None and self._pytesseract is not None:
+            return True
+        if self._init_error_class is not None:
+            return False
         try:
-            page = pdf[page_number - 1]
-            bitmap = page.render(scale=2.0)
+            pdfium = importlib.import_module("pypdfium2")
+            pytesseract = importlib.import_module("pytesseract")
+            self._pdf = pdfium.PdfDocument(self._pdf_bytes)
+            self._pytesseract = pytesseract
+            return True
+        except Exception as exc:
+            self._init_error_class = type(exc).__name__
+            return False
+
+    def _compute_render_scale(self, page: Any) -> float:
+        scale = 2.0
+        width: float | None = None
+        height: float | None = None
+        get_size = getattr(page, "get_size", None)
+        if callable(get_size):
+            size_val = get_size()
+            if isinstance(size_val, tuple) and len(size_val) == 2:
+                width = float(size_val[0])
+                height = float(size_val[1])
+        else:
+            get_w = getattr(page, "get_width", None)
+            get_h = getattr(page, "get_height", None)
+            if callable(get_w) and callable(get_h):
+                width = float(get_w())
+                height = float(get_h())
+
+        if (
+            width is not None
+            and height is not None
+            and width > 0.0
+            and height > 0.0
+            and math.ceil(width * scale) * math.ceil(height * scale) > self._max_pixels
+        ):
+            scale = math.sqrt(float(self._max_pixels) / (width * height))
+            while (
+                scale > 0.01
+                and math.ceil(width * scale) * math.ceil(height * scale) > self._max_pixels
+            ):
+                scale *= 0.98
+        return max(0.01, scale)
+
+    def ocr_page(self, page_number: int) -> OcrPageResult:
+        if not self._enabled:
+            return OcrPageResult(text=None, reason=None, error_class=None)
+
+        remaining = float(self._document_budget_seconds) - (self._clock() - self._start_ts)
+        if remaining <= 0.0:
+            logger.warning("OCR document budget exhausted before page=%d", page_number)
+            return OcrPageResult(
+                text=None,
+                reason="ocr_budget_exhausted",
+                error_class=None,
+            )
+
+        if not self._ensure_open():
+            err_cls = self._init_error_class or "ImportError"
+            logger.warning(
+                "OCR initialization failed on page=%d error_class=%s",
+                page_number,
+                err_cls,
+            )
+            return OcrPageResult(
+                text=None,
+                reason="ocr_failed",
+                error_class=err_cls,
+            )
+
+        try:
+            page = self._pdf[page_number - 1]
+            scale = self._compute_render_scale(page)
+            bitmap = page.render(scale=scale)
             pil_image = bitmap.to_pil()
-            text = pytesseract.image_to_string(pil_image, lang=settings.OCR_LANGUAGES)
-            return str(text or "")
-        finally:
-            pdf.close()
-    except Exception:
-        return None
+            page_timeout = min(float(self._page_timeout_seconds), max(0.05, remaining))
+            text = self._pytesseract.image_to_string(
+                pil_image,
+                lang=self._languages,
+                timeout=page_timeout,
+            )
+            return OcrPageResult(text=str(text or ""), reason=None, error_class=None)
+        except Exception as exc:
+            err_cls = type(exc).__name__
+            if _is_ocr_timeout_exception(exc):
+                logger.warning(
+                    "OCR timed out on page=%d error_class=%s",
+                    page_number,
+                    err_cls,
+                )
+                return OcrPageResult(
+                    text=None,
+                    reason="ocr_timeout",
+                    error_class=err_cls,
+                )
+            logger.warning(
+                "OCR failed on page=%d error_class=%s",
+                page_number,
+                err_cls,
+            )
+            return OcrPageResult(
+                text=None,
+                reason="ocr_failed",
+                error_class=err_cls,
+            )
 
 
 def _weighted_median_font_size(chars: list[dict[str, Any]]) -> float | None:
@@ -438,18 +752,40 @@ def _extract_pdf_styled_heading_candidates(
     return candidates
 
 
-def _extract_pdf_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
+def _is_encrypted_pdf_exception(exc: BaseException) -> bool:
+    from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
+
+    if isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)):
+        return True
+    cause = getattr(exc, "__cause__", None)
+    if isinstance(cause, (PDFPasswordIncorrect, PDFEncryptionError)):
+        return True
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)):
+            return True
+    return False
+
+
+def _extract_pdf_pages(
+    content: bytes,
+    limits: ParseLimitsConfig | None = None,
+) -> list[tuple[str, int, list[dict[str, Any]]]]:
     """
     Extracts pages from PDF bytes using `pdfplumber` (MIT).
-    Excludes table bounding boxes from prose extraction via `page.filter(...)` and interleaves
-    prose lines and Markdown tables strictly by vertical `top` coordinate to prevent duplication.
-    Returns list of `(raw_page_text, table_count, styled_heading_candidates)` tuples.
+    Enforces page and extracted-character caps, detects encrypted PDFs, excludes table
+    bounding boxes from prose extraction via `page.filter(...)`, and interleaves prose
+    lines and Markdown tables strictly by vertical `top` coordinate.
     """
     import pdfplumber
 
+    eff = limits or ParseLimitsConfig.from_settings(settings)
     results: list[tuple[str, int, list[dict[str, Any]]]] = []
+    extracted_chars = 0
     try:
         with pdfplumber.open(io.BytesIO(content)) as pdf:
+            if len(pdf.pages) > eff.max_pages:
+                raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_pages")
+
             for page in pdf.pages:
                 found_tables = page.find_tables() or []
                 table_bboxes = [t.bbox for t in found_tables]
@@ -499,16 +835,63 @@ def _extract_pdf_pages(content: bytes) -> list[tuple[str, int, list[dict[str, An
                 else:
                     page_text = prose_page.extract_text() or ""
 
+                extracted_chars += len(page_text)
+                if extracted_chars > eff.max_extracted_chars:
+                    raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_extracted_chars")
+
                 styled_candidates = _extract_pdf_styled_heading_candidates(
                     page,
                     prose_page,
                     has_tables=bool(table_bboxes),
                 )
                 results.append((page_text, table_count, styled_candidates))
+    except PolicyParseError:
+        raise
     except Exception as exc:
-        raise PolicyParseError(f"PDF_PARSE_FAILED: Could not parse PDF document: {exc}") from exc
+        if _is_encrypted_pdf_exception(exc):
+            raise PolicyParseError(
+                "PARSE_PDF_ENCRYPTED: Password-protected PDF documents are not supported."
+            ) from exc
+        raise PolicyParseError(
+            f"PARSE_PDF_FAILED: PDF_PARSE_FAILED -- Could not parse PDF document ({type(exc).__name__})."
+        ) from exc
 
     return results
+
+
+_ZIP_RATIO_MIN_UNCOMPRESSED_BYTES = 64 * 1024
+_DOCX_BLOCKS_PER_ESTIMATED_PAGE = 40
+
+
+def _inspect_docx_zip_archive(content: bytes, limits: ParseLimitsConfig) -> None:
+    """
+    Validates DOCX ZIP archive entry counts, encryption flags, total uncompressed size,
+    and compression ratio BEFORE `python-docx` opens the archive.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
+            infos = zf.infolist()
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
+        raise PolicyParseError("PARSE_CORRUPT_ZIP: Corrupt or invalid DOCX ZIP archive.") from exc
+
+    if len(infos) > limits.docx_max_entries:
+        raise PolicyParseError("PARSE_LIMIT_EXCEEDED: docx_max_entries")
+
+    max_uncompressed_bytes = int(limits.docx_max_uncompressed_mb) * 1024 * 1024
+    total_uncompressed = 0
+    for info in infos:
+        if info.flag_bits & 0x1:
+            raise PolicyParseError(
+                "PARSE_ENCRYPTED_ZIP: Encrypted ZIP entries are not supported in DOCX archives."
+            )
+        entry_size = max(0, int(info.file_size))
+        total_uncompressed += entry_size
+        if total_uncompressed > max_uncompressed_bytes:
+            raise PolicyParseError("PARSE_LIMIT_EXCEEDED: docx_max_uncompressed_mb")
+        if entry_size > _ZIP_RATIO_MIN_UNCOMPRESSED_BYTES:
+            ratio = float(entry_size) / float(max(1, int(info.compress_size)))
+            if ratio > float(limits.docx_max_ratio):
+                raise PolicyParseError("PARSE_LIMIT_EXCEEDED: docx_max_ratio")
 
 
 def _docx_paragraph_has_page_break(paragraph_elem: Any) -> bool:
@@ -520,25 +903,45 @@ def _docx_paragraph_has_page_break(paragraph_elem: Any) -> bool:
     return False
 
 
-def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
+def _extract_docx_pages(
+    content: bytes,
+    limits: ParseLimitsConfig | None = None,
+) -> list[tuple[str, int, list[dict[str, Any]]]]:
     """
     Extracts `.docx` paragraphs and tables in exact document reading order using `python-docx`.
-    Preserves Heading 1..6 / Title styles as Markdown headings and handles explicit page breaks
-    (`<w:br w:type="page"/>` and `page_break_before`).
+    Inspects the underlying ZIP archive before `python-docx` opens it, preserves Heading 1..6 /
+    Title styles as Markdown headings, handles explicit page breaks, and enforces page + char caps.
     """
+    eff = limits or ParseLimitsConfig.from_settings(settings)
+    _inspect_docx_zip_archive(content, eff)
+
     import docx
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 
     try:
         document = docx.Document(io.BytesIO(content))
+    except (zipfile.BadZipFile, zlib.error) as exc:
+        raise PolicyParseError("PARSE_CORRUPT_ZIP: Corrupt or invalid DOCX ZIP archive.") from exc
     except Exception as exc:
-        raise PolicyParseError(f"DOCX_PARSE_FAILED: Could not parse DOCX document: {exc}") from exc
+        raise PolicyParseError(
+            f"PARSE_DOCX_FAILED: DOCX_PARSE_FAILED -- Could not parse DOCX document ({type(exc).__name__})."
+        ) from exc
 
     w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     pages_blocks: list[list[str]] = [[]]
     pages_table_counts: list[int] = [0]
     pages_styled_headings: list[list[dict[str, Any]]] = [[]]
+    extracted_chars = 0
+    non_empty_blocks = 0
+
+    def _check_docx_limits() -> None:
+        effective_pages = len(pages_blocks) if pages_blocks[-1] else max(1, len(pages_blocks) - 1)
+        estimated_pages = max(1, math.ceil(non_empty_blocks / _DOCX_BLOCKS_PER_ESTIMATED_PAGE))
+        if max(effective_pages, estimated_pages) > eff.max_pages:
+            raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_pages")
+        if extracted_chars > eff.max_extracted_chars:
+            raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_extracted_chars")
 
     for child in document.element.body.iterchildren():
         if child.tag == f"{w_ns}p":
@@ -553,7 +956,8 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, A
             if raw_txt:
                 style_name = (para.style.name if para.style else "") or ""
                 if style_name == "Title":
-                    pages_blocks[-1].append(f"# {raw_txt}")
+                    block_text = f"# {raw_txt}"
+                    pages_blocks[-1].append(block_text)
                     cleaned_heading = normalize_bilingual_text(raw_txt)
                     if cleaned_heading:
                         pages_styled_headings[-1].append({"text": cleaned_heading, "level": 1})
@@ -561,12 +965,18 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, A
                     level_part = style_name.replace("Heading ", "").strip()
                     level = int(level_part) if level_part.isdigit() else 2
                     level = max(1, min(6, level))
-                    pages_blocks[-1].append(f"{'#' * level} {raw_txt}")
+                    block_text = f"{'#' * level} {raw_txt}"
+                    pages_blocks[-1].append(block_text)
                     cleaned_heading = normalize_bilingual_text(raw_txt)
                     if cleaned_heading:
                         pages_styled_headings[-1].append({"text": cleaned_heading, "level": level})
                 else:
-                    pages_blocks[-1].append(raw_txt)
+                    block_text = raw_txt
+                    pages_blocks[-1].append(block_text)
+
+                non_empty_blocks += 1
+                extracted_chars += len(block_text)
+                _check_docx_limits()
 
             if has_br:
                 pages_blocks.append([])
@@ -580,6 +990,9 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, A
             if md_tbl:
                 pages_blocks[-1].append(md_tbl)
                 pages_table_counts[-1] += 1
+                non_empty_blocks += 1
+                extracted_chars += len(md_tbl)
+                _check_docx_limits()
 
     # Remove trailing empty page created if document ended with a page break
     while len(pages_blocks) > 1 and not pages_blocks[-1]:
@@ -598,16 +1011,29 @@ def _extract_docx_pages(content: bytes) -> list[tuple[str, int, list[dict[str, A
     ]
 
 
-def _extract_txt_pages(content: bytes) -> list[tuple[str, int, list[dict[str, Any]]]]:
-    """Extracts strict UTF-8 plain text (with BOM support) and optional form-feed page splits."""
+def _extract_txt_pages(
+    content: bytes,
+    limits: ParseLimitsConfig | None = None,
+) -> list[tuple[str, int, list[dict[str, Any]]]]:
+    """Extracts strict UTF-8 plain text (with BOM support) and enforces page + char caps."""
+    eff = limits or ParseLimitsConfig.from_settings(settings)
     try:
         decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise PolicyParseError(
-            f"TXT_DECODE_FAILED: Plain-text policy must be valid UTF-8: {exc}"
+            "PARSE_TXT_DECODE_FAILED: TXT_DECODE_FAILED -- Plain-text policy must be valid UTF-8."
         ) from exc
 
     raw_pages = decoded.split("\f") if "\f" in decoded else [decoded]
+    if len(raw_pages) > eff.max_pages:
+        raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_pages")
+
+    extracted_chars = 0
+    for page_text in raw_pages:
+        extracted_chars += len(page_text)
+        if extracted_chars > eff.max_extracted_chars:
+            raise PolicyParseError("PARSE_LIMIT_EXCEEDED: max_extracted_chars")
+
     return [(page_text, 0, []) for page_text in raw_pages]
 
 
@@ -615,8 +1041,11 @@ class LayeredPolicyParser:
     """
     Default Stage 5 implementation of `PolicyDocumentParser`:
     PDF (`pdfplumber`), DOCX (`python-docx`), and TXT (strict UTF-8) with repeated
-    header/footer removal, Urdu/OCR quality scoring, and prompt-injection flagging.
+    header/footer removal, Urdu/OCR quality scoring, bounded extraction, and injection flagging.
     """
+
+    def __init__(self, limits: ParseLimitsConfig | None = None) -> None:
+        self._limits = limits
 
     def parse(
         self,
@@ -624,7 +1053,9 @@ class LayeredPolicyParser:
         *,
         file_name: str,
         mime_type: str | None = None,
+        limits: ParseLimitsConfig | None = None,
     ) -> ParsedPolicyDocument:
+        eff_limits = limits or self._limits or ParseLimitsConfig.from_settings(settings)
         ext = Path(file_name or "").suffix.lower()
         clean_mime = (mime_type or "").split(";")[0].strip().lower()
 
@@ -638,19 +1069,19 @@ class LayeredPolicyParser:
 
         if is_pdf:
             resolved_mime = "application/pdf"
-            raw_entries = _extract_pdf_pages(content)
+            raw_entries = _extract_pdf_pages(content, eff_limits)
         elif is_docx:
             resolved_mime = (
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             )
-            raw_entries = _extract_docx_pages(content)
+            raw_entries = _extract_docx_pages(content, eff_limits)
         elif is_txt:
             resolved_mime = "text/plain"
-            raw_entries = _extract_txt_pages(content)
+            raw_entries = _extract_txt_pages(content, eff_limits)
         else:
             raise PolicyParseError(
-                f"UNSUPPORTED_POLICY_FORMAT: '{file_name}' ({mime_type}) is not supported. "
-                "Allowed formats: .pdf, .docx, .txt."
+                f"PARSE_UNSUPPORTED_FORMAT: UNSUPPORTED_POLICY_FORMAT -- "
+                f"'{file_name}' ({mime_type}) is not supported. Allowed formats: .pdf, .docx, .txt."
             )
 
         raw_texts = [entry[0] for entry in raw_entries]
@@ -667,85 +1098,107 @@ class LayeredPolicyParser:
         all_injection_signals: list[str] = []
         surviving_candidates_per_page: list[list[dict[str, Any]]] = []
 
-        for idx, (raw_text, cleaned_text, table_count, raw_styled) in enumerate(
-            zip(raw_texts, stripped_texts, table_counts, raw_styled_headings, strict=True),
-            start=1,
-        ):
-            report = score_page_extraction(cleaned_text, page_number=idx)
-            ocr_applied = False
-            final_cleaned = cleaned_text
+        with _OcrSession(
+            content,
+            enabled=is_pdf and eff_limits.enable_local_ocr,
+            languages=eff_limits.ocr_languages,
+            max_pixels=eff_limits.ocr_max_pixels,
+            page_timeout_seconds=eff_limits.ocr_page_timeout_seconds,
+            document_budget_seconds=eff_limits.ocr_document_budget_seconds,
+        ) as ocr_session:
+            for idx, (raw_text, cleaned_text, table_count, raw_styled) in enumerate(
+                zip(raw_texts, stripped_texts, table_counts, raw_styled_headings, strict=True),
+                start=1,
+            ):
+                report = score_page_extraction(cleaned_text, page_number=idx)
+                ocr_applied = False
+                final_cleaned = cleaned_text
+                ocr_error: dict[str, str | None] | None = None
+                quality_reasons = list(report.reasons)
 
-            if report.needs_ocr and is_pdf and settings.ENABLE_LOCAL_OCR:
-                ocr_text = _attempt_optional_ocr(content, page_number=idx)
-                if ocr_text:
-                    ocr_cleaned = normalize_bilingual_text(ocr_text)
-                    ocr_report = score_page_extraction(ocr_cleaned, page_number=idx)
-                    if ocr_report.quality_score > report.quality_score:
-                        final_cleaned = ocr_cleaned
-                        report = ocr_report
-                        ocr_applied = True
+                if report.needs_ocr and is_pdf and eff_limits.enable_local_ocr:
+                    ocr_res = ocr_session.ocr_page(idx)
+                    if ocr_res.text:
+                        ocr_cleaned = normalize_bilingual_text(ocr_res.text)
+                        ocr_report = score_page_extraction(ocr_cleaned, page_number=idx)
+                        if ocr_report.quality_score > report.quality_score:
+                            final_cleaned = ocr_cleaned
+                            report = ocr_report
+                            quality_reasons = list(ocr_report.reasons)
+                            ocr_applied = True
+                    elif ocr_res.reason is not None:
+                        ocr_error = {
+                            "reason": ocr_res.reason,
+                            "error_class": ocr_res.error_class,
+                        }
+                        if ocr_res.reason not in quality_reasons:
+                            quality_reasons.append(ocr_res.reason)
 
-            if ocr_applied:
-                surviving_styled: list[dict[str, Any]] = []
-            else:
-                surviving_norm_lines: set[str] = set()
-                for ln in final_cleaned.split("\n"):
-                    s_ln = ln.strip()
-                    if not s_ln:
-                        continue
-                    surviving_norm_lines.add(" ".join(s_ln.split()))
-                    no_hash = re.sub(r"^#+\s+", "", s_ln)
-                    surviving_norm_lines.add(" ".join(no_hash.split()))
-                surviving_styled = [
-                    item
-                    for item in raw_styled
-                    if " ".join(str(item.get("text") or "").split()) in surviving_norm_lines
-                ]
-            surviving_candidates_per_page.append(surviving_styled)
+                if ocr_applied:
+                    surviving_styled: list[dict[str, Any]] = []
+                else:
+                    surviving_norm_lines: set[str] = set()
+                    for ln in final_cleaned.split("\n"):
+                        s_ln = ln.strip()
+                        if not s_ln:
+                            continue
+                        surviving_norm_lines.add(" ".join(s_ln.split()))
+                        no_hash = re.sub(r"^#+\s+", "", s_ln)
+                        surviving_norm_lines.add(" ".join(no_hash.split()))
+                    surviving_styled = [
+                        item
+                        for item in raw_styled
+                        if " ".join(str(item.get("text") or "").split()) in surviving_norm_lines
+                    ]
+                surviving_candidates_per_page.append(surviving_styled)
 
-            page_signals = detect_prompt_injection_signals(raw_text)
-            for sig in detect_prompt_injection_signals(final_cleaned):
-                if sig not in page_signals:
-                    page_signals.append(sig)
-            for sig in page_signals:
-                if sig not in all_injection_signals:
-                    all_injection_signals.append(sig)
+                page_signals = detect_prompt_injection_signals(raw_text)
+                for sig in detect_prompt_injection_signals(final_cleaned):
+                    if sig not in page_signals:
+                        page_signals.append(sig)
+                for sig in page_signals:
+                    if sig not in all_injection_signals:
+                        all_injection_signals.append(sig)
 
-            page_record = ParsedPolicyPage(
-                page_number=idx,
-                raw_text=raw_text,
-                cleaned_text=final_cleaned,
-                language=report.language,
-                quality_score=report.quality_score,
-                needs_ocr=report.needs_ocr,
-                ocr_applied=ocr_applied,
-                extraction_status=report.extraction_status,
-                error_message=(
-                    f"Low extraction quality ({', '.join(report.reasons)})"
-                    if report.needs_ocr
-                    else None
-                ),
-                metadata_json={
+                page_meta: dict[str, Any] = {
                     "table_count": table_count,
                     "char_count": report.char_count,
-                    "quality_reasons": report.reasons,
+                    "quality_reasons": quality_reasons,
                     "replacement_char_ratio": report.replacement_char_ratio,
                     "arabic_script_ratio": report.arabic_script_ratio,
                     "injection_signals": page_signals,
                     "styled_headings": [],
-                },
-            )
-            pages.append(page_record)
+                }
+                if ocr_error is not None:
+                    page_meta["ocr_error"] = ocr_error
 
-            if report.needs_ocr:
-                low_confidence_pages.append(
-                    {
-                        "page_number": idx,
-                        "quality_score": report.quality_score,
-                        "reasons": report.reasons,
-                        "extraction_status": report.extraction_status,
-                    }
+                page_record = ParsedPolicyPage(
+                    page_number=idx,
+                    raw_text=raw_text,
+                    cleaned_text=final_cleaned,
+                    language=report.language,
+                    quality_score=report.quality_score,
+                    needs_ocr=report.needs_ocr,
+                    ocr_applied=ocr_applied,
+                    extraction_status=report.extraction_status,
+                    error_message=(
+                        f"Low extraction quality ({', '.join(quality_reasons)})"
+                        if report.needs_ocr
+                        else None
+                    ),
+                    metadata_json=page_meta,
                 )
+                pages.append(page_record)
+
+                if report.needs_ocr:
+                    low_confidence_pages.append(
+                        {
+                            "page_number": idx,
+                            "quality_score": report.quality_score,
+                            "reasons": quality_reasons,
+                            "extraction_status": report.extraction_status,
+                        }
+                    )
 
         if is_pdf:
             distinct_sizes = sorted(

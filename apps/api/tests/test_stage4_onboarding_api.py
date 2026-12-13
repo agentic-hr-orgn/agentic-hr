@@ -8,9 +8,9 @@ Verifies:
 2. Departments CRUD (`GET / POST / PATCH / DELETE /api/v1/departments`), case-insensitive duplicate
    rejection (409), non-empty delete protection (409 `DEPARTMENT_NOT_EMPTY`), and safe
    reassignment (`reassign_to_department_id` / `force_null_reassign=true`).
-3. Policy Upload Stub (`POST / GET / DELETE /api/v1/policies`), multipart PDF/DOCX/TXT upload,
-   10MB size guard, disallowed file type rejection, `ingestion_status="queued_stub"`, local
-   tenant-isolated storage, and transactional outbox event `policy.uploaded.stub`.
+3. Policy Upload (`POST / GET / DELETE /api/v1/policies`), multipart PDF/DOCX/TXT upload,
+   10MB size guard, disallowed file type rejection, `ingestion_status="queued"` -> Stage 5
+   ingestion, local tenant-isolated storage, and transactional outbox event `policy.uploaded`.
 4. Deterministic Readiness Checklist (`GET /api/v1/onboarding/readiness`) returning
    `can_go_live=False` when any prerequisite is missing, and blocking `/launch` with HTTP 400
    (`ONBOARDING_NOT_READY`).
@@ -271,7 +271,7 @@ async def test_02_departments_crud_and_delete_protection(
 
 
 # ==============================================================================
-# 3. Policy Upload Stub (PDF/DOCX/TXT <= 10MB) & Outbox Event `policy.uploaded.stub`
+# 3. Policy Upload (PDF/DOCX/TXT <= 10MB) & Outbox Event `policy.uploaded`
 # ==============================================================================
 @pytest.mark.asyncio
 async def test_03_policy_upload_stub_validation_and_outbox(
@@ -280,7 +280,7 @@ async def test_03_policy_upload_stub_validation_and_outbox(
 ) -> None:
     """
     Verifies multipart policy uploads (PDF/TXT), rejection of unsupported extensions,
-    `ingestion_status='queued_stub'`, and `policy.uploaded.stub` outbox event emission.
+    real ingestion status transitions, and `policy.uploaded` outbox event emission.
     """
     ctx = isolation_context
     globex = ctx.company_b

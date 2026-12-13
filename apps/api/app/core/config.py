@@ -76,7 +76,8 @@ class Settings(BaseSettings):
     REASONING_MODEL: str = "claude-opus-5-5"
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
-    EMBEDDING_BATCH_SIZE: int = 32
+    EMBEDDING_BATCH_SIZE: int = Field(default=32, ge=1)
+    EMBEDDING_MAX_INPUT_TOKENS: int = Field(default=2000, ge=1)
     INGEST_INLINE: bool = False
     STRONG_MODEL_API_KEY: str | None = None
     CHEAP_MODEL_API_KEY: str | None = None
@@ -137,9 +138,21 @@ class Settings(BaseSettings):
     RATE_LIMIT_DEFAULT_WINDOW_SECONDS: int = 60
     RATE_LIMIT_FAIL_OPEN: bool = True
 
-    # Stage 5: Policy Parsing & Optional Local OCR (ADR 008)
+    # Stage 5 / Sprint 3: Policy Parsing, Bounded Isolation & Optional Local OCR (ADR 008)
     ENABLE_LOCAL_OCR: bool = False
     OCR_LANGUAGES: str = "urd+eng"
+    OCR_MAX_PIXELS: int = Field(default=25_000_000, ge=10_000)
+    OCR_PAGE_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
+    OCR_DOCUMENT_BUDGET_SECONDS: int = Field(default=180, ge=1)
+    POLICY_MAX_PAGES: int = Field(default=300, ge=1)
+    POLICY_MAX_EXTRACTED_CHARS: int = Field(default=2_000_000, ge=1)
+    POLICY_PARSE_TIMEOUT_SECONDS: int = Field(default=120, ge=1)
+    POLICY_PARSE_MAX_MEMORY_MB: int = Field(default=1024, ge=64)
+    POLICY_DOCX_MAX_UNCOMPRESSED_MB: int = Field(default=100, ge=1)
+    POLICY_DOCX_MAX_ENTRIES: int = Field(default=2000, ge=1)
+    POLICY_DOCX_MAX_RATIO: int = Field(default=200, ge=1)
+    POLICY_PARSE_MAX_CONCURRENCY: int = Field(default=2, ge=1)
+    POLICY_PARSE_ISOLATION: Literal["subprocess", "inline"] = "subprocess"
 
     # Sprint 2 (P2-31 / ADR 013): Object Storage, SSE-KMS & App-Layer Identity Encryption
     STORAGE_BACKEND: Literal["local", "s3", "gcs", "memory"] = "local"
@@ -197,6 +210,15 @@ class Settings(BaseSettings):
     def _normalize_storage_backend(cls, value: object) -> str:
         if value is None:
             return "local"
+        if isinstance(value, str):
+            return value.strip().lower()
+        return str(value).strip().lower()
+
+    @field_validator("POLICY_PARSE_ISOLATION", mode="before")
+    @classmethod
+    def _normalize_policy_parse_isolation(cls, value: object) -> str:
+        if value is None:
+            return "subprocess"
         if isinstance(value, str):
             return value.strip().lower()
         return str(value).strip().lower()
@@ -361,6 +383,10 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "STORAGE_KMS_KEY_ID must be a non-empty KMS key ID (no placeholders) in staging/production."
+                )
+            if self.POLICY_PARSE_ISOLATION != "subprocess":
+                raise ValueError(
+                    "POLICY_PARSE_ISOLATION must be 'subprocess' in staging/production environments."
                 )
             if self.AUTH_EMAIL_LINKING_ENABLED:
                 logging.getLogger("agentic_hr.config").warning(

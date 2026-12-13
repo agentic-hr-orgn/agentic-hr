@@ -56,8 +56,7 @@ class PolicyDocument(Base):
         ),
         CheckConstraint("version >= 1", name="ck_policy_documents_version"),
         CheckConstraint(
-            "ingestion_status IN "
-            "('queued_stub', 'queued', 'processing', 'needs_review', 'indexed', 'failed')",
+            "ingestion_status IN ('queued', 'processing', 'needs_review', 'indexed', 'failed')",
             name="ck_policy_documents_ingestion_status",
         ),
         CheckConstraint(

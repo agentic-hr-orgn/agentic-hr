@@ -3,7 +3,7 @@ Dual-Lifecycle State Machine Guards for Policy Documents (Stage 5 Prompt 1).
 
 Strictly separates two orthogonal axes on `policy_documents`:
 1. `ingestion_status`: Background parsing/chunking/embedding pipeline state
-   (`queued_stub` -> `queued` -> `processing` -> `indexed` | `needs_review` | `failed`)
+   (`queued` -> `processing` -> `indexed` | `needs_review` | `failed`)
 2. `lifecycle_status`: Human governance & search visibility state
    (`draft` -> `review` -> `active` -> `superseded` | `archived`)
 
@@ -19,7 +19,6 @@ from uuid import UUID
 class PolicyIngestionStatus(str, Enum):
     """Pipeline states for policy parsing, chunking, and embedding."""
 
-    QUEUED_STUB = "queued_stub"  # Transitional Stage 4 upload stub compatibility (Prompts 1-3)
     QUEUED = "queued"
     PROCESSING = "processing"
     NEEDS_REVIEW = "needs_review"
@@ -73,7 +72,6 @@ TERMINAL_LIFECYCLE_STATUSES: frozenset[PolicyLifecycleStatus] = frozenset(
 )
 
 _ALLOWED_INGESTION_TRANSITIONS: dict[PolicyIngestionStatus, frozenset[PolicyIngestionStatus]] = {
-    PolicyIngestionStatus.QUEUED_STUB: frozenset({PolicyIngestionStatus.QUEUED}),
     PolicyIngestionStatus.QUEUED: frozenset({PolicyIngestionStatus.PROCESSING}),
     PolicyIngestionStatus.PROCESSING: frozenset(
         {
@@ -163,7 +161,6 @@ def assert_ingestion_transition(current: str, target: str) -> str:
     """
     Validates a transition on `policy_documents.ingestion_status`.
     Allows:
-      - `queued_stub -> queued`
       - `queued -> processing`
       - `processing -> indexed | needs_review | failed`
       - `failed -> queued` (retry)

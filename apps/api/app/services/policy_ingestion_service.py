@@ -18,27 +18,43 @@ Executes:
    `policy.publish` approval completes).
 """
 
-from typing import Any
+import asyncio
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.model_gateway import model_gateway
+from app.db.session import AsyncSessionLocal
 from app.models.policy_chunk import PolicyChunk
 from app.models.policy_chunk_embedding import PolicyChunkEmbedding
 from app.models.policy_document import PolicyDocument
 from app.models.policy_document_page import PolicyDocumentPage
-from app.models.tenant import set_tenant_context
+from app.models.tenant import commit_and_reset_tenant, set_tenant_context
 from app.services.audit_service import write_audit
-from app.services.policy_chunker import chunk_policy_document
+from app.services.policy_chunker import (
+    CHUNKER_VERSION,
+    DEFAULT_MAX_TOKENS,
+    ChunkSizeError,
+    PolicyChunkDraft,
+    chunk_policy_document,
+    estimate_embedding_input_tokens,
+    estimate_token_count,
+)
 from app.services.policy_lifecycle import (
     PolicyIngestionStatus,
+    PolicyLifecycleStatus,
     assert_ingestion_transition,
 )
+from app.services.policy_parse_runner import parse_policy_bytes_isolated
 from app.services.policy_parser import (
-    LayeredPolicyParser,
+    ExtractionStatus,
     ParsedPolicyDocument,
     ParsedPolicyPage,
 )
@@ -48,6 +64,108 @@ from app.services.text_normalizer import detect_prompt_injection_signals
 
 class PolicyDocumentNotFoundError(ValueError):
     """Raised when a target `policy_documents` record does not exist in the active tenant."""
+
+
+class ReindexConflictError(RuntimeError):
+    """Raised when a concurrent update or advisory lock blocks atomic policy re-indexing."""
+
+
+@dataclass(frozen=True)
+class PendingChunkTarget:
+    """Target `PolicyChunk` awaiting an embedding row in `persist_chunk_embeddings`."""
+
+    chunk_id: UUID
+    chunk_index: int
+    content_hash: str
+    section_path: str
+    text: str
+    embedding_input: str
+
+
+@dataclass(frozen=True)
+class PendingEmbeddingItem:
+    """Unique unseen `(content_hash, embedding_input)` pair requiring an embedding API call."""
+
+    content_hash: str
+    section_path: str
+    text: str
+    embedding_input: str
+
+
+@dataclass(frozen=True)
+class ChunkEmbeddingPlan:
+    """Read-only embedding execution plan produced before calling `ModelGateway.embed_texts`."""
+
+    tenant_id: UUID
+    document_id: UUID
+    model: str
+    dim: int
+    total_chunks: int
+    already_embedded: int
+    stale_embedding_ids: tuple[UUID, ...]
+    targets: tuple[PendingChunkTarget, ...]
+    cached_vectors_by_hash: dict[str, list[float]]
+    pending_items: tuple[PendingEmbeddingItem, ...]
+
+
+def _coerce_page_language(value: str) -> Literal["en", "ur", "mixed"]:
+    if value == "en":
+        return "en"
+    if value == "ur":
+        return "ur"
+    return "mixed"
+
+
+def _coerce_extraction_status(value: str) -> ExtractionStatus:
+    if value == "ok":
+        return "ok"
+    if value == "needs_ocr":
+        return "needs_ocr"
+    return "failed"
+
+
+def _sanitize_ingestion_error(exc: BaseException | str, *, max_len: int = 300) -> str:
+    raw = str(exc) if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
+    ascii_clean = "".join(ch if (32 <= ord(ch) < 127) else " " for ch in raw)
+    collapsed = " ".join(ascii_clean.split())
+    return (collapsed or "Policy ingestion failed.")[:max_len]
+
+
+def compute_reindex_advisory_lock_key(tenant_id: UUID | str, document_id: UUID | str) -> int:
+    """Derives a deterministic signed 64-bit integer advisory lock key per `(tenant_id, document_id)`."""
+    digest = hashlib.sha256(f"policy_reindex:{tenant_id}:{document_id}".encode()).digest()
+    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+
+
+def _validate_embedding_token_budget(
+    *,
+    section_path: str,
+    text_body: str,
+    embedding_input: str,
+    chunk_index: int,
+    max_tokens: int,
+) -> None:
+    draft = PolicyChunkDraft(
+        chunk_index=chunk_index,
+        section_path=section_path,
+        page_start=1,
+        page_end=1,
+        page_range="1",
+        text=text_body,
+        normalized_text="",
+        content_hash="",
+        token_count=0,
+        language="en",
+        has_injection_flag=False,
+    )
+    est_tokens = max(
+        estimate_embedding_input_tokens(draft),
+        estimate_token_count(embedding_input),
+    )
+    if est_tokens > max_tokens:
+        raise ChunkSizeError(
+            f"Chunk {chunk_index} embedding input exceeds token budget ({est_tokens} > {max_tokens})."
+        )
 
 
 class PolicyIngestionService:
@@ -84,14 +202,18 @@ class PolicyIngestionService:
         document_id: UUID | str,
     ) -> dict[str, Any]:
         """
-        Step 1: Loads raw file via `StorageHelper`, runs `LayeredPolicyParser`, stores
-        `policy_document_pages`, and updates `progress_pct=30, progress_stage='parsed'`.
-        Idempotent on Activity retry if `ingestion_status` is already `'processing'`.
+        Step 1 (3-Phase I/O Isolation):
+        1. Short tx: validate/transition `ingestion_status -> 'processing'`, snapshot storage
+           metadata, and commit via `commit_and_reset_tenant`.
+        2. Off-tx: read verified bytes via `StorageHelper` and parse via bounded isolated
+           `parse_policy_bytes_isolated` (zero uncommitted domain writes held).
+        3. Short tx: replace `policy_document_pages`, update metadata, and commit.
         """
         t_id = UUID(str(tenant_id))
         d_id = UUID(str(document_id))
-        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
 
+        # Phase 1: Short metadata & status transition transaction
+        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
         curr = doc.ingestion_status
         if curr == PolicyIngestionStatus.PROCESSING.value:
             # Idempotent retry of Step 1 when Temporal retries Activity 1
@@ -102,37 +224,45 @@ class PolicyIngestionService:
                 PolicyIngestionStatus.PROCESSING.value,
             )
         else:
-            # queued_stub, indexed, needs_review, or failed -> queued -> processing
+            # indexed, needs_review, or failed -> queued -> processing
             queued_state = assert_ingestion_transition(curr, PolicyIngestionStatus.QUEUED.value)
             doc.ingestion_status = assert_ingestion_transition(
                 queued_state,
                 PolicyIngestionStatus.PROCESSING.value,
             )
 
+        storage_provider = doc.storage_provider
+        storage_key = doc.storage_key
+        content_sha256 = doc.content_sha256
+        is_encrypted = doc.storage_encryption == "app_aes256gcm"
+        file_name = doc.file_name
+        mime_type = doc.mime_type
+
         doc.progress_pct = 10
         doc.progress_stage = "parsing"
         doc.error_message = None
-        await session.flush()
+        await commit_and_reset_tenant(session, t_id)
 
+        # Phase 2: Storage read & isolated subprocess parse (zero uncommitted domain writes)
         raw_bytes = await StorageHelper.read_file(
             tenant_id=t_id,
-            storage_provider=doc.storage_provider,
-            storage_key=doc.storage_key,
+            storage_provider=storage_provider,
+            storage_key=storage_key,
             session=session,
-            expected_sha256=doc.content_sha256,
-            encrypted=(doc.storage_encryption == "app_aes256gcm"),
-            document_id=doc.id,
+            expected_sha256=content_sha256,
+            encrypted=is_encrypted,
+            document_id=d_id,
             encryption_entity_type="policy_document",
         )
 
-        parser = LayeredPolicyParser()
-        parsed = parser.parse(
+        parsed = await parse_policy_bytes_isolated(
             raw_bytes,
-            file_name=doc.file_name,
-            mime_type=doc.mime_type,
+            file_name=file_name,
+            mime_type=mime_type,
         )
 
-        # Replace any prior pages for this document_id idempotently
+        # Phase 3: Short page replacement transaction
+        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
         await session.execute(
             delete(PolicyDocumentPage).where(
                 PolicyDocumentPage.tenant_id == t_id,
@@ -164,15 +294,15 @@ class PolicyIngestionService:
         doc.has_prompt_injection_warning = parsed.has_prompt_injection_warning
         doc.progress_pct = 30
         doc.progress_stage = "parsed"
-        await session.flush()
+        await commit_and_reset_tenant(session, t_id)
 
         return {
             "document_id": str(d_id),
             "page_count": parsed.page_count,
             "low_confidence_count": len(parsed.low_confidence_pages),
             "has_prompt_injection_warning": parsed.has_prompt_injection_warning,
-            "progress_pct": doc.progress_pct,
-            "progress_stage": doc.progress_stage,
+            "progress_pct": 30,
+            "progress_stage": "parsed",
         }
 
     @classmethod
@@ -184,14 +314,14 @@ class PolicyIngestionService:
         document_id: UUID | str,
     ) -> dict[str, Any]:
         """
-        Step 2: Runs `chunk_policy_document` over stored `policy_document_pages`, diff-preserves
-        existing `PolicyChunk` rows whose `(chunk_index, content_hash)` is unchanged (keeping
-        same-document cached embeddings intact), populates `to_tsvector('simple', normalized_text)`,
-        and sets `progress_pct=60, progress_stage='chunked'`.
+        Step 2: Loads `policy_document_pages` into plain DTOs, runs `chunk_policy_document`
+        off the asyncio event-loop thread via `asyncio.to_thread`, diff-preserves unchanged
+        `(chunk_index, content_hash)` rows, updates `tsv`, and sets `progress_pct=60`.
         """
         t_id = UUID(str(tenant_id))
         d_id = UUID(str(document_id))
         doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
+        doc_title = doc.title
 
         db_pages = (
             (
@@ -217,11 +347,11 @@ class PolicyIngestionService:
                     page_number=p.page_number,
                     raw_text=p.raw_text,
                     cleaned_text=p.cleaned_text,
-                    language=p.language,  # type: ignore[arg-type]
+                    language=_coerce_page_language(p.language),
                     quality_score=p.quality_score,
                     needs_ocr=p.needs_ocr,
                     ocr_applied=p.ocr_applied,
-                    extraction_status=p.extraction_status,  # type: ignore[arg-type]
+                    extraction_status=_coerce_extraction_status(p.extraction_status),
                     error_message=p.error_message,
                     metadata_json=dict(p.metadata_json or {}),
                 )
@@ -230,9 +360,15 @@ class PolicyIngestionService:
             low_confidence_pages=list(doc.low_confidence_pages or []),
             has_prompt_injection_warning=doc.has_prompt_injection_warning,
         )
+        await commit_and_reset_tenant(session, t_id)
 
-        drafts = chunk_policy_document(parsed_doc, document_title=doc.title)
+        drafts = await asyncio.to_thread(
+            chunk_policy_document,
+            parsed_doc,
+            document_title=doc_title,
+        )
 
+        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
         existing_chunks = (
             (
                 await session.execute(
@@ -333,19 +469,19 @@ class PolicyIngestionService:
 
         doc.progress_pct = 60
         doc.progress_stage = "chunked"
-        await session.flush()
+        await commit_and_reset_tenant(session, t_id)
 
         return {
             "document_id": str(d_id),
             "chunk_count": len(drafts),
             "preserved_chunks": preserved_count,
             "upserted_chunks": upserted_count,
-            "progress_pct": doc.progress_pct,
-            "progress_stage": doc.progress_stage,
+            "progress_pct": 60,
+            "progress_stage": "chunked",
         }
 
     @classmethod
-    async def embed_chunks_idempotent(
+    async def plan_chunk_embeddings(
         cls,
         session: AsyncSession,
         *,
@@ -353,16 +489,14 @@ class PolicyIngestionService:
         document_id: UUID | str,
         model: str | None = None,
         dim: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> ChunkEmbeddingPlan:
         """
-        Step 3: Queries `policy_chunk_embeddings` for existing `(tenant_id, model, dim, content_hash)`
-        vectors (from retries OR prior versions of the policy), reuses cached embeddings with
-        0 duplicate API calls, and calls `ModelGateway.embed_texts` (`task_type="RETRIEVAL_DOCUMENT"`)
-        ONLY for newly changed chunk hashes. Updates `progress_pct=90, progress_stage='embedded'`.
+        Phase 3A (Strictly Read-Only): Loads chunks, existing embeddings, and reusable tenant
+        cached vectors by `content_hash`. Performs zero `DELETE`/`UPDATE`/`INSERT` operations.
         """
         t_id = UUID(str(tenant_id))
         d_id = UUID(str(document_id))
-        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
+        await cls._load_document(session, tenant_id=t_id, document_id=d_id)
 
         target_model = model_gateway.resolve_embedding_model(model)
         target_dim = int(dim or settings.EMBEDDING_DIM or 768)
@@ -383,18 +517,18 @@ class PolicyIngestionService:
         )
 
         if not chunks:
-            doc.progress_pct = 90
-            doc.progress_stage = "embedded"
-            await session.flush()
-            return {
-                "document_id": str(d_id),
-                "total_chunks": 0,
-                "already_embedded": 0,
-                "reused_from_cache": 0,
-                "newly_embedded": 0,
-                "progress_pct": doc.progress_pct,
-                "progress_stage": doc.progress_stage,
-            }
+            return ChunkEmbeddingPlan(
+                tenant_id=t_id,
+                document_id=d_id,
+                model=target_model,
+                dim=target_dim,
+                total_chunks=0,
+                already_embedded=0,
+                stale_embedding_ids=(),
+                targets=(),
+                cached_vectors_by_hash={},
+                pending_items=(),
+            )
 
         chunk_ids = [c.id for c in chunks]
         existing_for_doc = (
@@ -414,7 +548,8 @@ class PolicyIngestionService:
         existing_by_chunk_id = {e.chunk_id: e for e in existing_for_doc}
 
         already_embedded = 0
-        pending_chunks: list[PolicyChunk] = []
+        stale_embedding_ids: list[UUID] = []
+        targets: list[PendingChunkTarget] = []
 
         for ch in chunks:
             curr_emb = existing_by_chunk_id.get(ch.id)
@@ -422,16 +557,24 @@ class PolicyIngestionService:
                 already_embedded += 1
             else:
                 if curr_emb is not None:
-                    await session.delete(curr_emb)
-                pending_chunks.append(ch)
+                    stale_embedding_ids.append(curr_emb.id)
+                emb_input = f"{ch.section_path}\n{ch.text}" if ch.section_path else ch.text
+                targets.append(
+                    PendingChunkTarget(
+                        chunk_id=ch.id,
+                        chunk_index=ch.chunk_index,
+                        content_hash=ch.content_hash,
+                        section_path=ch.section_path,
+                        text=ch.text,
+                        embedding_input=emb_input,
+                    )
+                )
 
-        await session.flush()
+        cached_vec_by_hash: dict[str, list[float]] = {}
+        pending_items: list[PendingEmbeddingItem] = []
 
-        reused_from_cache = 0
-        newly_embedded = 0
-
-        if pending_chunks:
-            needed_hashes = list({c.content_hash for c in pending_chunks})
+        if targets:
+            needed_hashes = list({t.content_hash for t in targets})
             cached_rows = (
                 (
                     await session.execute(
@@ -446,55 +589,153 @@ class PolicyIngestionService:
                 .scalars()
                 .all()
             )
-
-            cached_vec_by_hash: dict[str, list[float]] = {}
             for row in cached_rows:
                 if row.content_hash not in cached_vec_by_hash:
                     cached_vec_by_hash[row.content_hash] = list(row.embedding)
 
-            unseen_hashes: list[str] = []
-            unseen_texts: list[str] = []
             seen_unseen_set: set[str] = set()
-
-            for ch in pending_chunks:
+            for target in targets:
                 if (
-                    ch.content_hash not in cached_vec_by_hash
-                    and ch.content_hash not in seen_unseen_set
+                    target.content_hash not in cached_vec_by_hash
+                    and target.content_hash not in seen_unseen_set
                 ):
-                    seen_unseen_set.add(ch.content_hash)
-                    unseen_hashes.append(ch.content_hash)
-                    unseen_texts.append(f"{ch.section_path}\n{ch.text}")
-
-            new_vec_by_hash: dict[str, list[float]] = {}
-            if unseen_texts:
-                batch_res = await model_gateway.embed_texts(
-                    unseen_texts,
-                    task_type="RETRIEVAL_DOCUMENT",
-                    tenant_id=str(t_id),
-                    model=target_model,
-                    dim=target_dim,
-                )
-                for c_hash, vec in zip(unseen_hashes, batch_res.embeddings, strict=True):
-                    new_vec_by_hash[c_hash] = vec
-
-            for ch in pending_chunks:
-                if ch.content_hash in cached_vec_by_hash:
-                    vec = cached_vec_by_hash[ch.content_hash]
-                    reused_from_cache += 1
-                else:
-                    vec = new_vec_by_hash[ch.content_hash]
-                    newly_embedded += 1
-
-                session.add(
-                    PolicyChunkEmbedding(
-                        tenant_id=t_id,
-                        chunk_id=ch.id,
-                        content_hash=ch.content_hash,
-                        model=target_model,
-                        dim=target_dim,
-                        embedding=vec,
+                    seen_unseen_set.add(target.content_hash)
+                    pending_items.append(
+                        PendingEmbeddingItem(
+                            content_hash=target.content_hash,
+                            section_path=target.section_path,
+                            text=target.text,
+                            embedding_input=target.embedding_input,
+                        )
                     )
+
+        return ChunkEmbeddingPlan(
+            tenant_id=t_id,
+            document_id=d_id,
+            model=target_model,
+            dim=target_dim,
+            total_chunks=len(chunks),
+            already_embedded=already_embedded,
+            stale_embedding_ids=tuple(stale_embedding_ids),
+            targets=tuple(targets),
+            cached_vectors_by_hash=cached_vec_by_hash,
+            pending_items=tuple(pending_items),
+        )
+
+    @staticmethod
+    async def compute_embeddings(
+        plan: ChunkEmbeddingPlan,
+        *,
+        batch_size: int | None = None,
+    ) -> dict[str, list[float]]:
+        """
+        Phase 3B (Zero DB Session): Validates embedding input token budgets (raising
+        `ChunkSizeError` rather than silently truncating) and batches unseen chunk texts
+        to `ModelGateway.embed_texts`.
+        """
+        if not plan.pending_items:
+            return {}
+
+        max_tokens = int(settings.EMBEDDING_MAX_INPUT_TOKENS or 2000)
+        for idx, item in enumerate(plan.pending_items):
+            _validate_embedding_token_budget(
+                section_path=item.section_path,
+                text_body=item.text,
+                embedding_input=item.embedding_input,
+                chunk_index=idx,
+                max_tokens=max_tokens,
+            )
+
+        effective_batch = max(1, int(batch_size or settings.EMBEDDING_BATCH_SIZE or 32))
+        computed: dict[str, list[float]] = {}
+        items = list(plan.pending_items)
+        for start in range(0, len(items), effective_batch):
+            slice_items = items[start : start + effective_batch]
+            batch_res = await model_gateway.embed_texts(
+                [item.embedding_input for item in slice_items],
+                task_type="RETRIEVAL_DOCUMENT",
+                tenant_id=str(plan.tenant_id),
+                model=plan.model,
+                dim=plan.dim,
+            )
+            for item, vec in zip(slice_items, batch_res.embeddings, strict=True):
+                computed[item.content_hash] = vec
+
+        return computed
+
+    @classmethod
+    async def persist_chunk_embeddings(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | str,
+        document_id: UUID | str,
+        plan: ChunkEmbeddingPlan,
+        computed_vectors: dict[str, list[float]],
+    ) -> dict[str, Any]:
+        """
+        Phase 3C (One Short Write Tx): Atomically deletes stale `PolicyChunkEmbedding`
+        rows and inserts reused + newly computed vectors, setting `progress_pct=90`.
+        """
+        t_id = UUID(str(tenant_id))
+        d_id = UUID(str(document_id))
+        doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
+
+        if plan.total_chunks == 0:
+            doc.progress_pct = 90
+            doc.progress_stage = "embedded"
+            await session.flush()
+            return {
+                "document_id": str(d_id),
+                "total_chunks": 0,
+                "already_embedded": 0,
+                "reused_from_cache": 0,
+                "newly_embedded": 0,
+                "model": plan.model,
+                "dim": plan.dim,
+                "progress_pct": doc.progress_pct,
+                "progress_stage": doc.progress_stage,
+            }
+
+        target_chunk_ids = [t.chunk_id for t in plan.targets]
+        if plan.stale_embedding_ids:
+            await session.execute(
+                delete(PolicyChunkEmbedding).where(
+                    PolicyChunkEmbedding.tenant_id == t_id,
+                    PolicyChunkEmbedding.id.in_(list(plan.stale_embedding_ids)),
                 )
+            )
+        if target_chunk_ids:
+            await session.execute(
+                delete(PolicyChunkEmbedding).where(
+                    PolicyChunkEmbedding.tenant_id == t_id,
+                    PolicyChunkEmbedding.chunk_id.in_(target_chunk_ids),
+                    PolicyChunkEmbedding.model == plan.model,
+                    PolicyChunkEmbedding.dim == plan.dim,
+                )
+            )
+            await session.flush()
+
+        reused_from_cache = 0
+        newly_embedded = 0
+        for target in plan.targets:
+            if target.content_hash in plan.cached_vectors_by_hash:
+                vec = plan.cached_vectors_by_hash[target.content_hash]
+                reused_from_cache += 1
+            else:
+                vec = computed_vectors[target.content_hash]
+                newly_embedded += 1
+
+            session.add(
+                PolicyChunkEmbedding(
+                    tenant_id=t_id,
+                    chunk_id=target.chunk_id,
+                    content_hash=target.content_hash,
+                    model=plan.model,
+                    dim=plan.dim,
+                    embedding=vec,
+                )
+            )
 
         doc.progress_pct = 90
         doc.progress_stage = "embedded"
@@ -502,14 +743,411 @@ class PolicyIngestionService:
 
         return {
             "document_id": str(d_id),
-            "total_chunks": len(chunks),
-            "already_embedded": already_embedded,
+            "total_chunks": plan.total_chunks,
+            "already_embedded": plan.already_embedded,
             "reused_from_cache": reused_from_cache,
             "newly_embedded": newly_embedded,
-            "model": target_model,
-            "dim": target_dim,
+            "model": plan.model,
+            "dim": plan.dim,
             "progress_pct": doc.progress_pct,
             "progress_stage": doc.progress_stage,
+        }
+
+    @classmethod
+    async def embed_chunks_idempotent(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | str,
+        document_id: UUID | str,
+        model: str | None = None,
+        dim: int | None = None,
+    ) -> dict[str, Any]:
+        """
+        Step 3: 3-phase idempotent embedding pipeline (`plan -> commit -> compute -> persist -> commit`)
+        ensuring zero uncommitted DB deletes or open write locks during `ModelGateway.embed_texts`.
+        """
+        t_id = UUID(str(tenant_id))
+        d_id = UUID(str(document_id))
+
+        plan = await cls.plan_chunk_embeddings(
+            session,
+            tenant_id=t_id,
+            document_id=d_id,
+            model=model,
+            dim=dim,
+        )
+        await commit_and_reset_tenant(session, t_id)
+
+        computed = await cls.compute_embeddings(plan)
+
+        summary = await cls.persist_chunk_embeddings(
+            session,
+            tenant_id=t_id,
+            document_id=d_id,
+            plan=plan,
+            computed_vectors=computed,
+        )
+        await commit_and_reset_tenant(session, t_id)
+        return summary
+
+    @classmethod
+    async def find_stale_documents(
+        cls,
+        session: AsyncSession,
+        tenant_id: UUID | str,
+    ) -> list[UUID]:
+        """
+        Returns IDs of non-archived `indexed` or `needs_review` `PolicyDocument` rows in
+        `tenant_id` whose chunks either lack `chunker_version == CHUNKER_VERSION` or exceed
+        `DEFAULT_MAX_TOKENS`.
+        """
+        t_id = UUID(str(tenant_id))
+        await set_tenant_context(session, str(t_id))
+
+        stale_chunk_exists = exists(
+            select(PolicyChunk.id).where(
+                PolicyChunk.tenant_id == t_id,
+                PolicyChunk.document_id == PolicyDocument.id,
+                or_(
+                    PolicyChunk.metadata_json["chunker_version"].astext.is_distinct_from(
+                        str(CHUNKER_VERSION)
+                    ),
+                    PolicyChunk.token_count > DEFAULT_MAX_TOKENS,
+                ),
+            )
+        )
+        stmt = (
+            select(PolicyDocument.id)
+            .where(
+                PolicyDocument.tenant_id == t_id,
+                PolicyDocument.lifecycle_status != PolicyLifecycleStatus.ARCHIVED.value,
+                PolicyDocument.ingestion_status.in_(
+                    (
+                        PolicyIngestionStatus.INDEXED.value,
+                        PolicyIngestionStatus.NEEDS_REVIEW.value,
+                    )
+                ),
+                stale_chunk_exists,
+            )
+            .order_by(PolicyDocument.created_at.asc(), PolicyDocument.id.asc())
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @classmethod
+    async def reindex_document_atomic(
+        cls,
+        tenant_id: UUID | str,
+        document_id: UUID | str,
+        *,
+        actor_id: UUID | str | None = None,
+        model: str | None = None,
+        dim: int | None = None,
+    ) -> dict[str, Any]:
+        """
+        Zero-downtime compute-then-swap re-indexing (P2-40):
+        1. Short read tx: snapshot `updated_at`, `ingestion_status`, `pages`, and `old_chunk_count`.
+        2. Off-DB compute: chunk via `asyncio.to_thread` (`CHUNKER_VERSION = 2`), lookup tenant
+           cached vectors by new `content_hash`, and compute unseen embeddings via `ModelGateway`.
+        3. Single swap tx: acquire signed 64-bit `pg_try_advisory_xact_lock` + `SELECT ... FOR UPDATE`,
+           verify `updated_at` unchanged (else `ReindexConflictError`), replace chunks & embeddings
+           atomically while preserving `ingestion_status` (`indexed`/`needs_review`), and write
+           `policy_document.reindexed` audit log (IDs + counts only).
+        """
+        t_id = UUID(str(tenant_id))
+        d_id = UUID(str(document_id))
+        target_model = model_gateway.resolve_embedding_model(model)
+        target_dim = int(dim or settings.EMBEDDING_DIM or 768)
+
+        # Phase 1: Short snapshot read transaction
+        async with AsyncSessionLocal() as read_session:
+            doc = await cls._load_document(read_session, tenant_id=t_id, document_id=d_id)
+            if doc.lifecycle_status == PolicyLifecycleStatus.ARCHIVED.value:
+                raise ReindexConflictError(f"Cannot re-index archived policy document '{d_id}'.")
+            if doc.ingestion_status not in (
+                PolicyIngestionStatus.INDEXED.value,
+                PolicyIngestionStatus.NEEDS_REVIEW.value,
+            ):
+                raise ReindexConflictError(
+                    f"Policy document '{d_id}' has ingestion_status '{doc.ingestion_status}'; "
+                    "only 'indexed' or 'needs_review' documents may be atomically re-indexed."
+                )
+
+            snapshot_updated_at: datetime = doc.updated_at
+            snapshot_ingestion_status = doc.ingestion_status
+            snapshot_lifecycle_status = doc.lifecycle_status
+            snapshot_title = doc.title
+            snapshot_version = doc.version
+            snapshot_visibility = doc.visibility
+            snapshot_actor_id = actor_id if actor_id is not None else doc.uploaded_by
+
+            db_pages = (
+                (
+                    await read_session.execute(
+                        select(PolicyDocumentPage)
+                        .where(
+                            PolicyDocumentPage.tenant_id == t_id,
+                            PolicyDocumentPage.document_id == d_id,
+                        )
+                        .order_by(PolicyDocumentPage.page_number.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            old_chunk_count = int(
+                (
+                    await read_session.execute(
+                        select(func.count(PolicyChunk.id)).where(
+                            PolicyChunk.tenant_id == t_id,
+                            PolicyChunk.document_id == d_id,
+                        )
+                    )
+                ).scalar()
+                or 0
+            )
+            parsed_doc = ParsedPolicyDocument(
+                file_name=doc.file_name,
+                mime_type=doc.mime_type,
+                page_count=len(db_pages),
+                pages=[
+                    ParsedPolicyPage(
+                        page_number=p.page_number,
+                        raw_text=p.raw_text,
+                        cleaned_text=p.cleaned_text,
+                        language=_coerce_page_language(p.language),
+                        quality_score=p.quality_score,
+                        needs_ocr=p.needs_ocr,
+                        ocr_applied=p.ocr_applied,
+                        extraction_status=_coerce_extraction_status(p.extraction_status),
+                        error_message=p.error_message,
+                        metadata_json=dict(p.metadata_json or {}),
+                    )
+                    for p in db_pages
+                ],
+                low_confidence_pages=list(doc.low_confidence_pages or []),
+                has_prompt_injection_warning=doc.has_prompt_injection_warning,
+            )
+
+        # Phase 2: Off-DB chunking, cache lookup & embedding compute
+        drafts = await asyncio.to_thread(
+            chunk_policy_document,
+            parsed_doc,
+            document_title=snapshot_title,
+        )
+
+        cached_vec_by_hash: dict[str, list[float]] = {}
+        pending_items: list[PendingEmbeddingItem] = []
+
+        if drafts:
+            needed_hashes = list({d.content_hash for d in drafts})
+            async with AsyncSessionLocal() as cache_session:
+                await set_tenant_context(cache_session, str(t_id))
+                cached_rows = (
+                    (
+                        await cache_session.execute(
+                            select(PolicyChunkEmbedding).where(
+                                PolicyChunkEmbedding.tenant_id == t_id,
+                                PolicyChunkEmbedding.model == target_model,
+                                PolicyChunkEmbedding.dim == target_dim,
+                                PolicyChunkEmbedding.content_hash.in_(needed_hashes),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for row in cached_rows:
+                    if row.content_hash not in cached_vec_by_hash:
+                        cached_vec_by_hash[row.content_hash] = list(row.embedding)
+
+            seen_unseen: set[str] = set()
+            for draft in drafts:
+                if (
+                    draft.content_hash not in cached_vec_by_hash
+                    and draft.content_hash not in seen_unseen
+                ):
+                    seen_unseen.add(draft.content_hash)
+                    emb_input = (
+                        f"{draft.section_path}\n{draft.text}" if draft.section_path else draft.text
+                    )
+                    pending_items.append(
+                        PendingEmbeddingItem(
+                            content_hash=draft.content_hash,
+                            section_path=draft.section_path,
+                            text=draft.text,
+                            embedding_input=emb_input,
+                        )
+                    )
+
+        compute_plan = ChunkEmbeddingPlan(
+            tenant_id=t_id,
+            document_id=d_id,
+            model=target_model,
+            dim=target_dim,
+            total_chunks=len(drafts),
+            already_embedded=0,
+            stale_embedding_ids=(),
+            targets=(),
+            cached_vectors_by_hash=cached_vec_by_hash,
+            pending_items=tuple(pending_items),
+        )
+        computed_vectors = await cls.compute_embeddings(compute_plan)
+
+        # Phase 3: Single atomic swap transaction under advisory + row locks
+        lock_key = compute_reindex_advisory_lock_key(t_id, d_id)
+        async with AsyncSessionLocal() as swap_session:
+            await set_tenant_context(swap_session, str(t_id))
+            lock_acquired = bool(
+                (
+                    await swap_session.execute(
+                        text("SELECT pg_try_advisory_xact_lock(:lock_key)"),
+                        {"lock_key": lock_key},
+                    )
+                ).scalar()
+            )
+            if not lock_acquired:
+                await swap_session.rollback()
+                raise ReindexConflictError(
+                    f"Advisory lock contended while re-indexing policy document '{d_id}'."
+                )
+
+            locked_doc = (
+                await swap_session.execute(
+                    select(PolicyDocument)
+                    .where(
+                        PolicyDocument.tenant_id == t_id,
+                        PolicyDocument.id == d_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+
+            if locked_doc is None:
+                await swap_session.rollback()
+                raise PolicyDocumentNotFoundError(
+                    f"PolicyDocument '{d_id}' not found for tenant '{t_id}'."
+                )
+
+            if (
+                locked_doc.updated_at != snapshot_updated_at
+                or locked_doc.ingestion_status != snapshot_ingestion_status
+                or locked_doc.lifecycle_status != snapshot_lifecycle_status
+                or locked_doc.lifecycle_status == PolicyLifecycleStatus.ARCHIVED.value
+            ):
+                await swap_session.rollback()
+                raise ReindexConflictError(
+                    f"Policy document '{d_id}' changed concurrently during atomic re-index."
+                )
+
+            old_chunk_ids = list(
+                (
+                    await swap_session.execute(
+                        select(PolicyChunk.id).where(
+                            PolicyChunk.tenant_id == t_id,
+                            PolicyChunk.document_id == d_id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if old_chunk_ids:
+                await swap_session.execute(
+                    delete(PolicyChunkEmbedding).where(
+                        PolicyChunkEmbedding.tenant_id == t_id,
+                        PolicyChunkEmbedding.chunk_id.in_(old_chunk_ids),
+                    )
+                )
+                await swap_session.execute(
+                    delete(PolicyChunk).where(
+                        PolicyChunk.tenant_id == t_id,
+                        PolicyChunk.document_id == d_id,
+                    )
+                )
+                await swap_session.flush()
+
+            reused_from_cache = 0
+            newly_embedded = 0
+            new_chunk_pairs: list[tuple[PolicyChunk, list[float]]] = []
+            for draft in drafts:
+                chunk_id = uuid.uuid4()
+                if draft.content_hash in cached_vec_by_hash:
+                    vec = cached_vec_by_hash[draft.content_hash]
+                    reused_from_cache += 1
+                else:
+                    vec = computed_vectors[draft.content_hash]
+                    newly_embedded += 1
+
+                chunk_row = PolicyChunk(
+                    id=chunk_id,
+                    tenant_id=t_id,
+                    document_id=d_id,
+                    version=snapshot_version,
+                    chunk_index=draft.chunk_index,
+                    section_path=draft.section_path,
+                    page_start=draft.page_start,
+                    page_end=draft.page_end,
+                    page_range=draft.page_range,
+                    text=draft.text,
+                    normalized_text=draft.normalized_text,
+                    content_hash=draft.content_hash,
+                    token_count=draft.token_count,
+                    language=draft.language,
+                    visibility=snapshot_visibility,
+                    tsv=func.to_tsvector("simple", draft.normalized_text),
+                    has_injection_flag=draft.has_injection_flag,
+                    metadata_json=draft.metadata_json,
+                )
+                new_chunk_pairs.append((chunk_row, vec))
+
+            for chunk_row, _vec in new_chunk_pairs:
+                swap_session.add(chunk_row)
+            await swap_session.flush()
+
+            for chunk_row, vec in new_chunk_pairs:
+                swap_session.add(
+                    PolicyChunkEmbedding(
+                        tenant_id=t_id,
+                        chunk_id=chunk_row.id,
+                        content_hash=chunk_row.content_hash,
+                        model=target_model,
+                        dim=target_dim,
+                        embedding=vec,
+                    )
+                )
+
+            await write_audit(
+                swap_session,
+                action="policy_document.reindexed",
+                target_type="policy_document",
+                target_id=d_id,
+                details={
+                    "document_id": str(d_id),
+                    "tenant_id": str(t_id),
+                    "chunker_version": CHUNKER_VERSION,
+                    "old_chunk_count": old_chunk_count,
+                    "new_chunk_count": len(drafts),
+                    "reused_from_cache": reused_from_cache,
+                    "newly_embedded": newly_embedded,
+                    "ingestion_status": snapshot_ingestion_status,
+                    "lifecycle_status": snapshot_lifecycle_status,
+                },
+                actor_id=snapshot_actor_id,
+                tenant_id=t_id,
+            )
+            await swap_session.commit()
+
+        return {
+            "document_id": str(d_id),
+            "tenant_id": str(t_id),
+            "chunker_version": CHUNKER_VERSION,
+            "old_chunk_count": old_chunk_count,
+            "new_chunk_count": len(drafts),
+            "reused_from_cache": reused_from_cache,
+            "newly_embedded": newly_embedded,
+            "ingestion_status": snapshot_ingestion_status,
+            "lifecycle_status": snapshot_lifecycle_status,
         }
 
     @classmethod
@@ -633,7 +1271,7 @@ class PolicyIngestionService:
         d_id = UUID(str(document_id))
         doc = await cls._load_document(session, tenant_id=t_id, document_id=d_id)
 
-        concise_err = (error_message or "Policy ingestion failed.").strip()[:1000]
+        concise_err = _sanitize_ingestion_error(error_message, max_len=1000)
         curr = doc.ingestion_status
         if curr != PolicyIngestionStatus.FAILED.value:
             if curr != PolicyIngestionStatus.PROCESSING.value:
@@ -725,7 +1363,7 @@ async def run_policy_ingestion_inline(
             db,
             tenant_id=t_id,
             document_id=d_id,
-            error_message=f"{type(exc).__name__}: {exc}",
+            error_message=_sanitize_ingestion_error(exc),
         )
         await db.commit()
         return failed_summary

@@ -534,7 +534,7 @@ async def test_05_sandboxed_temporal_policy_ingestion_workflow(
                 size_bytes=stored.size_bytes,
                 storage_provider="local",
                 storage_key=stored.storage_key,
-                ingestion_status="queued_stub",
+                ingestion_status="queued",
                 lifecycle_status="draft",
             )
             session.add(doc)

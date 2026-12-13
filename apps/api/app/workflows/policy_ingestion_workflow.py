@@ -19,6 +19,7 @@ with workflow.unsafe.imports_passed_through():
         chunk_policy_document_activity,
         embed_policy_chunks_activity,
         finalize_policy_ingestion_activity,
+        get_policy_ingestion_activity_timeouts,
         mark_policy_ingestion_failed_activity,
         parse_policy_document_activity,
     )
@@ -28,6 +29,13 @@ INGESTION_RETRY_POLICY = RetryPolicy(
     initial_interval=timedelta(seconds=2),
     backoff_coefficient=2.0,
 )
+
+
+def _extract_workflow_failure_message(exc: BaseException) -> str:
+    cause = getattr(exc, "cause", None)
+    raw = str(cause) if cause is not None else str(exc)
+    cleaned = " ".join("".join(ch if (32 <= ord(ch) < 127) else " " for ch in raw).split())
+    return (cleaned or "Policy ingestion failed.")[:300]
 
 
 @workflow.defn
@@ -47,29 +55,30 @@ class PolicyIngestionWorkflow:
             tenant_id=tenant_id,
             document_id=document_id,
         )
+        timeouts = get_policy_ingestion_activity_timeouts()
         try:
             step1 = await workflow.execute_activity(
                 parse_policy_document_activity,
                 step_req,
-                start_to_close_timeout=timedelta(minutes=3),
+                start_to_close_timeout=timeouts["parse"],
                 retry_policy=INGESTION_RETRY_POLICY,
             )
             step2 = await workflow.execute_activity(
                 chunk_policy_document_activity,
                 step_req,
-                start_to_close_timeout=timedelta(minutes=2),
+                start_to_close_timeout=timeouts["chunk"],
                 retry_policy=INGESTION_RETRY_POLICY,
             )
             step3 = await workflow.execute_activity(
                 embed_policy_chunks_activity,
                 step_req,
-                start_to_close_timeout=timedelta(minutes=5),
+                start_to_close_timeout=timeouts["embed"],
                 retry_policy=INGESTION_RETRY_POLICY,
             )
             step4 = await workflow.execute_activity(
                 finalize_policy_ingestion_activity,
                 step_req,
-                start_to_close_timeout=timedelta(minutes=1),
+                start_to_close_timeout=timeouts["finalize"],
                 retry_policy=INGESTION_RETRY_POLICY,
             )
             return {
@@ -81,17 +90,19 @@ class PolicyIngestionWorkflow:
                 "newly_embedded": step3.get("newly_embedded", 0),
             }
         except Exception as exc:
+            concise_err = _extract_workflow_failure_message(exc)
             workflow.logger.error(
-                f"PolicyIngestionWorkflow failed for tenant={tenant_id}, doc={document_id}: {exc}"
+                f"PolicyIngestionWorkflow failed for tenant={tenant_id}, doc={document_id}: "
+                f"{concise_err}"
             )
             failed_result = await workflow.execute_activity(
                 mark_policy_ingestion_failed_activity,
                 PolicyIngestionFailRequest(
                     tenant_id=tenant_id,
                     document_id=document_id,
-                    error_message=str(exc),
+                    error_message=concise_err,
                 ),
-                start_to_close_timeout=timedelta(seconds=30),
+                start_to_close_timeout=timeouts["fail"],
                 retry_policy=RetryPolicy(maximum_attempts=2),
             )
             return failed_result

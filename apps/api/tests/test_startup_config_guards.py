@@ -85,6 +85,7 @@ _SENSITIVE_ENV_VARS = (
     "STORAGE_REGION",
     "STORAGE_ENDPOINT_URL",
     "STORAGE_KMS_KEY_ID",
+    "POLICY_PARSE_ISOLATION",
 )
 
 
@@ -229,6 +230,7 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
         {"DEV_CLERK_ORG_FALLBACK": True},
         {"DEBUG": True},
         {"USE_FAKE_INTEGRATIONS": True},
+        {"POLICY_PARSE_ISOLATION": "inline"},
     ):
         with pytest.raises(ValidationError):
             Settings(
