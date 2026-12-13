@@ -18,8 +18,11 @@ Verifies:
    and `ON DELETE CASCADE`.
 """
 
+import asyncio
 import math
+import sys
 import uuid
+from pathlib import Path
 
 import asyncpg
 import pytest
@@ -70,9 +73,8 @@ def _normalized_vector(seed_index: int = 0, dim: int = 768) -> list[float]:
 # 1. Dual-Lifecycle State Machine Unit Tests
 # ==============================================================================
 def test_01_ingestion_status_transitions() -> None:
-    """Verifies valid and invalid transitions on `ingestion_status`."""
+    """Verifies valid and invalid transitions on `ingestion_status` (excluding retired queued_stub)."""
     # Valid transitions
-    assert assert_ingestion_transition("queued_stub", "queued") == "queued"
     assert assert_ingestion_transition("queued", "processing") == "processing"
     assert assert_ingestion_transition("processing", "indexed") == "indexed"
     assert assert_ingestion_transition("processing", "needs_review") == "needs_review"
@@ -86,8 +88,6 @@ def test_01_ingestion_status_transitions() -> None:
     for curr, target in (
         ("queued", "indexed"),
         ("queued", "failed"),
-        ("queued_stub", "indexed"),
-        ("queued_stub", "processing"),
         ("processing", "queued"),
         ("failed", "indexed"),
         ("indexed", "processing"),
@@ -97,9 +97,10 @@ def test_01_ingestion_status_transitions() -> None:
         with pytest.raises(PolicyTransitionError):
             assert_ingestion_transition(curr, target)
 
-    with pytest.raises(PolicyTransitionError) as exc_info:
-        assert_ingestion_transition("bogus_state", "queued")
-    assert exc_info.value.code == "INVALID_INGESTION_STATUS"
+    for invalid_state in ("bogus_state", "queued_stub"):
+        with pytest.raises(PolicyTransitionError) as exc_info:
+            assert_ingestion_transition(invalid_state, "queued")
+        assert exc_info.value.code == "INVALID_INGESTION_STATUS"
 
 
 def test_02_lifecycle_transitions_and_approval_gate() -> None:
@@ -122,7 +123,7 @@ def test_02_lifecycle_transitions_and_approval_gate() -> None:
     assert direct_err.value.code == "APPROVAL_WORKFLOW_REQUIRED"
 
     # 2. draft -> review is blocked for every non-indexed ingestion status
-    for non_indexed in ("queued_stub", "queued", "processing", "needs_review", "failed"):
+    for non_indexed in ("queued", "processing", "needs_review", "failed"):
         with pytest.raises(PolicyTransitionError) as not_idx_err:
             assert_lifecycle_transition(
                 "draft",
@@ -212,7 +213,6 @@ def test_02_lifecycle_transitions_and_approval_gate() -> None:
 
 def test_03_compute_display_status_matrix() -> None:
     """Verifies unified display status badge mapping from the two DB columns."""
-    assert compute_display_status("queued_stub", "draft") == "DRAFT"
     assert compute_display_status("queued", "draft") == "PROCESSING"
     assert compute_display_status("processing", "draft") == "PROCESSING"
     assert compute_display_status("needs_review", "draft") == "REVIEW"
@@ -739,3 +739,100 @@ async def test_07_orm_roundtrip_cosine_query_versioning_and_cascade(
                 )
             finally:
                 await admin_conn.close()
+
+
+async def _run_alembic_cmd(*args: str) -> None:
+    api_dir = Path(__file__).resolve().parents[1]
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "alembic",
+        *args,
+        cwd=str(api_dir),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout_b, stderr_b = await proc.communicate()
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"alembic {' '.join(args)} failed (rc={proc.returncode}): "
+            f"{stdout_b.decode('utf-8', errors='replace')} "
+            f"{stderr_b.decode('utf-8', errors='replace')}"
+        )
+
+
+@pytest.mark.asyncio
+async def test_07_migration_0027_maps_queued_stub_and_is_reversible(
+    isolation_context: MultiTenantTestContext,
+) -> None:
+    """
+    Verifies Migration 0027:
+    1. Downgrade 0027 -> 0026 allows seeding a legacy `queued_stub` row and keeps `server_default='queued'`.
+    2. Upgrade 0026 -> 0027 maps that `queued_stub` row to `queued` and rejects future `queued_stub` inserts.
+    3. Reversible downgrade -1 -> upgrade head completes cleanly.
+    """
+    acme_tenant_id = isolation_context.company_a.tenant_id
+    test_doc_id = str(uuid.uuid4())
+    suffix = uuid.uuid4().hex[:8]
+    try:
+        await _run_alembic_cmd("downgrade", "0026")
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            col_default = await conn.fetchval(
+                "SELECT column_default FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'policy_documents' "
+                "AND column_name = 'ingestion_status';"
+            )
+            assert col_default is not None and "'queued'" in col_default
+
+            await conn.execute(
+                """
+                INSERT INTO public.policy_documents (
+                    id, tenant_id, title, doc_type, doc_scope, visibility, version,
+                    file_name, mime_type, size_bytes, storage_provider, storage_key,
+                    ingestion_status, lifecycle_status
+                )
+                VALUES (
+                    $1::uuid, $2::uuid, $3, 'company_policy', 'hr_policy', 'all', 1,
+                    'legacy_stub.txt', 'text/plain', 10, 'local', $4,
+                    'queued_stub', 'draft'
+                );
+                """,
+                test_doc_id,
+                acme_tenant_id,
+                f"Legacy Queued Stub Policy {suffix}",
+                f"tenants/{acme_tenant_id}/policies/{suffix}/legacy_stub.txt",
+            )
+        finally:
+            await conn.close()
+
+        await _run_alembic_cmd("upgrade", "head")
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            mapped_status = await conn.fetchval(
+                "SELECT ingestion_status FROM public.policy_documents WHERE id = $1::uuid;",
+                test_doc_id,
+            )
+            assert mapped_status == "queued"
+
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(
+                    """
+                    UPDATE public.policy_documents
+                    SET ingestion_status = 'queued_stub'
+                    WHERE id = $1::uuid;
+                    """,
+                    test_doc_id,
+                )
+        finally:
+            await conn.close()
+    finally:
+        await _run_alembic_cmd("upgrade", "head")
+        admin_conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            await admin_conn.execute(
+                "DELETE FROM public.policy_documents WHERE id = $1::uuid;",
+                test_doc_id,
+            )
+        finally:
+            await admin_conn.close()

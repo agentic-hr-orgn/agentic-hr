@@ -46,7 +46,12 @@ from app.schemas.policy import (
 from app.services.approval_service import create_approval
 from app.services.audit_service import write_audit
 from app.services.outbox_service import enqueue_outbox_event
-from app.services.policy_chunker import estimate_token_count
+from app.services.policy_chunker import (
+    ChunkSizeError,
+    PolicyChunkDraft,
+    estimate_embedding_input_tokens,
+    estimate_token_count,
+)
 from app.services.policy_ingestion_service import (
     PolicyIngestionService,
     run_policy_ingestion_inline,
@@ -198,6 +203,7 @@ class PolicyService:
         Temporal `PolicyIngestionWorkflow` asynchronously when Temporal is reachable.
         """
         if settings.should_ingest_inline:
+            await set_tenant_context(session, str(tenant_id), actor_clerk_id)
             await run_policy_ingestion_inline(session, tenant_id, document_id)
             await set_tenant_context(session, str(tenant_id), actor_clerk_id)
             return
@@ -449,7 +455,6 @@ class PolicyService:
                 )
             raise
 
-        await set_tenant_context(session, str(t_id), current_user.clerk_user_id)
         await cls._trigger_ingestion(
             session,
             tenant_id=t_id,
@@ -676,6 +681,47 @@ class PolicyService:
         normalized = normalize_for_search(cleaned_text)
         new_hash = hashlib.sha256(f"{new_section_path}\n{normalized}".encode()).hexdigest()
         signals = detect_prompt_injection_signals(cleaned_text)
+        emb_input = f"{new_section_path}\n{cleaned_text}" if new_section_path else cleaned_text
+        budget_draft = PolicyChunkDraft(
+            chunk_index=chunk.chunk_index,
+            section_path=new_section_path,
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            page_range=chunk.page_range,
+            text=cleaned_text,
+            normalized_text=normalized,
+            content_hash=new_hash,
+            token_count=estimate_token_count(cleaned_text),
+            language=detect_language(cleaned_text),
+            has_injection_flag=bool(signals),
+        )
+        est_emb_tokens = max(
+            estimate_embedding_input_tokens(budget_draft),
+            estimate_token_count(emb_input),
+        )
+        max_emb_tokens = int(settings.EMBEDDING_MAX_INPUT_TOKENS or 2000)
+        if est_emb_tokens > max_emb_tokens:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(
+                    ChunkSizeError(
+                        f"Chunk {chunk.chunk_index} embedding input exceeds token budget "
+                        f"({est_emb_tokens} > {max_emb_tokens})."
+                    )
+                ),
+            )
+
+        # Compute single-chunk embedding BEFORE mutating ORM rows on the open session
+        target_model = model_gateway.resolve_embedding_model()
+        target_dim = int(settings.EMBEDDING_DIM or 768)
+        emb_res = await model_gateway.embed_texts(
+            [emb_input],
+            task_type="RETRIEVAL_DOCUMENT",
+            tenant_id=str(t_id),
+            model=target_model,
+            dim=target_dim,
+        )
+        new_vec = emb_res.embeddings[0]
 
         chunk.section_path = new_section_path
         chunk.text = cleaned_text
@@ -687,18 +733,6 @@ class PolicyService:
         chunk.tsv = func.to_tsvector("simple", normalized)
         chunk.metadata_json = {**(chunk.metadata_json or {}), "injection_signals": signals}
         await session.flush()
-
-        # Re-embed ONLY this chunk
-        target_model = model_gateway.resolve_embedding_model()
-        target_dim = int(settings.EMBEDDING_DIM or 768)
-        emb_res = await model_gateway.embed_texts(
-            [f"{new_section_path}\n{cleaned_text}"],
-            task_type="RETRIEVAL_DOCUMENT",
-            tenant_id=str(t_id),
-            model=target_model,
-            dim=target_dim,
-        )
-        new_vec = emb_res.embeddings[0]
 
         existing_emb = (
             await session.execute(
@@ -946,7 +980,6 @@ class PolicyService:
         )
         await session.commit()
 
-        await set_tenant_context(session, str(t_id), current_user.clerk_user_id)
         await cls._trigger_ingestion(
             session,
             tenant_id=t_id,
