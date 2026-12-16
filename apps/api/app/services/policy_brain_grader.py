@@ -227,7 +227,7 @@ async def grade_retrieved_chunks(
             },
         )
 
-    if settings.USE_FAKE_INTEGRATIONS:
+    if settings.USE_FAKE_INTEGRATIONS and not settings.POLICY_BRAIN_FORCE_MODEL_NODES:
         grades = [
             _deterministic_grade_chunk(
                 query,

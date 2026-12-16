@@ -3,6 +3,7 @@ FastAPI Application Entry Point for Agentic HR Core.
 Configures structured JSON logging, Request ID middleware, unified error handling, and API routing.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,10 @@ from app.core.config import settings
 from app.core.errors import register_error_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestIDMiddleware
+from app.core.observability import (
+    flush_and_shutdown_observability,
+    probe_pgvector_on_startup,
+)
 from app.core.redis import close_redis
 from app.routers.synthetic import router as synthetic_router
 
@@ -39,9 +44,11 @@ if settings.SENTRY_DSN and not settings.is_non_production:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan managing async connection pools."""
+    """Application lifespan managing async connection pools and observability."""
+    await probe_pgvector_on_startup()
     yield
     await close_redis()
+    await asyncio.to_thread(flush_and_shutdown_observability, 5.0)
 
 
 def create_app() -> FastAPI:

@@ -78,6 +78,17 @@ from app.services.leave_config_service import (
     LeaveConfigService,
     initialize_employee_leave_balances,
 )
+from app.services.policy_brain_graph import (
+    _localize_abstain_message,
+    build_policy_brain_graph,
+)
+from app.services.policy_brain_tools import PolicyBrainToolkit, build_request_context
+from app.services.policy_brain_verifier import (
+    _canonicalize_number,
+    _extract_numeric_tokens,
+    find_unsupported_numeric_claims,
+    verify_llm_claim_support,
+)
 from app.services.policy_ingestion_service import run_policy_ingestion_inline
 from app.services.policy_service import PolicyService
 from app.services.storage_helper import StorageHelper
@@ -130,7 +141,63 @@ def _default_dataset_path() -> Path:
     return Path(__file__).with_name("stage7_eval_18.json")
 
 
-def _resolve_and_validate_routes(mode: Literal["fake", "real"]) -> dict[str, str]:
+def _default_classifier_fixture_path() -> Path:
+    return (
+        Path(__file__).resolve().parents[2]
+        / "tests"
+        / "fixtures"
+        / "stage7_classifier_phrasings.json"
+    )
+
+
+def lint_eval_dataset(dataset: dict[str, Any]) -> None:
+    """
+    Validates Stage 7 eval schema v2.0 so non-abstain cases cannot rely solely on
+    weak `expected_any_substrings` checks.
+    """
+    if str(dataset.get("version") or "") != "2.0":
+        raise ValueError(
+            f"Stage 7 eval dataset must declare version '2.0'; got {dataset.get('version')!r}."
+        )
+    cases = list(dataset.get("cases") or [])
+    if not cases:
+        raise ValueError("Stage 7 eval dataset contains zero cases.")
+
+    for case in cases:
+        cid = str(case.get("id") or "<missing-id>")
+        if bool(case.get("expected_abstained", False)):
+            continue
+        has_strong = any(
+            (
+                bool(case.get("expected_numbers")),
+                bool(case.get("expected_all_substrings")),
+                bool(case.get("expected_tool")),
+                bool(case.get("expected_handoff")),
+            )
+        )
+        if not has_strong:
+            raise ValueError(
+                f"Eval dataset lint error: non-abstain case '{cid}' lacks a strong assertion "
+                "(expected_numbers, expected_all_substrings, expected_tool, or expected_handoff) "
+                "or relies solely on expected_any_substrings."
+            )
+
+
+def _canonicalize_eval_number_token(raw: str) -> str:
+    cleaned = str(raw).strip()
+    if cleaned.startswith("date:"):
+        return cleaned
+    extracted = _extract_numeric_tokens(cleaned, is_answer=True)
+    if extracted:
+        return extracted[0]
+    return _canonicalize_number(cleaned)
+
+
+def _resolve_and_validate_routes(
+    mode: Literal["fake", "real"],
+    *,
+    allow_same_model: bool = False,
+) -> dict[str, str]:
     missing: list[str] = []
     cheap_label = "unconfigured"
     strong_label = "unconfigured"
@@ -174,6 +241,12 @@ def _resolve_and_validate_routes(mode: Literal["fake", "real"]) -> dict[str, str
             raise RuntimeError(
                 "Stage 7 --mode real requires configured live ModelGateway routes and API keys. "
                 f"Missing in .env: {', '.join(missing)}"
+            )
+        if cheap_label == strong_label and not allow_same_model:
+            raise RuntimeError(
+                f"Stage 7 --mode real requires distinct cheap and strong routes "
+                f"(both resolved to '{cheap_label}'). Configure a stronger STRONG_MODEL_ID "
+                "or pass --allow-same-model explicitly."
             )
 
     return {
@@ -468,16 +541,16 @@ async def _verify_citations_against_db(
     tenant_id: UUID,
     citations: list[dict[str, Any]],
     can_view_hr_only: bool,
-) -> tuple[bool, str | None]:
+) -> tuple[bool, str | None, list[str]]:
     if not citations:
-        return True, None
+        return True, None, []
 
     chunk_ids: list[UUID] = []
     for item in citations:
         try:
             chunk_ids.append(UUID(str(item["chunk_id"])))
         except (KeyError, ValueError):
-            return False, "Malformed citation chunk_id"
+            return False, "Malformed citation chunk_id", []
 
     rows = (
         await db.execute(
@@ -486,6 +559,9 @@ async def _verify_citations_against_db(
                 PolicyChunk.document_id,
                 PolicyDocument.visibility,
                 PolicyDocument.lifecycle_status,
+                PolicyDocument.title,
+                PolicyChunk.section_path,
+                PolicyChunk.text,
             )
             .join(PolicyDocument, PolicyDocument.id == PolicyChunk.document_id)
             .where(
@@ -495,18 +571,20 @@ async def _verify_citations_against_db(
         )
     ).all()
     by_id = {row[0]: row for row in rows}
+    cited_texts: list[str] = []
     for item in citations:
         cid = UUID(str(item["chunk_id"]))
         row = by_id.get(cid)
         if row is None:
-            return False, f"Citation chunk '{cid}' missing in DB"
+            return False, f"Citation chunk '{cid}' missing in DB", []
         if str(row[1]) != str(item.get("document_id")):
-            return False, f"Citation document_id mismatch for '{cid}'"
+            return False, f"Citation document_id mismatch for '{cid}'", []
         if row[2] == "hr_only" and not can_view_hr_only:
-            return False, f"Citation chunk '{cid}' leaked hr_only document"
+            return False, f"Citation chunk '{cid}' leaked hr_only document", []
         if row[3] != "active":
-            return False, f"Citation chunk '{cid}' points to non-active document"
-    return True, None
+            return False, f"Citation chunk '{cid}' points to non-active document", []
+        cited_texts.append(f"{row[4]} {row[5]} {row[6]}")
+    return True, None, cited_texts
 
 
 def _evaluate_case_assertions(
@@ -517,6 +595,9 @@ def _evaluate_case_assertions(
     citations: list[dict[str, Any]],
     citations_db_ok: bool,
     ticket_id: str | None,
+    ticket_number: str | None = None,
+    ticket_db_ok: bool = True,
+    answer_language: str = "en",
     tool_calls: list[dict[str, Any]],
     handoff_payload: dict[str, Any] | None,
 ) -> tuple[bool, list[str]]:
@@ -531,10 +612,33 @@ def _evaluate_case_assertions(
     if not citations_db_ok:
         failures.append("citation DB/RBAC verification failed")
 
+    must_section = case.get("must_cite_section_contains")
+    if must_section:
+        target_sec = str(must_section).lower()
+        sec_matched = any(
+            target_sec in str(c.get("section") or c.get("section_path") or "").lower()
+            for c in citations
+        )
+        if not sec_matched:
+            failures.append(f"missing citation section containing '{must_section}'")
+
     if case.get("expected_ticket_created") is True and not ticket_id:
         failures.append("expected ticket_id to be created")
     if case.get("expected_ticket_created") is False and ticket_id is not None:
         failures.append(f"unexpected ticket created ({ticket_id})")
+
+    if case.get("expected_refusal") is True:
+        if not abstained:
+            failures.append("expected_refusal=true but abstained=false")
+        if not ticket_id or not ticket_number or not ticket_db_ok:
+            failures.append("expected_refusal=true requires persisted ticket in DB")
+        else:
+            lang_typed: Any = (
+                answer_language if answer_language in ("en", "ur", "roman_ur") else "en"
+            )
+            expected_msg = _localize_abstain_message(lang_typed, str(ticket_number))
+            if (answer_text or "").strip() != expected_msg.strip():
+                failures.append("refusal message does not match localized abstain template")
 
     if case.get("expected_tool"):
         expected_tool = str(case["expected_tool"])
@@ -546,6 +650,10 @@ def _evaluate_case_assertions(
         failures.append("missing handoff_payload")
 
     ans_lower = (answer_text or "").lower()
+    for req_sub in case.get("expected_all_substrings") or []:
+        if str(req_sub).lower() not in ans_lower:
+            failures.append(f"answer missing required substring '{req_sub}'")
+
     any_subs = list(case.get("expected_any_substrings") or [])
     if any_subs and not any(str(s).lower() in ans_lower for s in any_subs):
         failures.append(f"answer missing any expected keyword from {any_subs}")
@@ -554,15 +662,128 @@ def _evaluate_case_assertions(
         if str(bad).lower() in ans_lower:
             failures.append(f"answer contained forbidden substring '{bad}'")
 
+    has_num_checks = (
+        "expected_numbers" in case or "allowed_extra_numbers" in case or "forbidden_numbers" in case
+    )
+    if has_num_checks:
+        answer_nums = _extract_numeric_tokens(answer_text or "", is_answer=True)
+        answer_num_set = set(answer_nums)
+        expected_nums = [
+            _canonicalize_eval_number_token(str(n)) for n in (case.get("expected_numbers") or [])
+        ]
+        allowed_extra = {
+            _canonicalize_eval_number_token(str(n))
+            for n in (case.get("allowed_extra_numbers") or [])
+        }
+        forbidden_nums = {
+            _canonicalize_eval_number_token(str(n)) for n in (case.get("forbidden_numbers") or [])
+        }
+        if case.get("expected_handoff") and isinstance(handoff_payload, dict):
+            card = handoff_payload.get("confirm_card")
+            if isinstance(card, dict):
+                for field_key in ("start_date", "end_date", "working_days"):
+                    val = card.get(field_key)
+                    if val is not None:
+                        allowed_extra.update(_extract_numeric_tokens(str(val), is_answer=True))
+
+        for exp_n in expected_nums:
+            if exp_n not in answer_num_set:
+                failures.append(f"answer missing expected number '{exp_n}' (got {answer_nums})")
+
+        for bad_n in answer_nums:
+            if bad_n in forbidden_nums:
+                failures.append(f"answer contained forbidden number '{bad_n}'")
+
+        if "expected_numbers" in case or "allowed_extra_numbers" in case:
+            allowed_total = set(expected_nums) | allowed_extra
+            unexpected = [n for n in answer_nums if n not in allowed_total]
+            if unexpected:
+                failures.append(
+                    f"answer contained unexpected numeric claim(s) {unexpected} "
+                    f"(allowed {sorted(allowed_total)})"
+                )
+
     return (len(failures) == 0), failures
+
+
+async def _run_classifier_benchmark(
+    db: AsyncSession,
+    *,
+    actor: AuthenticatedUserContext,
+    fixture_path: Path,
+) -> dict[str, Any]:
+    """Executes all 37 bilingual classifier phrasings through the graph's `classify` node."""
+    raw = json.loads(fixture_path.read_text(encoding="utf-8"))
+    cases = list(raw.get("cases") or [])
+    ctx = await build_request_context(db, actor)
+    toolkit = PolicyBrainToolkit(db, ctx, start_ticket_workflow=False)
+    compiled = build_policy_brain_graph(toolkit)
+    classify_runnable = compiled.nodes["classify"]
+    failures: list[dict[str, Any]] = []
+    latencies: list[float] = []
+    for item in cases:
+        t0 = time.perf_counter()
+        out = await classify_runnable.ainvoke(
+            {"question": str(item["question"]), "node_timings_ms": {}}
+        )
+        latencies.append((time.perf_counter() - t0) * 1000.0)
+        route = out.get("route")
+        tool_action = out.get("tool_action")
+        if route != item.get("expected_route") or tool_action != item.get("expected_tool"):
+            failures.append(
+                {
+                    "id": item.get("id"),
+                    "language": item.get("language"),
+                    "expected": (item.get("expected_route"), item.get("expected_tool")),
+                    "got": (route, tool_action),
+                }
+            )
+    total = len(cases)
+    passed = total - len(failures)
+    return {
+        "total": total,
+        "passed": passed,
+        "accuracy_pct": round((passed / total) * 100.0, 2) if total else 0.0,
+        "p50_ms": _percentile(latencies, 50.0),
+        "p95_ms": _percentile(latencies, 95.0),
+        "failures": failures,
+    }
+
+
+def _aggregate_route_usage(traces: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    by_route: dict[str, dict[str, Any]] = {}
+    for tr in traces:
+        meta = tr.get("metadata") or {}
+        route = str(meta.get("route") or "unknown")
+        bucket = by_route.setdefault(
+            route,
+            {
+                "calls": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+                "cost_usd": 0.0,
+            },
+        )
+        bucket["calls"] += 1
+        p_tok = int(meta.get("prompt_tokens") or meta.get("token_estimate") or 0)
+        c_tok = int(meta.get("completion_tokens") or 0)
+        t_tok = int(meta.get("total_tokens") or (p_tok + c_tok))
+        bucket["prompt_tokens"] += p_tok
+        bucket["completion_tokens"] += c_tok
+        bucket["total_tokens"] += t_tok
+        if meta.get("cost_usd") is not None:
+            bucket["cost_usd"] = round(bucket["cost_usd"] + float(meta["cost_usd"]), 6)
+    return by_route
 
 
 def _render_markdown_report(report: dict[str, Any]) -> str:
     s = report["summary"]
+    clf = report.get("classifier") or {}
     lines = [
         "# Stage 7 Policy Brain & Helpdesk Evaluation Report",
         "",
-        f"- **Mode**: `{report['mode']}`",
+        f"- **Mode**: `{report['mode']}` (force_model_nodes=`{report.get('force_model_nodes', False)}`)",
         f"- **Timestamp (PKT)**: `{report['timestamp_pkt']}`",
         (
             f"- **Models**: `cheap={report['models']['cheap']}`, "
@@ -574,16 +795,63 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
         "| Metric | Value |",
         "| :--- | :--- |",
         f"| Questions Evaluated | {s['passed']} / {s['total']} ({s['accuracy_pct']:.1f}%) |",
+        f"| Classifier Phrasings | {clf.get('passed', 0)} / {clf.get('total', 0)} ({clf.get('accuracy_pct', 0.0):.1f}%) |",
         f"| Citation Verification Pass Rate | {s['citation_verified']} / {s['total']} ({s['citation_verification_pct']:.1f}%) |",
+        f"| Abstention Accuracy | {s['abstentions_passed']} / {s['abstentions_total']} ({s['abstention_accuracy_pct']:.1f}%) |",
+        f"| Numeric Faithfulness | {s['supported_numeric_claims']} / {s['total_numeric_claims']} ({s['faithfulness_pct']:.1f}%) |",
         f"| Latency (avg / p50 / p95 ms) | {s['avg_latency_ms']:.1f} / {s['p50_latency_ms']:.1f} / {s['p95_latency_ms']:.1f} ms |",
         f"| Tokens (prompt / completion / total) | {s['prompt_tokens']} / {s['completion_tokens']} / {s['total_tokens']} |",
         f"| Estimated Cost (USD) | ${s['total_cost_usd']:.6f} |",
-        "",
-        "## Per-Question Results",
-        "",
-        "| ID | Category | Endpoint | Pass | Citations OK | Abstained | Latency (ms) | Tokens | Notes |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
+        f"| Gate Status | {'PASS' if s['gate_passed'] else 'FAIL'} |",
     ]
+    if s.get("llm_judge") is not None:
+        lj = s["llm_judge"]
+        lines.append(
+            f"| Optional LLM Judge (Real Mode) | {lj['supported']} / {lj['total']} ({lj['pass_pct']:.1f}%) |"
+        )
+
+    route_usage = report.get("route_usage") or {}
+    if route_usage:
+        lines.extend(
+            [
+                "",
+                "## Per-Route Token & Cost Totals",
+                "",
+                "| Route | Calls | Prompt Tokens | Completion Tokens | Total Tokens | Cost (USD) |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for route_name, stats in sorted(route_usage.items()):
+            lines.append(
+                f"| {route_name} | {stats['calls']} | {stats['prompt_tokens']} | "
+                f"{stats['completion_tokens']} | {stats['total_tokens']} | ${stats['cost_usd']:.6f} |"
+            )
+
+    node_timings = report.get("node_timings_summary") or {}
+    if node_timings:
+        lines.extend(
+            [
+                "",
+                "## Per-Node Latency Summary (ms)",
+                "",
+                "| Node | Invocations | p50 (ms) | p95 (ms) |",
+                "| :--- | ---: | ---: | ---: |",
+            ]
+        )
+        for node_name, stats in sorted(node_timings.items()):
+            lines.append(
+                f"| {node_name} | {stats['count']} | {stats['p50_ms']:.2f} | {stats['p95_ms']:.2f} |"
+            )
+
+    lines.extend(
+        [
+            "",
+            "## Per-Question Results",
+            "",
+            "| ID | Category | Endpoint | Pass | Citations OK | Abstained | Latency (ms) | Tokens | Notes |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
+        ]
+    )
     for r in report["results"]:
         pass_badge = "PASS" if r["passed"] else "FAIL"
         cit_badge = "PASS" if r["citations_ok"] else "FAIL"
@@ -592,6 +860,10 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
             f"| {r['id']} | {r['category']} | {r['endpoint']} | {pass_badge} | "
             f"{cit_badge} | {r['abstained']} | {r['latency_ms']:.1f} | {r['total_tokens']} | {notes} |"
         )
+    if s.get("gate_failures"):
+        lines.extend(["", "## Gate Failures", ""])
+        for gf in s["gate_failures"]:
+            lines.append(f"- {gf}")
     lines.append("")
     return "\n".join(lines)
 
@@ -602,13 +874,16 @@ async def run_stage7_eval(
     output_path: Path | str | None = None,
     dataset_path: Path | str | None = None,
     delay_seconds: float | None = None,
+    allow_same_model: bool = False,
+    llm_judge: bool = False,
 ) -> dict[str, Any]:
     """
-    Runs the 18-question Stage 7 Policy Brain + Helpdesk evaluation benchmark and returns
-    structured summary metrics and per-question outcomes.
+    Runs the 18-question Stage 7 Policy Brain + Helpdesk evaluation benchmark and 37-case
+    bilingual classifier suite, returning structured metrics and strict exit-gate status.
     """
     ds_path = Path(dataset_path) if dataset_path else _default_dataset_path()
     dataset = json.loads(ds_path.read_text(encoding="utf-8"))
+    lint_eval_dataset(dataset)
     corpus: list[dict[str, Any]] = list(dataset["corpus"])
     cases: list[dict[str, Any]] = list(dataset["cases"])
     effective_delay = (
@@ -638,9 +913,13 @@ async def run_stage7_eval(
     sandbox: EvalSandboxActors | None = None
     results: list[dict[str, Any]] = []
     resolved_models: dict[str, str] = {}
+    node_samples: dict[str, list[float]] = {}
+    classifier_summary: dict[str, Any] = {}
+    llm_judge_stats = {"total": 0, "supported": 0, "pass_pct": 100.0}
+    trace_start_idx = len(model_gateway.trace_sink.traces)
 
     try:
-        resolved_models = _resolve_and_validate_routes(mode)
+        resolved_models = _resolve_and_validate_routes(mode, allow_same_model=allow_same_model)
         async with mig_factory() as mig_db:
             sandbox = await _provision_eval_sandbox(mig_db, corpus)
 
@@ -649,6 +928,13 @@ async def run_stage7_eval(
         max_retries = len(_REAL_MODE_RETRY_BACKOFFS) if mode == "real" else 0
 
         async with app_factory() as app_db:
+            emp_actor = sandbox.actors["employee"]
+            await set_tenant_context(app_db, str(sandbox.tenant_id), emp_actor.clerk_user_id)
+            classifier_summary = await _run_classifier_benchmark(
+                app_db,
+                actor=emp_actor,
+                fixture_path=_default_classifier_fixture_path(),
+            )
             for idx, case in enumerate(cases, start=1):
                 role_key = str(case.get("actor_role") or "employee")
                 actor = sandbox.actors[role_key]
@@ -659,6 +945,9 @@ async def run_stage7_eval(
                 attempt = 0
                 while True:
                     t0 = time.perf_counter()
+                    turn_node_timings: dict[str, float] = {}
+                    ticket_number: str | None = None
+                    answer_language = str(case.get("expected_language") or "en")
                     try:
                         if endpoint == "helpdesk":
                             await set_tenant_context(
@@ -676,7 +965,11 @@ async def run_stage7_eval(
                             cits = [c.model_dump(mode="json") for c in hd_resp.citations]
                             abstained = not hd_resp.answered
                             answer_text = hd_resp.answer
+                            answer_language = hd_resp.language
                             ticket_id = str(hd_resp.ticket.id) if hd_resp.ticket else None
+                            ticket_number = (
+                                str(hd_resp.ticket.ticket_number) if hd_resp.ticket else None
+                            )
                             tool_calls: list[dict[str, Any]] = []
                             handoff_payload = None
                             prompt_tokens = 0
@@ -709,6 +1002,9 @@ async def run_stage7_eval(
                                 ),
                             )
                             asst = turn.assistant_message
+                            turn_node_timings = dict(turn.telemetry.get("node_timings_ms") or {})
+                            for n_name, n_ms in turn_node_timings.items():
+                                node_samples.setdefault(n_name, []).append(float(n_ms))
                             elapsed_ms = float(
                                 asst.latency_ms
                                 if asst.latency_ms is not None
@@ -717,7 +1013,9 @@ async def run_stage7_eval(
                             cits = [c.model_dump(mode="json") for c in asst.citations]
                             abstained = bool(asst.abstained)
                             answer_text = asst.content
+                            answer_language = asst.language
                             ticket_id = str(asst.ticket_id) if asst.ticket_id else None
+                            ticket_number = asst.ticket_number
                             tool_calls = [t.model_dump(mode="json") for t in asst.tool_calls]
                             handoff_payload = asst.handoff_payload
                             token_usage = asst.token_usage or {}
@@ -761,7 +1059,7 @@ async def run_stage7_eval(
                                 await app_db.rollback()
                             print(
                                 f"[{idx:02d}/{total_cases:02d}] {case['id']} transient "
-                                f"{type(exc).__name__} — retry {attempt}/{max_retries} "
+                                f"{type(exc).__name__} - retry {attempt}/{max_retries} "
                                 f"in {wait_s}s...",
                                 file=sys.stderr,
                                 flush=True,
@@ -771,12 +1069,29 @@ async def run_stage7_eval(
                         raise
 
                 await set_tenant_context(app_db, str(sandbox.tenant_id), actor.clerk_user_id)
-                cit_db_ok, cit_err = await _verify_citations_against_db(
+                cit_db_ok, cit_err, cited_texts = await _verify_citations_against_db(
                     app_db,
                     tenant_id=sandbox.tenant_id,
                     citations=cits,
                     can_view_hr_only=can_hr,
                 )
+
+                ticket_db_ok = True
+                if ticket_id:
+                    tkt_row = (
+                        await app_db.execute(
+                            select(Ticket.id, Ticket.ticket_number).where(
+                                Ticket.tenant_id == sandbox.tenant_id,
+                                Ticket.id == UUID(ticket_id),
+                            )
+                        )
+                    ).first()
+                    ticket_db_ok = tkt_row is not None and (
+                        ticket_number is None or str(tkt_row[1]) == str(ticket_number)
+                    )
+                    if tkt_row is not None and not ticket_number:
+                        ticket_number = str(tkt_row[1])
+
                 passed, failures = _evaluate_case_assertions(
                     case,
                     answer_text=answer_text,
@@ -784,11 +1099,59 @@ async def run_stage7_eval(
                     citations=cits,
                     citations_db_ok=cit_db_ok,
                     ticket_id=ticket_id,
+                    ticket_number=ticket_number,
+                    ticket_db_ok=ticket_db_ok,
+                    answer_language=answer_language,
                     tool_calls=tool_calls,
                     handoff_payload=handoff_payload,
                 )
                 if cit_err and not cit_db_ok and cit_err not in failures:
                     failures.append(cit_err)
+
+                # Faithfulness check using Prompt 3.1 numeric claim verifier
+                supporting_texts = list(cited_texts)
+                if case.get("expected_tool") == "get_my_leave_balance":
+                    bal_rows = (
+                        await app_db.execute(
+                            select(
+                                LeaveBalance.allocated_days,
+                                LeaveBalance.used_days,
+                                LeaveBalance.reserved_days,
+                            ).where(
+                                LeaveBalance.tenant_id == sandbox.tenant_id,
+                                LeaveBalance.employee_id == sandbox.employee_ids[role_key],
+                            )
+                        )
+                    ).all()
+                    for alloc, used, resv in bal_rows:
+                        avail = alloc - used - resv
+                        supporting_texts.append(f"{avail} {alloc} {used} {resv}")
+                elif case.get("expected_handoff") and isinstance(handoff_payload, dict):
+                    supporting_texts.append(json.dumps(handoff_payload, default=str))
+
+                answer_claim_tokens = _extract_numeric_tokens(answer_text or "", is_answer=True)
+                unsupported_claims = (
+                    find_unsupported_numeric_claims(
+                        answer_text or "",
+                        supporting_texts,
+                        question=case["question"],
+                    )
+                    if not abstained and answer_claim_tokens
+                    else []
+                )
+                if unsupported_claims:
+                    passed = False
+                    failures.append(f"unsupported numeric claims: {unsupported_claims}")
+
+                if mode == "real" and llm_judge and not abstained and cited_texts:
+                    llm_judge_stats["total"] += 1
+                    judge_ok, _j_err, _j_usage = await verify_llm_claim_support(
+                        answer=answer_text,
+                        cited_chunks=[{"content": t} for t in cited_texts],
+                        question=case["question"],
+                    )
+                    if judge_ok:
+                        llm_judge_stats["supported"] += 1
 
                 citations_ok = cit_db_ok and (len(cits) >= int(case.get("min_citations", 0)))
                 results.append(
@@ -799,11 +1162,15 @@ async def run_stage7_eval(
                         "passed": passed,
                         "citations_ok": citations_ok,
                         "abstained": abstained,
+                        "expected_abstained": bool(case.get("expected_abstained", False)),
                         "latency_ms": round(elapsed_ms, 2),
+                        "node_timings_ms": turn_node_timings,
                         "prompt_tokens": prompt_tokens,
                         "completion_tokens": completion_tokens,
                         "total_tokens": total_tokens,
                         "cost_usd": round(cost_usd, 6),
+                        "numeric_claims_total": len(answer_claim_tokens),
+                        "unsupported_numeric_claims": len(unsupported_claims),
                         "failures": failures,
                     }
                 )
@@ -832,28 +1199,93 @@ async def run_stage7_eval(
     total = len(results)
     passed_count = sum(1 for r in results if r["passed"])
     cit_ok_count = sum(1 for r in results if r["citations_ok"])
+    abst_cases = [r for r in results if r["expected_abstained"]]
+    abst_passed = sum(1 for r in abst_cases if r["passed"] and r["abstained"])
+    abst_pct = round((abst_passed / len(abst_cases)) * 100.0, 2) if abst_cases else 100.0
+
+    total_claims = sum(int(r["numeric_claims_total"]) for r in results)
+    unsupported_count = sum(int(r["unsupported_numeric_claims"]) for r in results)
+    supported_claims = max(0, total_claims - unsupported_count)
+    faithfulness_pct = (
+        round((supported_claims / total_claims) * 100.0, 2) if total_claims else 100.0
+    )
+
     latencies = [float(r["latency_ms"]) for r in results]
     avg_latency = round(sum(latencies) / total, 2) if total else 0.0
+    p50_latency = _percentile(latencies, 50.0)
+    p95_latency = _percentile(latencies, 95.0)
+    accuracy_pct = round((passed_count / total) * 100.0, 2) if total else 0.0
+    cit_pct = round((cit_ok_count / total) * 100.0, 2) if total else 0.0
+
+    gate_failures: list[str] = []
+    if passed_count != total or total == 0:
+        gate_failures.append(f"eval_cases_failed ({passed_count}/{total})")
+    if classifier_summary.get("passed", 0) != classifier_summary.get("total", 0):
+        gate_failures.append(
+            f"classifier_phrasings_failed ({classifier_summary.get('passed')}/{classifier_summary.get('total')})"
+        )
+    if cit_pct < 100.0:
+        gate_failures.append(f"citation_verification_pct={cit_pct} (< 100.0)")
+    if abst_pct < 90.0:
+        gate_failures.append(f"abstention_accuracy_pct={abst_pct} (< 90.0)")
+    if unsupported_count > 0 or faithfulness_pct < 100.0:
+        gate_failures.append(f"faithfulness_pct={faithfulness_pct} unsupported={unsupported_count}")
+    if mode == "real" and p95_latency > float(settings.POLICY_BRAIN_P95_BUDGET_MS):
+        gate_failures.append(
+            f"p95_latency_ms={p95_latency} (> {settings.POLICY_BRAIN_P95_BUDGET_MS}ms budget)"
+        )
+
+    node_timings_summary = {
+        n_name: {
+            "count": len(vals),
+            "p50_ms": _percentile(vals, 50.0),
+            "p95_ms": _percentile(vals, 95.0),
+        }
+        for n_name, vals in node_samples.items()
+    }
+    route_usage = _aggregate_route_usage(model_gateway.trace_sink.traces[trace_start_idx:])
+
+    llm_judge_out: dict[str, Any] | None = None
+    if mode == "real" and llm_judge:
+        j_tot = llm_judge_stats["total"]
+        j_sup = llm_judge_stats["supported"]
+        llm_judge_out = {
+            "total": j_tot,
+            "supported": j_sup,
+            "pass_pct": round((j_sup / j_tot) * 100.0, 2) if j_tot else 100.0,
+        }
 
     report = {
         "mode": mode,
+        "force_model_nodes": bool(settings.POLICY_BRAIN_FORCE_MODEL_NODES),
         "timestamp_pkt": to_karachi(datetime.now(UTC)).isoformat(),
         "models": resolved_models,
+        "classifier": classifier_summary,
+        "route_usage": route_usage,
+        "node_timings_summary": node_timings_summary,
         "summary": {
             "total": total,
             "passed": passed_count,
-            "accuracy_pct": round((passed_count / total) * 100.0, 2) if total else 0.0,
+            "accuracy_pct": accuracy_pct,
             "citation_verified": cit_ok_count,
-            "citation_verification_pct": (
-                round((cit_ok_count / total) * 100.0, 2) if total else 0.0
-            ),
+            "citation_verification_pct": cit_pct,
+            "abstentions_total": len(abst_cases),
+            "abstentions_passed": abst_passed,
+            "abstention_accuracy_pct": abst_pct,
+            "total_numeric_claims": total_claims,
+            "supported_numeric_claims": supported_claims,
+            "unsupported_numeric_claims": unsupported_count,
+            "faithfulness_pct": faithfulness_pct,
             "avg_latency_ms": avg_latency,
-            "p50_latency_ms": _percentile(latencies, 50.0),
-            "p95_latency_ms": _percentile(latencies, 95.0),
+            "p50_latency_ms": p50_latency,
+            "p95_latency_ms": p95_latency,
             "prompt_tokens": sum(int(r["prompt_tokens"]) for r in results),
             "completion_tokens": sum(int(r["completion_tokens"]) for r in results),
             "total_tokens": sum(int(r["total_tokens"]) for r in results),
             "total_cost_usd": round(sum(float(r["cost_usd"]) for r in results), 6),
+            "llm_judge": llm_judge_out,
+            "gate_passed": len(gate_failures) == 0,
+            "gate_failures": gate_failures,
         },
         "results": results,
     }
@@ -892,6 +1324,16 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Pause in seconds between questions (defaults to 1.5 in real mode, 0.0 in fake mode).",
     )
+    parser.add_argument(
+        "--allow-same-model",
+        action="store_true",
+        help="Allow cheap and strong routes to resolve to the same model in real mode.",
+    )
+    parser.add_argument(
+        "--llm-judge",
+        action="store_true",
+        help="Run optional LLM claim-support judge in real mode (reported separately).",
+    )
     return parser.parse_args()
 
 
@@ -903,9 +1345,13 @@ def main() -> None:
             output_path=args.output,
             dataset_path=args.dataset,
             delay_seconds=args.delay_seconds,
+            allow_same_model=args.allow_same_model,
+            llm_judge=args.llm_judge,
         )
     )
     print(_render_markdown_report(report))
+    if not report["summary"]["gate_passed"]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -86,6 +86,11 @@ _SENSITIVE_ENV_VARS = (
     "STORAGE_ENDPOINT_URL",
     "STORAGE_KMS_KEY_ID",
     "POLICY_PARSE_ISOLATION",
+    "POLICY_BRAIN_FORCE_MODEL_NODES",
+    "LANGFUSE_TRACING_ENABLED",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
 )
 
 
@@ -231,12 +236,52 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
         {"DEBUG": True},
         {"USE_FAKE_INTEGRATIONS": True},
         {"POLICY_PARSE_ISOLATION": "inline"},
+        {"POLICY_BRAIN_FORCE_MODEL_NODES": True},
+        {
+            "LANGFUSE_TRACING_ENABLED": True,
+            "USE_FAKE_INTEGRATIONS": True,
+            "LANGFUSE_PUBLIC_KEY": "pk-lf-test",
+            "LANGFUSE_SECRET_KEY": "sk-lf-test",
+            "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+        },
+        {
+            "LANGFUSE_TRACING_ENABLED": True,
+            "LANGFUSE_PUBLIC_KEY": "",
+            "LANGFUSE_SECRET_KEY": "sk-lf-test",
+            "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+        },
+        {
+            "LANGFUSE_TRACING_ENABLED": True,
+            "LANGFUSE_PUBLIC_KEY": "pk-lf-test",
+            "LANGFUSE_SECRET_KEY": "",
+            "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+        },
+        {
+            "LANGFUSE_TRACING_ENABLED": True,
+            "LANGFUSE_PUBLIC_KEY": "pk-lf-test",
+            "LANGFUSE_SECRET_KEY": "sk-lf-test",
+            "LANGFUSE_BASE_URL": "http://langfuse.internal",
+        },
     ):
         with pytest.raises(ValidationError):
             Settings(
                 _env_file=None,
                 **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, **bad_override},
             )
+
+    # Valid Langfuse config in staging/production passes
+    lf_valid = Settings(
+        _env_file=None,
+        **{
+            **_VALID_PROD_KWARGS,
+            "ENVIRONMENT": env_name,
+            "LANGFUSE_TRACING_ENABLED": True,
+            "LANGFUSE_PUBLIC_KEY": "pk-lf-valid",
+            "LANGFUSE_SECRET_KEY": "sk-lf-valid",
+            "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+        },
+    )
+    assert lf_valid.LANGFUSE_TRACING_ENABLED is True
 
     # AUTH_EMAIL_LINKING_ENABLED=True allowed with explicit startup warning
     with caplog.at_level(logging.WARNING, logger="agentic_hr.config"):

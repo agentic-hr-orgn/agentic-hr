@@ -14,17 +14,19 @@ Executes:
 6. Focused snippet builder returning canonical Stage 7 `PolicyCitation` metadata.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.model_gateway import model_gateway
+from app.core.observability import get_pgvector_capabilities
 from app.core.security import AuthenticatedUserContext
 from app.models.policy_chunk import PolicyChunk
 from app.models.policy_chunk_embedding import PolicyChunkEmbedding
@@ -42,6 +44,8 @@ RRF_K = 60
 RRF_WEIGHT_VECTOR = 0.55
 RRF_WEIGHT_FTS = 0.25
 RRF_WEIGHT_TRGM = 0.20
+
+logger = logging.getLogger("agentic_hr.services.policy_search")
 
 _SAFE_TOKEN_RE = re.compile(r"[\u0600-\u06FFa-z0-9]+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?۔؟])\s+|\n+")
@@ -319,8 +323,23 @@ async def search_policy(
         request=request,
     )
 
-    # Step 3a: Pre-Filtered Vector Cosine Search (HNSW with ef_search=100)
-    await db.execute(sa_text("SET LOCAL hnsw.ef_search = 100"))
+    # Step 3a: Adaptive Vector Cosine Search (exact small-tenant scan OR iterative HNSW)
+    caps = await get_pgvector_capabilities(db)
+    effective_exact_limit = caps.effective_exact_limit(settings.VECTOR_EXACT_SCAN_MAX_ROWS)
+
+    probe_stmt = select(func.count()).select_from(
+        select(literal(1))
+        .select_from(PolicyChunkEmbedding)
+        .where(
+            PolicyChunkEmbedding.tenant_id == tenant_uuid,
+            PolicyChunkEmbedding.model == target_model,
+            PolicyChunkEmbedding.dim == target_dim,
+        )
+        .limit(effective_exact_limit + 1)
+        .subquery()
+    )
+    tenant_vec_probe_count = int((await db.execute(probe_stmt)).scalar() or 0)
+
     dist_col = PolicyChunkEmbedding.embedding.cosine_distance(query_vec).label("cosine_dist")
     vec_stmt = (
         select(PolicyChunk.id, dist_col)
@@ -335,7 +354,78 @@ async def search_policy(
         .order_by(dist_col.asc())
         .limit(candidate_k)
     )
-    vec_rows = (await db.execute(vec_stmt)).all()
+
+    if tenant_vec_probe_count <= effective_exact_limit:
+        search_mode = "exact"
+        vec_query_failed = False
+        await db.execute(sa_text("SET LOCAL enable_indexscan = off"))
+        try:
+            vec_rows = (await db.execute(vec_stmt)).all()
+        except BaseException:
+            vec_query_failed = True
+            raise
+        finally:
+            if not vec_query_failed:
+                await db.execute(sa_text("SET LOCAL enable_indexscan = on"))
+            else:
+                try:
+                    await db.execute(sa_text("SET LOCAL enable_indexscan = on"))
+                except Exception as restore_exc:
+                    logger.debug(
+                        "enable_indexscan restore skipped (%s).", type(restore_exc).__name__
+                    )
+    else:
+        ef_search = max(1, min(1000, int(settings.VECTOR_HNSW_EF_SEARCH)))
+        max_scan_tuples = max(1, int(settings.VECTOR_HNSW_MAX_SCAN_TUPLES))
+        await db.execute(sa_text(f"SET LOCAL hnsw.ef_search = {ef_search}"))
+        if caps.supports_iterative_scan:
+            await db.execute(sa_text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+            await db.execute(sa_text(f"SET LOCAL hnsw.max_scan_tuples = {max_scan_tuples}"))
+            search_mode = "iterative_hnsw"
+        else:
+            search_mode = "hnsw_legacy"
+        raw_vec_rows = (await db.execute(vec_stmt)).all()
+        # Re-sort in Python because hnsw.iterative_scan='relaxed_order' may yield slightly out-of-order tuples.
+        vec_rows = sorted(raw_vec_rows, key=lambda row: (float(row[1]), str(row[0])))
+
+    vector_shortfall = False
+    available_tenant_vectors: int | None = None
+    if len(vec_rows) < candidate_k:
+        vis_cnt_stmt = select(func.count()).select_from(
+            select(literal(1))
+            .select_from(PolicyChunk)
+            .join(PolicyDocument, PolicyChunk.document_id == PolicyDocument.id)
+            .join(PolicyChunkEmbedding, PolicyChunkEmbedding.chunk_id == PolicyChunk.id)
+            .where(
+                *base_filters,
+                PolicyChunkEmbedding.tenant_id == tenant_uuid,
+                PolicyChunkEmbedding.model == target_model,
+                PolicyChunkEmbedding.dim == target_dim,
+            )
+            .limit(candidate_k)
+            .subquery()
+        )
+        available_tenant_vectors = int((await db.execute(vis_cnt_stmt)).scalar() or 0)
+        if len(vec_rows) < min(candidate_k, available_tenant_vectors):
+            vector_shortfall = True
+            logger.warning(
+                "Vector search shortfall detected: tenant_id=%s search_mode=%s returned=%d available=%d candidate_k=%d",
+                str(tenant_uuid),
+                search_mode,
+                len(vec_rows),
+                available_tenant_vectors,
+                candidate_k,
+            )
+
+    search_telemetry: dict[str, Any] = {
+        "search_mode": search_mode,
+        "vector_shortfall": vector_shortfall,
+        "vector_hits": len(vec_rows),
+        "available_tenant_vectors": available_tenant_vectors,
+        "tenant_vector_probe_count": tenant_vec_probe_count,
+        "effective_exact_limit": effective_exact_limit,
+    }
+
     vec_ranks: dict[UUID, int] = {}
     vec_sims: dict[UUID, float] = {}
     for rank_idx, (c_id, cos_dist) in enumerate(vec_rows, start=1):
@@ -401,7 +491,7 @@ async def search_policy(
     # Step 4: Weighted Reciprocal Rank Fusion (RRF, k=60)
     all_chunk_ids = set(vec_ranks.keys()) | set(fts_ranks.keys()) | set(trgm_ranks.keys())
     if not all_chunk_ids:
-        return PolicySearchResponse(
+        empty_resp = PolicySearchResponse(
             query=request.query,
             normalized_query=normalized_query,
             query_language=query_language,
@@ -410,6 +500,8 @@ async def search_policy(
             embedding_model=target_model,
             embedding_dim=target_dim,
         )
+        empty_resp.set_telemetry(search_telemetry)
+        return empty_resp
 
     rrf_scores: dict[UUID, float] = {}
     for c_id in all_chunk_ids:
@@ -498,7 +590,7 @@ async def search_policy(
         for c in reranked
     ]
 
-    return PolicySearchResponse(
+    resp = PolicySearchResponse(
         query=request.query,
         normalized_query=normalized_query,
         query_language=query_language,
@@ -507,3 +599,5 @@ async def search_policy(
         embedding_model=target_model,
         embedding_dim=target_dim,
     )
+    resp.set_telemetry(search_telemetry)
+    return resp

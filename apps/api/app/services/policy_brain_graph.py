@@ -12,6 +12,7 @@ Complies with ADR 002 (Forced RLS), ADR 003/007 (4-Tier Model Routing), ADR 010:
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -24,6 +25,7 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.model_gateway import ModelRoute, model_gateway
+from app.core.observability import langfuse_turn_context, timed_node
 from app.core.untrusted import wrap_untrusted_text
 from app.schemas.chat import (
     ChatLanguage,
@@ -56,7 +58,9 @@ __all__ = [
 from app.services.text_normalizer import detect_prompt_injection_signals, normalize_for_search
 from app.services.ticket_service import TicketService
 
+logger = logging.getLogger("agentic_hr.services.policy_brain_graph")
 AnswerSynthesizerFn = Callable[[dict[str, Any]], Awaitable[PolicyBrainAnswer]]
+_TURN_ENTRY_MIN_REMAINING_SECONDS = 6.0
 
 _PRONOUN_OR_FOLLOWUP_RE = re.compile(
     r"\b(?:it|its|that|this|they|them|their|those|these|more|else|carry\s+forward|"
@@ -177,6 +181,21 @@ class PolicyBrainState(TypedDict, total=False):
     total_tokens: int
     cost_usd: float | None
     started_at: float
+    deadline_at: float
+    deadline_exceeded: bool
+    node_timings_ms: dict[str, float]
+
+
+class _QueryRewriteDraft(BaseModel):
+    """Structured standalone search query emitted by `ModelRoute.CHEAP`."""
+
+    standalone_query: str = Field(..., min_length=1, max_length=450)
+
+
+class _QueryReformulationDraft(BaseModel):
+    """Structured expanded retrieval query emitted by `ModelRoute.CHEAP`."""
+
+    reformulated_query: str = Field(..., min_length=1, max_length=450)
 
 
 class _LLMVerifiedDraft(BaseModel):
@@ -514,7 +533,9 @@ async def classify_policy_brain_intent(
     if route != "policy_rag":
         return route, tool_action, zero_usage
 
-    if not settings.POLICY_BRAIN_LLM_INTENT_ENABLED or settings.USE_FAKE_INTEGRATIONS:
+    if not settings.POLICY_BRAIN_LLM_INTENT_ENABLED or (
+        settings.USE_FAKE_INTEGRATIONS and not settings.POLICY_BRAIN_FORCE_MODEL_NODES
+    ):
         return route, tool_action, zero_usage
 
     try:
@@ -666,7 +687,13 @@ def _synthesize_fake_policy_answer(state: dict[str, Any]) -> PolicyBrainAnswer:
 
     citations: list[CitationItem] = []
     fact_parts: list[str] = []
-    for ch in chunks[:3]:
+    lead_doc_id = chunks[0].get("document_id") if chunks else None
+    scoped_chunks = (
+        [ch for ch in chunks if ch.get("document_id") == lead_doc_id][:3]
+        if lead_doc_id is not None
+        else chunks[:3]
+    )
+    for ch in scoped_chunks:
         clean_content = strip_injection_lines(str(ch.get("content") or ""))
         clean_snippet = strip_injection_lines(str(ch.get("snippet") or clean_content[:260]))
         if not clean_content and not clean_snippet:
@@ -724,6 +751,23 @@ def build_policy_brain_graph(
     Compiles and returns the LangGraph `StateGraph` bound strictly to `toolkit`
     (which carries the authenticated server `RequestContext`).
     """
+
+    def _is_deadline_exceeded(state: PolicyBrainState, node_name: str) -> bool:
+        deadline_at = state.get("deadline_at")
+        if deadline_at is None:
+            return False
+        remaining_s = float(deadline_at) - time.monotonic()
+        if remaining_s < _TURN_ENTRY_MIN_REMAINING_SECONDS:
+            logger.warning(
+                "turn_deadline_exceeded node=%s tenant_id=%s user_id=%s session_id=%s remaining_ms=%.1f",
+                node_name,
+                str(toolkit.ctx.tenant_id),
+                str(toolkit.ctx.user_id),
+                str(state.get("session_id") or ""),
+                round(remaining_s * 1000.0, 1),
+            )
+            return True
+        return False
 
     async def classify_node(state: PolicyBrainState) -> dict[str, Any]:
         question = state["question"].strip()
@@ -997,26 +1041,27 @@ def build_policy_brain_graph(
         if not needs_context:
             return {"standalone_query": question}
 
-        if settings.USE_FAKE_INTEGRATIONS:
+        if settings.USE_FAKE_INTEGRATIONS and not settings.POLICY_BRAIN_FORCE_MODEL_NODES:
             merged = f"{last_user_q} {question}".strip()
             return {"standalone_query": merged[:450]}
 
         history_str = "\n".join(
             f"{m.get('role', 'user')}: {str(m.get('content', ''))[:300]}" for m in history
         )
-        resp = await model_gateway.generate(
+        resp = await model_gateway.structured_output(
+            schema=_QueryRewriteDraft,
             route=ModelRoute.CHEAP,
             system_instruction=(
                 "Rewrite the user's latest follow-up question into a single standalone search query "
-                "using the conversation history. Return ONLY the rewritten query."
+                "using the conversation history."
             ),
             prompt=(
                 f"HISTORY:\n{wrap_untrusted_text(history_str, label='chat_history')}\n\n"
                 f"LATEST_QUESTION:\n{wrap_untrusted_text(question, label='user_question')}"
             ),
-            temperature=0.0,
         )
-        rewritten = str(resp.content).strip() or f"{last_user_q} {question}".strip()
+        draft_rw = cast(_QueryRewriteDraft, resp.content)
+        rewritten = draft_rw.standalone_query.strip() or f"{last_user_q} {question}".strip()
         return {
             "standalone_query": rewritten[:450],
             "prompt_tokens": int(state.get("prompt_tokens") or 0) + resp.usage.prompt_tokens,
@@ -1074,27 +1119,35 @@ def build_policy_brain_graph(
         }
 
     async def reformulate_node(state: PolicyBrainState) -> dict[str, Any]:
+        if _is_deadline_exceeded(state, "reformulate"):
+            return {"deadline_exceeded": True}
+
         attempt = int(state.get("reformulate_count") or 0) + 1
         current_q = (state.get("standalone_query") or state["question"]).strip()
 
-        if settings.USE_FAKE_INTEGRATIONS:
+        if settings.USE_FAKE_INTEGRATIONS and not settings.POLICY_BRAIN_FORCE_MODEL_NODES:
             new_q = _build_bilingual_reformulation(current_q, attempt)
             return {
                 "reformulate_count": attempt,
                 "standalone_query": new_q[:450],
             }
 
-        resp = await model_gateway.generate(
+        resp = await model_gateway.structured_output(
+            schema=_QueryReformulationDraft,
             route=ModelRoute.CHEAP,
             system_instruction=(
                 "Previous policy search returned insufficient matches. Reformulate into a broader "
-                "HR policy keyword search query (include English HR terms if input is Urdu/Roman Urdu). "
-                "Return ONLY the reformulated search query."
+                "HR policy keyword search query (include English HR terms if input is Urdu/Roman Urdu)."
             ),
-            prompt=wrap_untrusted_text(current_q, label="failed_query"),
-            temperature=0.1,
+            prompt=(
+                f"REFORMULATE_ATTEMPT: {attempt}\n"
+                f"{wrap_untrusted_text(current_q, label='failed_query')}"
+            ),
         )
-        new_q = str(resp.content).strip() or _build_bilingual_reformulation(current_q, attempt)
+        draft_ref = cast(_QueryReformulationDraft, resp.content)
+        new_q = draft_ref.reformulated_query.strip() or _build_bilingual_reformulation(
+            current_q, attempt
+        )
         return {
             "reformulate_count": attempt,
             "standalone_query": new_q[:450],
@@ -1107,6 +1160,9 @@ def build_policy_brain_graph(
         }
 
     async def answer_node(state: PolicyBrainState) -> dict[str, Any]:
+        if _is_deadline_exceeded(state, "answer"):
+            return {"deadline_exceeded": True}
+
         verification_error = state.get("verification_error")
         regen_count = int(state.get("regen_count") or 0)
         if verification_error:
@@ -1120,7 +1176,7 @@ def build_policy_brain_graph(
                 "model_tier": "strong",
             }
 
-        if settings.USE_FAKE_INTEGRATIONS:
+        if settings.USE_FAKE_INTEGRATIONS and not settings.POLICY_BRAIN_FORCE_MODEL_NODES:
             ans_obj = _synthesize_fake_policy_answer(dict(state))
             return {
                 "regen_count": regen_count,
@@ -1470,9 +1526,20 @@ def build_policy_brain_graph(
     def route_after_grade(state: PolicyBrainState) -> str:
         if state.get("relevant_chunks"):
             return "answer"
-        if int(state.get("reformulate_count") or 0) < 2:
+        max_reformulations = max(0, int(settings.POLICY_BRAIN_MAX_REFORMULATIONS))
+        if int(state.get("reformulate_count") or 0) < max_reformulations:
             return "reformulate"
         return "abstain"
+
+    def route_after_reformulate(state: PolicyBrainState) -> str:
+        if state.get("deadline_exceeded"):
+            return "abstain"
+        return "retrieve"
+
+    def route_after_answer(state: PolicyBrainState) -> str:
+        if state.get("deadline_exceeded"):
+            return "abstain"
+        return "verify"
 
     def route_after_verify(state: PolicyBrainState) -> str:
         err = state.get("verification_error")
@@ -1485,17 +1552,17 @@ def build_policy_brain_graph(
         return "abstain"
 
     graph = StateGraph(PolicyBrainState)
-    graph.add_node("classify", classify_node)
-    graph.add_node("tools", tools_node)
-    graph.add_node("handoff_leave", handoff_leave_node)
-    graph.add_node("rewrite", rewrite_node)
-    graph.add_node("retrieve", retrieve_node)
-    graph.add_node("grade", grade_node)
-    graph.add_node("reformulate", reformulate_node)
-    graph.add_node("answer", answer_node)
-    graph.add_node("verify", verify_node)
-    graph.add_node("abstain", abstain_node)
-    graph.add_node("respond", respond_node)
+    graph.add_node("classify", timed_node("classify", classify_node))
+    graph.add_node("tools", timed_node("tools", tools_node))
+    graph.add_node("handoff_leave", timed_node("handoff_leave", handoff_leave_node))
+    graph.add_node("rewrite", timed_node("rewrite", rewrite_node))
+    graph.add_node("retrieve", timed_node("retrieve", retrieve_node))
+    graph.add_node("grade", timed_node("grade", grade_node))
+    graph.add_node("reformulate", timed_node("reformulate", reformulate_node))
+    graph.add_node("answer", timed_node("answer", answer_node))
+    graph.add_node("verify", timed_node("verify", verify_node))
+    graph.add_node("abstain", timed_node("abstain", abstain_node))
+    graph.add_node("respond", timed_node("respond", respond_node))
 
     graph.add_edge(START, "classify")
     graph.add_conditional_edges(
@@ -1521,8 +1588,22 @@ def build_policy_brain_graph(
             "abstain": "abstain",
         },
     )
-    graph.add_edge("reformulate", "retrieve")
-    graph.add_edge("answer", "verify")
+    graph.add_conditional_edges(
+        "reformulate",
+        route_after_reformulate,
+        {
+            "retrieve": "retrieve",
+            "abstain": "abstain",
+        },
+    )
+    graph.add_conditional_edges(
+        "answer",
+        route_after_answer,
+        {
+            "verify": "verify",
+            "abstain": "abstain",
+        },
+    )
     graph.add_conditional_edges(
         "verify",
         route_after_verify,
@@ -1549,15 +1630,31 @@ async def run_policy_brain_turn(
 ) -> dict[str, Any]:
     """Convenience runner executing the compiled Policy Brain `StateGraph` and measuring latency."""
     started = time.perf_counter()
+    deadline_at = time.monotonic() + float(settings.POLICY_BRAIN_TURN_DEADLINE_SECONDS)
     compiled = build_policy_brain_graph(toolkit, answer_synthesizer=answer_synthesizer)
     initial_state: PolicyBrainState = {
         "question": question,
         "history": list(history or [])[-6:],
         "session_id": session_id,
         "started_at": started,
+        "deadline_at": deadline_at,
+        "deadline_exceeded": False,
+        "node_timings_ms": {},
     }
     if language is not None:
         initial_state["language"] = language
-    final_state = await compiled.ainvoke(initial_state)
+    async with langfuse_turn_context(
+        tenant_id=str(toolkit.ctx.tenant_id),
+        user_id=str(toolkit.ctx.user_id),
+        session_id=session_id,
+        metadata={
+            "language": language or "auto",
+            "topic_tag": "policy_brain",
+        },
+    ) as run_config:
+        if run_config:
+            final_state = await compiled.ainvoke(initial_state, config=run_config)
+        else:
+            final_state = await compiled.ainvoke(initial_state)
     final_state["latency_ms"] = max(1, round((time.perf_counter() - started) * 1000))
     return dict(final_state)

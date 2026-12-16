@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app.schemas.stage7_common import (
     ChatLanguage,
@@ -149,6 +149,15 @@ class ChatTurnResponse(BaseModel):
     session_id: UUID
     user_message: ChatMessageResponse
     assistant_message: ChatMessageResponse
+    _telemetry: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @property
+    def telemetry(self) -> dict[str, Any]:
+        """Internal per-turn diagnostics (node timings, deadline flag) excluded from OpenAPI."""
+        return dict(self._telemetry)
+
+    def set_telemetry(self, telemetry: dict[str, Any]) -> None:
+        self._telemetry = dict(telemetry)
 
 
 class AskHRRequest(BaseModel):
