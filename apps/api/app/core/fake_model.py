@@ -509,6 +509,7 @@ class FakeFaultConfig:
     permanent_error_countdown: int = 0
     simulate_repair_success: bool = False
     simulate_repair_failure: bool = False
+    simulate_wrong_number_draft: bool = False
     fail_private_route: bool = False
     custom_responses: dict[str, str] = field(default_factory=dict)
 
@@ -549,6 +550,10 @@ class FakeModelProvider:
     def set_simulate_repair_failure(self, enabled: bool = True) -> None:
         """Both initial and repair responses return invalid JSON/schema."""
         self.faults.simulate_repair_failure = enabled
+
+    def set_simulate_wrong_number_draft(self, enabled: bool = True) -> None:
+        """Forces `_LLMVerifiedDraft` to emit an unsupported fabricated number ('30') with a valid citation."""
+        self.faults.simulate_wrong_number_draft = enabled
 
     def register_response(self, keyword: str, response: str) -> None:
         """Registers a deterministic response triggered when keyword is found in the prompt."""
@@ -656,6 +661,16 @@ class FakeModelProvider:
                 if schema:
                     if schema.__name__ == "LeaveIntakeExtraction":
                         output = self._parse_leave_intake_prompt(prompt)
+                    elif schema.__name__ == "_IntentDecision":
+                        output = self._parse_intent_decision_prompt(prompt)
+                    elif schema.__name__ == "_QueryRewriteDraft":
+                        output = self._parse_query_rewrite_prompt(prompt)
+                    elif schema.__name__ == "_BatchChunkGrades":
+                        output = self._parse_batch_chunk_grades_prompt(prompt)
+                    elif schema.__name__ == "_QueryReformulationDraft":
+                        output = self._parse_query_reformulation_prompt(prompt)
+                    elif schema.__name__ == "_LLMVerifiedDraft":
+                        output = self._parse_llm_verified_draft_prompt(prompt)
                     else:
                         output = self._synthesize_schema(schema)
                 else:
@@ -868,6 +883,207 @@ class FakeModelProvider:
             "clarifying_question": None,
         }
         return json.dumps(payload)
+
+    @staticmethod
+    def _extract_untrusted_blocks(prompt: str) -> list[str]:
+        """
+        Extracts payloads wrapped by `wrap_untrusted_text(...)` after `INPUT:`
+        (note `untrusted.py` normalizes custom labels to `document` unless allowlisted).
+        """
+        body = prompt.split("\nINPUT:\n", 1)[1] if "\nINPUT:\n" in prompt else prompt
+        pattern = re.compile(
+            r"--- BEGIN UNTRUSTED DATA \([A-Z0-9_]+\) ---.*?"
+            r"<untrusted_[a-zA-Z0-9_]+>\n(.*?)\n</untrusted_[a-zA-Z0-9_]+>\n"
+            r"--- END UNTRUSTED DATA \([A-Z0-9_]+\) ---",
+            re.DOTALL,
+        )
+        return [m.group(1).strip() for m in pattern.finditer(body)]
+
+    @classmethod
+    def _parse_intent_decision_prompt(cls, prompt: str) -> str:
+        _ = prompt
+        return json.dumps(
+            {
+                "intent": "policy_rag",
+                "confidence": 0.92,
+                "mentions_other_person": False,
+            }
+        )
+
+    @classmethod
+    def _parse_query_rewrite_prompt(cls, prompt: str) -> str:
+        blocks = cls._extract_untrusted_blocks(prompt)
+        history_block = blocks[0] if len(blocks) >= 1 else ""
+        latest_q = blocks[1] if len(blocks) >= 2 else (blocks[0] if blocks else "")
+        user_lines = [
+            line[len("user:") :].strip()
+            for line in history_block.splitlines()
+            if line.lower().startswith("user:")
+        ]
+        last_user_q = user_lines[-1] if user_lines else ""
+        merged = f"{last_user_q} {latest_q}".strip() or latest_q or "hr policy"
+        return json.dumps({"standalone_query": merged[:450]})
+
+    @classmethod
+    def _parse_query_reformulation_prompt(cls, prompt: str) -> str:
+        from app.services.policy_brain_graph import _build_bilingual_reformulation
+
+        blocks = cls._extract_untrusted_blocks(prompt)
+        failed_q = blocks[0] if blocks else "hr policy"
+        attempt_match = re.search(r"REFORMULATE_ATTEMPT:\s*(\d+)", prompt)
+        attempt = int(attempt_match.group(1)) if attempt_match else 1
+        reformulated = _build_bilingual_reformulation(failed_q, attempt) or failed_q
+        return json.dumps({"reformulated_query": reformulated[:450]})
+
+    @classmethod
+    def _parse_batch_chunk_grades_prompt(cls, prompt: str) -> str:
+        from app.services.policy_brain_grader import _deterministic_grade_chunk
+
+        lang_match = re.search(r"QUESTION_LANGUAGE:\s*([a-z_]+)", prompt)
+        language = lang_match.group(1) if lang_match else "en"
+        blocks = cls._extract_untrusted_blocks(prompt)
+        query = blocks[0] if blocks else ""
+        chunk_blocks = [b for b in blocks[1:] if "chunk_id=" in b]
+        grades_out: list[dict[str, Any]] = []
+        for block in chunk_blocks:
+            cid = ""
+            title = ""
+            section = ""
+            content_lines: list[str] = []
+            in_content = False
+            for line in block.splitlines():
+                if not in_content and line.startswith("chunk_id="):
+                    cid = line[len("chunk_id=") :].strip()
+                elif not in_content and line.startswith("title="):
+                    title = line[len("title=") :].strip()
+                elif not in_content and line.startswith("section="):
+                    section = line[len("section=") :].strip()
+                elif not in_content and line.startswith("content="):
+                    in_content = True
+                    content_lines.append(line[len("content=") :])
+                elif in_content:
+                    content_lines.append(line)
+            if not cid:
+                continue
+            verdict = _deterministic_grade_chunk(
+                query,
+                {
+                    "chunk_id": cid,
+                    "title": title,
+                    "section": section,
+                    "content": "\n".join(content_lines),
+                    "score": 0.20,
+                    "fts_rank": None,
+                },
+                language=language,
+                original_question=query,
+            )
+            grades_out.append(verdict.model_dump())
+        return json.dumps({"grades": grades_out})
+
+    def _parse_llm_verified_draft_prompt(self, prompt: str) -> str:
+        from app.services.policy_brain_graph import strip_injection_lines
+
+        lang_match = re.search(r"TARGET_LANGUAGE:\s*([a-z_]+)", prompt)
+        language = lang_match.group(1) if lang_match else "en"
+        blocks = self._extract_untrusted_blocks(prompt)
+        chunk_blocks = [b for b in blocks if "chunk_id=" in b and "document_id=" in b]
+        parsed_chunks: list[dict[str, str]] = []
+        for block in chunk_blocks:
+            cid = ""
+            did = ""
+            title = ""
+            section = ""
+            content_lines: list[str] = []
+            in_content = False
+            for line in block.splitlines():
+                if not in_content and line.startswith("chunk_id="):
+                    cid = line[len("chunk_id=") :].strip()
+                elif not in_content and line.startswith("document_id="):
+                    did = line[len("document_id=") :].strip()
+                elif not in_content and line.startswith("title="):
+                    title = re.sub(r"\s*\(v\d+\)\s*$", "", line[len("title=") :].strip())
+                elif not in_content and line.startswith("section="):
+                    section = line[len("section=") :].strip()
+                elif not in_content and line.startswith("page="):
+                    continue
+                elif not in_content and line.startswith("content="):
+                    in_content = True
+                    content_lines.append(line[len("content=") :])
+                elif in_content:
+                    content_lines.append(line)
+            if cid:
+                parsed_chunks.append(
+                    {
+                        "chunk_id": cid,
+                        "document_id": did,
+                        "title": title,
+                        "section": section,
+                        "content": "\n".join(content_lines),
+                    }
+                )
+
+        if not parsed_chunks:
+            return json.dumps(
+                {
+                    "answer": "Insufficient verified policy evidence.",
+                    "abstained": True,
+                    "cited_chunk_ids": [],
+                    "topic_tag": "general_hr",
+                }
+            )
+
+        if self.faults.simulate_wrong_number_draft:
+            return json.dumps(
+                {
+                    "answer": (
+                        "According to published company policy: employees receive "
+                        "30 paid annual leave days and 999 special bonus days."
+                    ),
+                    "abstained": False,
+                    "cited_chunk_ids": [parsed_chunks[0]["chunk_id"]],
+                    "topic_tag": "leave_policy",
+                }
+            )
+
+        lead_doc_id = parsed_chunks[0]["document_id"]
+        scoped = [c for c in parsed_chunks if c["document_id"] == lead_doc_id][:3]
+        fact_parts: list[str] = []
+        cited_ids: list[str] = []
+        for ch in scoped:
+            clean_content = strip_injection_lines(ch["content"])
+            if not clean_content:
+                continue
+            cited_ids.append(ch["chunk_id"])
+            fact_parts.append(
+                f"{ch['title']} ({ch['section'] or 'General'}): {clean_content[:360]}"
+            )
+
+        if not cited_ids:
+            return json.dumps(
+                {
+                    "answer": "Insufficient verified policy evidence.",
+                    "abstained": True,
+                    "cited_chunk_ids": [],
+                    "topic_tag": "general_hr",
+                }
+            )
+
+        joined_facts = " | ".join(fact_parts)
+        if language == "ur":
+            ans_text = f"منظور شدہ پالیسی کے مطابق: {joined_facts}"
+        elif language == "roman_ur":
+            ans_text = f"Manzoor shuda company policy ke mutabiq: {joined_facts}"
+        else:
+            ans_text = f"According to published company policy: {joined_facts}"
+        return json.dumps(
+            {
+                "answer": ans_text,
+                "abstained": False,
+                "cited_chunk_ids": cited_ids,
+                "topic_tag": None,
+            }
+        )
 
     def _synthesize_schema(self, schema: type[BaseModel]) -> str:
         """Dynamically synthesizes a 100% valid JSON payload conforming to any Pydantic model."""

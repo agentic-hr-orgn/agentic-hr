@@ -4,10 +4,10 @@ Retrieval-only scope in Stage 5 (ADR 008): no `/ask` LLM synthesis until Stage 7
 """
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class PolicyCitation(BaseModel):
@@ -62,3 +62,12 @@ class PolicySearchResponse(BaseModel):
     hits: list[PolicySearchHit]
     embedding_model: str
     embedding_dim: int
+    _telemetry: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @property
+    def telemetry(self) -> dict[str, Any]:
+        """Internal retrieval diagnostics excluded from public OpenAPI JSON serialization."""
+        return dict(self._telemetry)
+
+    def set_telemetry(self, telemetry: dict[str, Any]) -> None:
+        self._telemetry = dict(telemetry)

@@ -24,6 +24,7 @@ from sqlalchemy import and_, desc, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import AuthenticatedUserContext
 from app.db.session import AsyncSessionLocal
 from app.models.chat import AnswerFeedback, ChatMessage, ChatSession
@@ -374,11 +375,18 @@ class ChatService:
         await db.commit()
         await set_tenant_context(db, actor.tenant_id, actor.clerk_user_id)
 
-        return ChatTurnResponse(
+        turn_resp = ChatTurnResponse(
             session_id=sess_id,
             user_message=user_msg_resp,
             assistant_message=asst_msg_resp,
         )
+        turn_resp.set_telemetry(
+            {
+                "node_timings_ms": dict(graph_state.get("node_timings_ms") or {}),
+                "deadline_exceeded": bool(graph_state.get("deadline_exceeded", False)),
+            }
+        )
+        return turn_resp
 
     @staticmethod
     async def stream_message_events(
@@ -434,12 +442,16 @@ class ChatService:
                     start_ticket_workflow=payload.start_workflow,
                 )
                 compiled = build_policy_brain_graph(toolkit)
+                deadline_at = time.monotonic() + float(settings.POLICY_BRAIN_TURN_DEADLINE_SECONDS)
                 graph_state: dict[str, Any] = {
                     "question": clean_text,
                     "history": recent_history,
                     "session_id": str(session_id),
                     "language": user_lang,
                     "started_at": started,
+                    "deadline_at": deadline_at,
+                    "deadline_exceeded": False,
+                    "node_timings_ms": {},
                 }
                 initial_input: PolicyBrainState = {
                     "question": clean_text,
@@ -447,6 +459,9 @@ class ChatService:
                     "session_id": str(session_id),
                     "language": user_lang,
                     "started_at": started,
+                    "deadline_at": deadline_at,
+                    "deadline_exceeded": False,
+                    "node_timings_ms": {},
                 }
 
                 async for update in compiled.astream(initial_input, stream_mode="updates"):

@@ -99,6 +99,12 @@ class Settings(BaseSettings):
     MODEL_GATEWAY_MAX_RETRIES: int = 2
     MODEL_GATEWAY_RETRY_BASE_DELAY: float = 0.5
     LANGFUSE_TRACING_ENABLED: bool = False
+    LANGFUSE_SAMPLE_RATE: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    # Stage 5 / Sprint 3.4 (P1-02): Multi-Tenant Vector Recall & HNSW Tuning
+    VECTOR_HNSW_EF_SEARCH: int = Field(default=100, ge=1, le=1000)
+    VECTOR_HNSW_MAX_SCAN_TUPLES: int = Field(default=20000, ge=100)
+    VECTOR_EXACT_SCAN_MAX_ROWS: int = Field(default=5000, ge=0)
 
     # API Keys & Third-party integrations
     GROQ_API_KEY: str | None = None
@@ -164,10 +170,14 @@ class Settings(BaseSettings):
     STORAGE_ENCRYPT_IDENTITY_DOCS: bool = True
     STORAGE_ENCRYPT_ALL_EMPLOYEE_DOCS: bool = False
 
-    # Sprint 3 (P1-05, P1-09, P2-12): Policy Brain Verifier, Classifier & Abstention Ticket Cap
+    # Sprint 3 (P1-05, P1-09, P2-12, P2-11): Policy Brain Verifier, Classifier, Flood Guard & Budgets
     POLICY_BRAIN_LLM_SUPPORT_CHECK_ENABLED: bool = False
     POLICY_BRAIN_LLM_INTENT_ENABLED: bool = True
     POLICY_BRAIN_MAX_AUTO_TICKETS_PER_HOUR: int = Field(default=5, ge=0)
+    POLICY_BRAIN_P95_BUDGET_MS: int = Field(default=20000, ge=1000)
+    POLICY_BRAIN_TURN_DEADLINE_SECONDS: int = Field(default=30, ge=1)
+    POLICY_BRAIN_MAX_REFORMULATIONS: int = Field(default=2, ge=0, le=5)
+    POLICY_BRAIN_FORCE_MODEL_NODES: bool = False
 
     @field_validator("ENVIRONMENT", mode="before")
     @classmethod
@@ -302,6 +312,43 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "TEMPORAL_ADDRESS must be non-empty in staging/production environments."
                 )
+            if self.POLICY_BRAIN_FORCE_MODEL_NODES:
+                raise ValueError(
+                    "POLICY_BRAIN_FORCE_MODEL_NODES=true is strictly forbidden in staging/production environments."
+                )
+            if self.LANGFUSE_TRACING_ENABLED:
+                if self.USE_FAKE_INTEGRATIONS:
+                    raise ValueError(
+                        "LANGFUSE_TRACING_ENABLED=true is strictly forbidden when USE_FAKE_INTEGRATIONS=true in staging/production."
+                    )
+                if (
+                    not self.LANGFUSE_PUBLIC_KEY
+                    or not self.LANGFUSE_PUBLIC_KEY.strip()
+                    or "<" in self.LANGFUSE_PUBLIC_KEY
+                    or ">" in self.LANGFUSE_PUBLIC_KEY
+                ):
+                    raise ValueError(
+                        "LANGFUSE_PUBLIC_KEY must be non-empty (no placeholders) when LANGFUSE_TRACING_ENABLED=true in staging/production."
+                    )
+                if (
+                    not self.LANGFUSE_SECRET_KEY
+                    or not self.LANGFUSE_SECRET_KEY.strip()
+                    or "<" in self.LANGFUSE_SECRET_KEY
+                    or ">" in self.LANGFUSE_SECRET_KEY
+                ):
+                    raise ValueError(
+                        "LANGFUSE_SECRET_KEY must be non-empty (no placeholders) when LANGFUSE_TRACING_ENABLED=true in staging/production."
+                    )
+                lf_url = (self.LANGFUSE_BASE_URL or "").strip()
+                if (
+                    not lf_url.startswith("https://")
+                    or not urlparse(lf_url).netloc
+                    or "<" in lf_url
+                    or ">" in lf_url
+                ):
+                    raise ValueError(
+                        "LANGFUSE_BASE_URL must use https:// with a valid host when LANGFUSE_TRACING_ENABLED=true in staging/production."
+                    )
             if self.USE_FAKE_INTEGRATIONS:
                 raise ValueError(
                     "USE_FAKE_INTEGRATIONS=true is strictly forbidden when ENVIRONMENT=production or staging."

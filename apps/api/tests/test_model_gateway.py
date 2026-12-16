@@ -628,3 +628,44 @@ async def test_22_reasoning_route_and_repair_wrapping(
     repair_prompt = fake_model_provider.call_history[-1]["prompt"]
     assert "<untrusted_document>" in repair_prompt
     assert "</untrusted_document>" in repair_prompt
+
+
+@pytest.mark.asyncio
+async def test_22_model_gateway_emits_langfuse_5_otel_spans_when_enabled(
+    fast_gateway: ModelGateway,
+) -> None:
+    """
+    Verifies Langfuse 5.2.0 `start_as_current_observation` telemetry in `ModelGateway`
+    alongside `InMemoryTraceSink`, ensuring zero prompt/output leakage.
+    """
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from app.core.observability import build_langfuse_client, reset_observability_for_tests
+
+    exporter = InMemorySpanExporter()
+    client = build_langfuse_client(
+        span_exporter=exporter,
+        public_key="pk-lf-mg-test",
+        secret_key="sk-lf-mg-test",
+        sample_rate=1.0,
+        force_enable=True,
+    )
+    assert client is not None
+    try:
+        fast_gateway.trace_sink.clear()
+        resp = await fast_gateway.structured_output(
+            schema=CandidateEvaluation,
+            prompt="CANARY_SALARY_CONFIDENTIAL_420000",
+            route=ModelRoute.CHEAP,
+        )
+        assert isinstance(resp.content, CandidateEvaluation)
+        assert len(fast_gateway.trace_sink.traces) == 1
+        client.flush()
+        spans = exporter.get_finished_spans()
+        assert len(spans) == 1
+        attrs = dict(spans[0].attributes or {})
+        assert spans[0].name == "model_gateway.structured_output"
+        assert attrs.get("langfuse.observation.type") == "generation"
+        assert "CANARY_SALARY_CONFIDENTIAL_420000" not in str(attrs)
+    finally:
+        reset_observability_for_tests()

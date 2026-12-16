@@ -26,6 +26,7 @@ from temporalio.client import (
 from temporalio.worker import Worker
 
 from app.core.config import settings
+from app.core.observability import flush_and_shutdown_observability
 from app.db.session import AsyncSessionLocal
 from app.services.outbox_publisher import OutboxPublisherWorker
 from app.workflows import (
@@ -417,6 +418,7 @@ async def run_worker() -> None:
         pass
     finally:
         await outbox_worker.stop()
+        await asyncio.to_thread(flush_and_shutdown_observability, 5.0)
         logger.info("Temporal and Outbox workers shut down cleanly.")
 
 

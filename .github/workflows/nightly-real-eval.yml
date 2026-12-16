@@ -1,0 +1,125 @@
+name: Nightly Real-Model Stage 7 Eval
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-real-eval:
+    name: Real-Model Stage 7 Quality & Latency Gate (${{ matrix.strong_model_id }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - strong_model_provider: gemini
+            strong_model_id: gemini-3.8-flash
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ephemeral-nightly
+          POSTGRES_DB: agentic_hr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agentic_hr"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ENVIRONMENT: test
+      USE_FAKE_INTEGRATIONS: "false"
+      POLICY_BRAIN_FORCE_MODEL_NODES: "false"
+      CLERK_ISSUER: https://clerk.nightly.agentic-hr.local
+      CLERK_JWKS_URL: https://clerk.nightly.agentic-hr.local/.well-known/jwks.json
+      REDIS_URL: redis://localhost:6379/0
+      CHEAP_MODEL_PROVIDER: gemini
+      CHEAP_MODEL_ID: gemini-3.5-flash-lite
+      STRONG_MODEL_PROVIDER: ${{ matrix.strong_model_provider }}
+      STRONG_MODEL_ID: ${{ matrix.strong_model_id }}
+      EMBEDDING_MODEL: gemini-embedding-001
+      POLICY_BRAIN_P95_BUDGET_MS: "20000"
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      CHEAP_MODEL_API_KEY: ${{ secrets.CHEAP_MODEL_API_KEY }}
+      STRONG_MODEL_API_KEY: ${{ secrets.STRONG_MODEL_API_KEY }}
+      EMBEDDING_MODEL_API_KEY: ${{ secrets.EMBEDDING_MODEL_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      FIELD_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      FIELD_ENCRYPTION_KEY_ID: "nightly-eval-kek-v1"
+      CI: "true"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Install Python Dependencies
+        run: uv sync
+
+      - name: Bootstrap Ephemeral CI Credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          if [ -z "${SVC_PG_PW}" ]; then
+            echo "ERROR: Failed to extract POSTGRES_PASSWORD from postgres service container." >&2
+            exit 1
+          fi
+          echo "::add-mask::${SVC_PG_PW}"
+          export POSTGRES_PASSWORD="${SVC_PG_PW}"
+          while IFS= read -r line; do
+            [ -z "${line}" ] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -n "${val}" ]; then
+              echo "::add-mask::${val}"
+            fi
+            echo "${key}=${val}" >> "${GITHUB_ENV}"
+          done < <(uv run python scripts/bootstrap_env.py --ci)
+
+      - name: Apply Alembic Migrations & Provision DB Roles
+        run: |
+          cd apps/api
+          uv run alembic upgrade head
+          cd ../..
+          uv run --package agentic-hr-api python scripts/provision_db_roles.py
+
+      - name: Run Real-Model Stage 7 Evaluation Gate
+        run: |
+          cd apps/api
+          uv run python -m app.evals.run_stage7_eval --mode real --output ../../eval-real.md
+
+      - name: Upload Nightly Real Eval Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-stage7-eval-${{ matrix.strong_model_id }}
+          path: eval-real.md

@@ -29,6 +29,7 @@ os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 from app.core.config import settings
 from app.core.fake_model import fake_model_provider, l2_normalize
+from app.core.observability import observe_gateway_call
 from app.core.untrusted import wrap_untrusted_text
 
 EmbeddingTaskType = Literal["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]
@@ -200,31 +201,6 @@ class ModelGateway:
         )  # Default 2 retries (3 attempts total)
         self.base_delay = settings.MODEL_GATEWAY_RETRY_BASE_DELAY
         self.trace_sink = InMemoryTraceSink()
-        self._langfuse_client = None
-        self._init_langfuse()
-
-    def _init_langfuse(self) -> None:
-        """
-        Initializes Langfuse client ONLY when explicitly enabled and not in fake mode.
-        When USE_FAKE_INTEGRATIONS is True, strictly uses InMemoryTraceSink to prevent network calls.
-        """
-        if settings.USE_FAKE_INTEGRATIONS or not settings.LANGFUSE_TRACING_ENABLED:
-            self._langfuse_client = None
-            return
-
-        if settings.LANGFUSE_PUBLIC_KEY:
-            try:
-                from langfuse import Langfuse
-
-                self._langfuse_client = Langfuse(
-                    public_key=settings.LANGFUSE_PUBLIC_KEY,
-                    secret_key=settings.LANGFUSE_SECRET_KEY,
-                    host=settings.LANGFUSE_BASE_URL,
-                )
-                logger.info("Langfuse monitoring client initialized.")
-            except Exception as exc:
-                logger.warning(f"Failed to initialize Langfuse: {exc}")
-                self._langfuse_client = None
 
     def resolve_route(self, route: str | ModelRoute) -> tuple[str, str, str | None, str | None]:
         """
@@ -387,25 +363,47 @@ class ModelGateway:
         total_retries = 0
         start_time = time.perf_counter()
 
-        for batch in batches:
-            batch_vecs, retries = await self._embed_batch_with_retries(
-                batch=batch,
-                task_type=task_type,
-                model=resolved_model,
-                dim=dim,
-                provider=provider,
-            )
-            total_retries += retries
-            for raw_vec in batch_vecs:
-                if len(raw_vec) != dim:
-                    raise ModelProviderError(
-                        f"Embedding dimension mismatch: expected {dim}, got {len(raw_vec)}."
-                    )
-                norm_vec = l2_normalize(raw_vec)
-                all_embeddings.append(norm_vec)
+        with observe_gateway_call(
+            name="model_gateway.embed_texts",
+            as_type="embedding",
+            model=resolved_model,
+            metadata={
+                "route": route_str or "embedding",
+                "model_id": resolved_model,
+                "provider": provider,
+            },
+        ) as obs:
+            for batch in batches:
+                batch_vecs, retries = await self._embed_batch_with_retries(
+                    batch=batch,
+                    task_type=task_type,
+                    model=resolved_model,
+                    dim=dim,
+                    provider=provider,
+                )
+                total_retries += retries
+                for raw_vec in batch_vecs:
+                    if len(raw_vec) != dim:
+                        raise ModelProviderError(
+                            f"Embedding dimension mismatch: expected {dim}, got {len(raw_vec)}."
+                        )
+                    norm_vec = l2_normalize(raw_vec)
+                    all_embeddings.append(norm_vec)
 
-        latency_ms = (time.perf_counter() - start_time) * 1000.0
-        token_estimate = sum(max(1, len(t.split()) * 2) for t in texts)
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
+            token_estimate = sum(max(1, len(t.split()) * 2) for t in texts)
+            obs.record_success(
+                model=resolved_model,
+                usage_details={"input": token_estimate, "output": 0, "total": token_estimate},
+                metadata={
+                    "route": route_str or "embedding",
+                    "model_id": resolved_model,
+                    "provider": provider,
+                    "latency_ms": round(latency_ms, 2),
+                    "retry_count": total_retries,
+                    "status": "success",
+                },
+            )
 
         # Record privacy-preserving usage-only telemetry (zero raw text logged)
         self.trace_sink.trace(
@@ -568,25 +566,53 @@ class ModelGateway:
         temperature: float = 0.2,
     ) -> ModelResponse[str]:
         """Executes a plain-text model generation with bounded retries."""
+        route_name = str(route.value if isinstance(route, ModelRoute) else route)
         provider, model_id, api_key, endpoint = self.resolve_route(route)
         full_prompt = (
             f"System: {system_instruction}\nUser: {prompt}" if system_instruction else prompt
         )
 
-        content, usage, latency_ms, cost_usd, retries = await self._execute_with_retries(
-            prompt=full_prompt,
-            route=str(route.value if isinstance(route, ModelRoute) else route),
-            provider=provider,
-            model_id=model_id,
-            api_key=api_key,
-            endpoint=endpoint,
-            temperature=temperature,
-            system_instruction=system_instruction,
-            user_prompt=prompt if system_instruction else None,
-        )
+        with observe_gateway_call(
+            name="model_gateway.generate",
+            as_type="generation",
+            model=model_id,
+            metadata={
+                "route": route_name,
+                "model_id": model_id,
+                "provider": provider,
+            },
+        ) as obs:
+            content, usage, latency_ms, cost_usd, retries = await self._execute_with_retries(
+                prompt=full_prompt,
+                route=route_name,
+                provider=provider,
+                model_id=model_id,
+                api_key=api_key,
+                endpoint=endpoint,
+                temperature=temperature,
+                system_instruction=system_instruction,
+                user_prompt=prompt if system_instruction else None,
+            )
+            obs.record_success(
+                model=model_id,
+                usage_details={
+                    "input": usage.prompt_tokens,
+                    "output": usage.completion_tokens,
+                    "total": usage.total_tokens,
+                },
+                cost_usd=cost_usd,
+                metadata={
+                    "route": route_name,
+                    "model_id": model_id,
+                    "provider": provider,
+                    "latency_ms": round(latency_ms, 2),
+                    "retry_count": retries,
+                    "status": "success",
+                },
+            )
 
         self._record_trace(
-            route=str(route.value if isinstance(route, ModelRoute) else route),
+            route=route_name,
             model_id=model_id,
             provider=provider,
             usage=usage,
@@ -599,7 +625,7 @@ class ModelGateway:
         return ModelResponse(
             content=content,
             usage=usage,
-            route=str(route.value if isinstance(route, ModelRoute) else route),
+            route=route_name,
             model_id=model_id,
             provider=provider,
             latency_ms=latency_ms,
@@ -631,145 +657,189 @@ class ModelGateway:
         )
         structured_prompt = f"{sys_prompt}\n\nINPUT:\n{prompt}"
 
-        # 1. Initial Attempt (up to 3 total provider attempts: 1 initial + max 2 retries for transient errors)
-        raw_output, usage, latency_ms, cost_usd, retries = await self._execute_with_retries(
-            prompt=structured_prompt,
-            route=route_name,
-            provider=provider,
-            model_id=model_id,
-            api_key=api_key,
-            endpoint=endpoint,
-            schema=schema,
-            system_instruction=sys_prompt,
-            user_prompt=f"INPUT:\n{prompt}",
-        )
-
-        validation_error_str = ""
-        try:
-            validated = schema.model_validate_json(self._extract_json_snippet(raw_output))
-            self._record_trace(
+        with observe_gateway_call(
+            name="model_gateway.structured_output",
+            as_type="generation",
+            model=model_id,
+            metadata={
+                "route": route_name,
+                "model_id": model_id,
+                "provider": provider,
+            },
+        ) as obs:
+            # 1. Initial Attempt (up to 3 total provider attempts: 1 initial + max 2 retries for transient errors)
+            raw_output, usage, latency_ms, cost_usd, retries = await self._execute_with_retries(
+                prompt=structured_prompt,
                 route=route_name,
-                model_id=model_id,
                 provider=provider,
-                usage=usage,
-                latency_ms=latency_ms,
-                cost_usd=cost_usd,
-                status="success",
-                retry_count=retries,
+                model_id=model_id,
+                api_key=api_key,
+                endpoint=endpoint,
+                schema=schema,
+                system_instruction=sys_prompt,
+                user_prompt=f"INPUT:\n{prompt}",
             )
-            return ModelResponse(
-                content=validated,
-                usage=usage,
+
+            validation_error_str = ""
+            try:
+                validated = schema.model_validate_json(self._extract_json_snippet(raw_output))
+                obs.record_success(
+                    model=model_id,
+                    usage_details={
+                        "input": usage.prompt_tokens,
+                        "output": usage.completion_tokens,
+                        "total": usage.total_tokens,
+                    },
+                    cost_usd=cost_usd,
+                    metadata={
+                        "route": route_name,
+                        "model_id": model_id,
+                        "provider": provider,
+                        "latency_ms": round(latency_ms, 2),
+                        "retry_count": retries,
+                        "status": "success",
+                    },
+                )
+                self._record_trace(
+                    route=route_name,
+                    model_id=model_id,
+                    provider=provider,
+                    usage=usage,
+                    latency_ms=latency_ms,
+                    cost_usd=cost_usd,
+                    status="success",
+                    retry_count=retries,
+                )
+                return ModelResponse(
+                    content=validated,
+                    usage=usage,
+                    route=route_name,
+                    model_id=model_id,
+                    provider=provider,
+                    latency_ms=latency_ms,
+                    cost_usd=cost_usd,
+                    retry_count=retries,
+                    repair_attempts=0,
+                )
+            except (ValidationError, json.JSONDecodeError, ValueError) as initial_err:
+                validation_error_str = str(initial_err)
+                logger.warning(
+                    f"Initial structured output validation failed ({initial_err}). Initiating single repair attempt."
+                )
+
+            # 2. Exactly One Repair Attempt on the Original Approved Route
+            #    Wrap raw_output in untrusted boundaries so injected directives in malformed output cannot escape
+            wrapped_raw_output = wrap_untrusted_text(raw_output, label="document")
+            repair_sys_instruction = (
+                f"REPAIR ATTEMPT: Your previous JSON response failed validation against the required schema.\n\n"
+                f"VALIDATION ERROR:\n{validation_error_str}\n\n"
+                f"REQUIRED JSON SCHEMA:\n{schema_json}\n\n"
+                f"CORRECTION INSTRUCTION: Correct all issues and return ONLY a valid JSON object matching the schema."
+            )
+            repair_prompt = (
+                f"REPAIR ATTEMPT: Your previous JSON response failed validation against the required schema.\n\n"
+                f"VALIDATION ERROR:\n{validation_error_str}\n\n"
+                f"PREVIOUS INVALID OUTPUT:\n{wrapped_raw_output}\n\n"
+                f"REQUIRED JSON SCHEMA:\n{schema_json}\n\n"
+                f"CORRECTION INSTRUCTION: Correct all issues and return ONLY a valid JSON object matching the schema."
+            )
+
+            (
+                repaired_output,
+                rep_usage,
+                rep_latency,
+                rep_cost,
+                rep_retries,
+            ) = await self._execute_with_retries(
+                prompt=repair_prompt,
                 route=route_name,
-                model_id=model_id,
                 provider=provider,
-                latency_ms=latency_ms,
-                cost_usd=cost_usd,
-                retry_count=retries,
-                repair_attempts=0,
-            )
-        except (ValidationError, json.JSONDecodeError, ValueError) as initial_err:
-            validation_error_str = str(initial_err)
-            logger.warning(
-                f"Initial structured output validation failed ({initial_err}). Initiating single repair attempt."
-            )
-
-        # 2. Exactly One Repair Attempt on the Original Approved Route
-        #    Wrap raw_output in untrusted boundaries so injected directives in malformed output cannot escape
-        wrapped_raw_output = wrap_untrusted_text(raw_output, label="document")
-        repair_sys_instruction = (
-            f"REPAIR ATTEMPT: Your previous JSON response failed validation against the required schema.\n\n"
-            f"VALIDATION ERROR:\n{validation_error_str}\n\n"
-            f"REQUIRED JSON SCHEMA:\n{schema_json}\n\n"
-            f"CORRECTION INSTRUCTION: Correct all issues and return ONLY a valid JSON object matching the schema."
-        )
-        repair_prompt = (
-            f"REPAIR ATTEMPT: Your previous JSON response failed validation against the required schema.\n\n"
-            f"VALIDATION ERROR:\n{validation_error_str}\n\n"
-            f"PREVIOUS INVALID OUTPUT:\n{wrapped_raw_output}\n\n"
-            f"REQUIRED JSON SCHEMA:\n{schema_json}\n\n"
-            f"CORRECTION INSTRUCTION: Correct all issues and return ONLY a valid JSON object matching the schema."
-        )
-
-        (
-            repaired_output,
-            rep_usage,
-            rep_latency,
-            rep_cost,
-            rep_retries,
-        ) = await self._execute_with_retries(
-            prompt=repair_prompt,
-            route=route_name,
-            provider=provider,
-            model_id=model_id,
-            api_key=api_key,
-            endpoint=endpoint,
-            schema=schema,
-            system_instruction=repair_sys_instruction,
-            user_prompt=f"PREVIOUS INVALID OUTPUT:\n{wrapped_raw_output}",
-        )
-
-        # Combine token usage and latency from both cycles
-        total_usage = TokenUsage(
-            prompt_tokens=usage.prompt_tokens + rep_usage.prompt_tokens,
-            completion_tokens=usage.completion_tokens + rep_usage.completion_tokens,
-            total_tokens=usage.total_tokens + rep_usage.total_tokens,
-        )
-        total_latency = latency_ms + rep_latency
-
-        if cost_usd is not None and rep_cost is not None:
-            total_cost: float | None = cost_usd + rep_cost
-        elif cost_usd is not None:
-            total_cost = cost_usd
-        elif rep_cost is not None:
-            total_cost = rep_cost
-        else:
-            total_cost = None
-
-        try:
-            repaired_validated = schema.model_validate_json(
-                self._extract_json_snippet(repaired_output)
-            )
-            self._record_trace(
-                route=route_name,
                 model_id=model_id,
-                provider=provider,
-                usage=total_usage,
-                latency_ms=total_latency,
-                cost_usd=total_cost,
-                status="repaired_success",
-                retry_count=retries + rep_retries,
+                api_key=api_key,
+                endpoint=endpoint,
+                schema=schema,
+                system_instruction=repair_sys_instruction,
+                user_prompt=f"PREVIOUS INVALID OUTPUT:\n{wrapped_raw_output}",
             )
-            return ModelResponse(
-                content=repaired_validated,
-                usage=total_usage,
-                route=route_name,
-                model_id=model_id,
-                provider=provider,
-                latency_ms=total_latency,
-                cost_usd=total_cost,
-                retry_count=retries + rep_retries,
-                repair_attempts=1,
+
+            # Combine token usage and latency from both cycles
+            total_usage = TokenUsage(
+                prompt_tokens=usage.prompt_tokens + rep_usage.prompt_tokens,
+                completion_tokens=usage.completion_tokens + rep_usage.completion_tokens,
+                total_tokens=usage.total_tokens + rep_usage.total_tokens,
             )
-        except (ValidationError, json.JSONDecodeError, ValueError) as repair_err:
-            logger.error(
-                f"Structured output repair failed ({repair_err}). Failing closed with ModelValidationError."
-            )
-            self._record_trace(
-                route=route_name,
-                model_id=model_id,
-                provider=provider,
-                usage=total_usage,
-                latency_ms=total_latency,
-                cost_usd=total_cost,
-                status="repair_failed",
-                retry_count=retries + rep_retries,
-            )
-            raise ModelValidationError(
-                f"Model output failed validation after repair cycle: {repair_err}",
-                original_output=raw_output,
-                repaired_output=repaired_output,
-            ) from repair_err
+            total_latency = latency_ms + rep_latency
+
+            if cost_usd is not None and rep_cost is not None:
+                total_cost: float | None = cost_usd + rep_cost
+            elif cost_usd is not None:
+                total_cost = cost_usd
+            elif rep_cost is not None:
+                total_cost = rep_cost
+            else:
+                total_cost = None
+
+            try:
+                repaired_validated = schema.model_validate_json(
+                    self._extract_json_snippet(repaired_output)
+                )
+                obs.record_success(
+                    model=model_id,
+                    usage_details={
+                        "input": total_usage.prompt_tokens,
+                        "output": total_usage.completion_tokens,
+                        "total": total_usage.total_tokens,
+                    },
+                    cost_usd=total_cost,
+                    metadata={
+                        "route": route_name,
+                        "model_id": model_id,
+                        "provider": provider,
+                        "latency_ms": round(total_latency, 2),
+                        "retry_count": retries + rep_retries,
+                        "status": "repaired_success",
+                    },
+                )
+                self._record_trace(
+                    route=route_name,
+                    model_id=model_id,
+                    provider=provider,
+                    usage=total_usage,
+                    latency_ms=total_latency,
+                    cost_usd=total_cost,
+                    status="repaired_success",
+                    retry_count=retries + rep_retries,
+                )
+                return ModelResponse(
+                    content=repaired_validated,
+                    usage=total_usage,
+                    route=route_name,
+                    model_id=model_id,
+                    provider=provider,
+                    latency_ms=total_latency,
+                    cost_usd=total_cost,
+                    retry_count=retries + rep_retries,
+                    repair_attempts=1,
+                )
+            except (ValidationError, json.JSONDecodeError, ValueError) as repair_err:
+                logger.error(
+                    f"Structured output repair failed ({repair_err}). Failing closed with ModelValidationError."
+                )
+                self._record_trace(
+                    route=route_name,
+                    model_id=model_id,
+                    provider=provider,
+                    usage=total_usage,
+                    latency_ms=total_latency,
+                    cost_usd=total_cost,
+                    status="repair_failed",
+                    retry_count=retries + rep_retries,
+                )
+                raise ModelValidationError(
+                    f"Model output failed validation after repair cycle: {repair_err}",
+                    original_output=raw_output,
+                    repaired_output=repaired_output,
+                ) from repair_err
 
     async def _execute_with_retries(
         self,
@@ -945,25 +1015,13 @@ class ModelGateway:
         }
         redacted_msg = "[REDACTED_PRIVACY_BOUNDARY: Usage-only tracing mode active]"
 
-        # Always record in local in-memory trace sink
+        # Always record in local in-memory trace sink (live OTel/Langfuse spans are handled by observe_gateway_call)
         self.trace_sink.trace(
             name="model_gateway_call",
             metadata=metadata,
             input=redacted_msg,
             output=redacted_msg,
         )
-
-        # Optionally record in live Langfuse client if configured and enabled
-        if self._langfuse_client is not None:
-            try:
-                self._langfuse_client.trace(
-                    name="model_gateway_call",
-                    metadata=metadata,
-                    input=redacted_msg,
-                    output=redacted_msg,
-                )
-            except Exception as exc:
-                logger.debug(f"Langfuse trace emission skipped: {exc}")
 
 
 # Global Model Gateway singleton instance

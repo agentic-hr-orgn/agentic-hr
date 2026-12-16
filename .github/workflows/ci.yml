@@ -166,3 +166,103 @@ jobs:
 
       - name: Run Playwright Browser Smoke Tests
         run: pnpm --filter @agentic-hr/web test:e2e
+
+  stage7-eval-model-nodes:
+    name: Offline Stage 7 Eval (All 5 Model Nodes Forced)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ephemeral-ci
+          POSTGRES_DB: agentic_hr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agentic_hr"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ENVIRONMENT: test
+      USE_FAKE_INTEGRATIONS: "true"
+      POLICY_BRAIN_FORCE_MODEL_NODES: "true"
+      CLERK_ISSUER: https://clerk.ci.agentic-hr.local
+      CLERK_JWKS_URL: https://clerk.ci.agentic-hr.local/.well-known/jwks.json
+      REDIS_URL: redis://localhost:6379/0
+      STRONG_MODEL_API_KEY: fake-ci-test-key
+      CHEAP_MODEL_API_KEY: fake-ci-test-key
+      EMBEDDING_MODEL_API_KEY: fake-ci-test-key
+      FIELD_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      FIELD_ENCRYPTION_KEY_ID: "ci-test-kek-v1"
+      CI: "true"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Install Python Dependencies
+        run: uv sync
+
+      - name: Bootstrap Ephemeral CI Credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          if [ -z "${SVC_PG_PW}" ]; then
+            echo "ERROR: Failed to extract POSTGRES_PASSWORD from postgres service container." >&2
+            exit 1
+          fi
+          echo "::add-mask::${SVC_PG_PW}"
+          export POSTGRES_PASSWORD="${SVC_PG_PW}"
+          while IFS= read -r line; do
+            [ -z "${line}" ] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -n "${val}" ]; then
+              echo "::add-mask::${val}"
+            fi
+            echo "${key}=${val}" >> "${GITHUB_ENV}"
+          done < <(uv run python scripts/bootstrap_env.py --ci)
+
+      - name: Apply Alembic Migrations & Provision DB Roles
+        run: |
+          cd apps/api
+          uv run alembic upgrade head
+          cd ../..
+          uv run --package agentic-hr-api python scripts/provision_db_roles.py
+
+      - name: Run Offline Model-Node Stage 7 Eval
+        run: |
+          cd apps/api
+          uv run python -m app.evals.run_stage7_eval --mode fake --output ../../eval-model-nodes.md
+
+      - name: Upload Offline Eval Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage7-eval-model-nodes-report
+          path: eval-model-nodes.md
