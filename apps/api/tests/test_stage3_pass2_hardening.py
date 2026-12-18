@@ -47,12 +47,13 @@ from app.services.connector_service import (
 )
 from app.services.outbox_publisher import FakeEventDispatcher, PermanentDeliveryError
 from app.services.sheets_sync_service import SheetsSyncService
-from app.workflows.activities import send_welcome_notification
+from app.workflows.activities import notify_approval_decision_activity
 from tests.isolation_harness import (
     TEST_ISOLATION_KID,
     MultiTenantTestContext,
     _public_key,
 )
+from tests.support.demo_workflows import send_welcome_notification
 
 
 @pytest.fixture(autouse=True)
@@ -613,6 +614,11 @@ async def test_t8_activities_and_fake_dispatcher_fail_closed_in_live_mode(
     to execute raw integration clients when USE_FAKE_INTEGRATIONS=false.
     """
     monkeypatch.setattr(settings, "USE_FAKE_INTEGRATIONS", False)
+
+    with pytest.raises(ApplicationError) as prod_exc:
+        await notify_approval_decision_activity("appr-live-01", "approved", None)
+    assert prod_exc.value.non_retryable is True
+    assert "execute_connector_call" in str(prod_exc.value)
 
     with pytest.raises(ApplicationError) as exc_info:
         await send_welcome_notification("Ali Khan", "ali@example.com")

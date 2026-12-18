@@ -65,6 +65,7 @@ class Settings(BaseSettings):
 
     # ADR 002: Infrastructure (Postgres + pgvector, Redis, Temporal)
     MIGRATION_DATABASE_URL: str | None = None
+    MIGRATION_LOCK_TIMEOUT_MS: int = Field(default=5000, ge=0)
     DATABASE_URL: str
     REDIS_URL: str = "redis://localhost:6379/0"
     TEMPORAL_ADDRESS: str = "localhost:7233"

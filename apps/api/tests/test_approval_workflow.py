@@ -14,15 +14,16 @@ from temporalio.worker import Worker
 from app.core.temporal import ApprovalDecisionSignal
 from app.workflows import (
     ApprovalWorkflowInput,
-    DummyApprovalWorkflow,
-    DummyWorkflowInput,
     HumanApprovalWorkflow,
     WaitForApprovalWorkflow,
-    execute_dummy_approved_action_activity,
-    execute_dummy_rejected_action_activity,
     notify_approval_decision_activity,
     notify_changes_requested_activity,
     notify_resubmitted_activity,
+)
+from tests.support.demo_workflows import (
+    DummyApprovalWorkflow,
+    DummyWorkflowInput,
+    register_demo_workflows,
 )
 
 
@@ -222,8 +223,9 @@ async def test_dummy_approval_workflow_queued_signals_and_transient_retry() -> N
         approval_id: str,
         expected_decision: str,
         decided_by: str,
-        tenant_id: str | None = None,
+        tenant_id: str,
     ) -> dict[str, object]:
+        assert tenant_id == "tenant-trusted-01"
         # Spoofed decider fails with non_retryable=True
         if decided_by == "attacker-user-id":
             raise ApplicationError("Spoofed decider rejected", non_retryable=True)
@@ -245,13 +247,13 @@ async def test_dummy_approval_workflow_queued_signals_and_transient_retry() -> N
         env,
         Worker(
             env.client,
-            task_queue=task_queue,
-            workflows=[DummyApprovalWorkflow, WaitForApprovalWorkflow],
-            activities=[
-                mock_verify_approval_record_activity,
-                execute_dummy_approved_action_activity,
-                execute_dummy_rejected_action_activity,
-            ],
+            **register_demo_workflows(
+                {
+                    "task_queue": task_queue,
+                    "workflows": [WaitForApprovalWorkflow],
+                    "activities": [mock_verify_approval_record_activity],
+                }
+            ),
         ),
     ):
         handle = await env.client.start_workflow(

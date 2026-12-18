@@ -7,9 +7,10 @@ import pytest
 from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 from temporalio.worker import Worker
 
-from app.workflows import (
+from tests.support.demo_workflows import (
     SampleOnboardingWorkflow,
     greeting_activity,
+    register_demo_workflows,
     schedule_interview_activity,
     send_welcome_notification,
 )
@@ -68,13 +69,7 @@ async def test_sample_onboarding_workflow_e2e() -> None:
         env,
         Worker(
             env.client,
-            task_queue="test-onboarding-queue",
-            workflows=[SampleOnboardingWorkflow],
-            activities=[
-                greeting_activity,
-                send_welcome_notification,
-                schedule_interview_activity,
-            ],
+            **register_demo_workflows({"task_queue": "test-onboarding-queue"}),
         ),
     ):
         candidate_name = "Alex Mercer"
