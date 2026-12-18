@@ -32,7 +32,6 @@ from app.services.outbox_publisher import OutboxPublisherWorker
 from app.workflows import (
     DocumentExpiryScanInput,
     DocumentExpiryScanWorkflow,
-    DummyApprovalWorkflow,
     HumanApprovalWorkflow,
     LeaveAccrualWorkflow,
     LeaveAccrualWorkflowInput,
@@ -40,7 +39,6 @@ from app.workflows import (
     LeaveCarryForwardWorkflowInput,
     LeaveRequestWorkflow,
     PolicyIngestionWorkflow,
-    SampleOnboardingWorkflow,
     SheetsReconcileFanoutInput,
     SheetsReconcileFanoutWorkflow,
     SheetsSyncFanoutInput,
@@ -54,12 +52,9 @@ from app.workflows import (
     embed_policy_chunks_activity,
     escalate_leave_request_activity,
     escalate_ticket_sla_breach_activity,
-    execute_dummy_approved_action_activity,
-    execute_dummy_rejected_action_activity,
     expire_leave_request_activity,
     finalize_policy_ingestion_activity,
     get_approval_decision_activity,
-    greeting_activity,
     list_active_tenant_ids_activity,
     mark_policy_ingestion_failed_activity,
     notify_approval_decision_activity,
@@ -73,13 +68,57 @@ from app.workflows import (
     run_tenant_carry_forward_activity,
     run_tenant_monthly_accrual_activity,
     scan_tenant_expiring_documents_activity,
-    schedule_interview_activity,
     send_leave_reminder_activity,
     send_tenant_email_activity,
     send_ticket_sla_reminder_activity,
-    send_welcome_notification,
     verify_approval_record_activity,
 )
+
+PRODUCTION_WORKFLOWS = (
+    HumanApprovalWorkflow,
+    WaitForApprovalWorkflow,
+    DocumentExpiryScanWorkflow,
+    PolicyIngestionWorkflow,
+    LeaveAccrualWorkflow,
+    LeaveCarryForwardWorkflow,
+    LeaveRequestWorkflow,
+    TicketSLAWorkflow,
+    SheetsSyncFanoutWorkflow,
+    SheetsReconcileFanoutWorkflow,
+)
+
+PRODUCTION_ACTIVITIES = (
+    notify_changes_requested_activity,
+    notify_approval_decision_activity,
+    notify_resubmitted_activity,
+    verify_approval_record_activity,
+    get_approval_decision_activity,
+    send_tenant_email_activity,
+    list_active_tenant_ids_activity,
+    scan_tenant_expiring_documents_activity,
+    parse_policy_document_activity,
+    chunk_policy_document_activity,
+    embed_policy_chunks_activity,
+    finalize_policy_ingestion_activity,
+    mark_policy_ingestion_failed_activity,
+    run_tenant_monthly_accrual_activity,
+    run_tenant_carry_forward_activity,
+    notify_leave_requested_activity,
+    send_leave_reminder_activity,
+    escalate_leave_request_activity,
+    expire_leave_request_activity,
+    release_leave_reservation_activity,
+    approve_leave_request_activity,
+    send_ticket_sla_reminder_activity,
+    escalate_ticket_sla_breach_activity,
+    discover_sheets_sync_due_tenants_activity,
+    discover_sheets_reconcile_due_tenants_activity,
+    process_tenant_sheets_queue_activity,
+    reconcile_tenant_sheets_activity,
+)
+
+# Standalone production activities invoked directly by services/dispatchers rather than a workflow.
+ACTIVITIES_CALLED_FROM_SERVICES: frozenset[str] = frozenset({"send_tenant_email_activity"})
 
 logging.basicConfig(
     level=logging.INFO,
@@ -334,62 +373,16 @@ async def run_worker() -> None:
     worker = Worker(
         client,
         task_queue=settings.TEMPORAL_TASK_QUEUE,
-        workflows=[
-            SampleOnboardingWorkflow,
-            HumanApprovalWorkflow,
-            DummyApprovalWorkflow,
-            WaitForApprovalWorkflow,
-            DocumentExpiryScanWorkflow,
-            PolicyIngestionWorkflow,
-            LeaveAccrualWorkflow,
-            LeaveCarryForwardWorkflow,
-            LeaveRequestWorkflow,
-            TicketSLAWorkflow,
-            SheetsSyncFanoutWorkflow,
-            SheetsReconcileFanoutWorkflow,
-        ],
-        activities=[
-            greeting_activity,
-            send_welcome_notification,
-            schedule_interview_activity,
-            notify_changes_requested_activity,
-            notify_approval_decision_activity,
-            notify_resubmitted_activity,
-            verify_approval_record_activity,
-            get_approval_decision_activity,
-            execute_dummy_approved_action_activity,
-            execute_dummy_rejected_action_activity,
-            send_tenant_email_activity,
-            list_active_tenant_ids_activity,
-            scan_tenant_expiring_documents_activity,
-            parse_policy_document_activity,
-            chunk_policy_document_activity,
-            embed_policy_chunks_activity,
-            finalize_policy_ingestion_activity,
-            mark_policy_ingestion_failed_activity,
-            run_tenant_monthly_accrual_activity,
-            run_tenant_carry_forward_activity,
-            notify_leave_requested_activity,
-            send_leave_reminder_activity,
-            escalate_leave_request_activity,
-            expire_leave_request_activity,
-            release_leave_reservation_activity,
-            approve_leave_request_activity,
-            send_ticket_sla_reminder_activity,
-            escalate_ticket_sla_breach_activity,
-            discover_sheets_sync_due_tenants_activity,
-            discover_sheets_reconcile_due_tenants_activity,
-            process_tenant_sheets_queue_activity,
-            reconcile_tenant_sheets_activity,
-        ],
+        workflows=list(PRODUCTION_WORKFLOWS),
+        activities=list(PRODUCTION_ACTIVITIES),
     )
 
     outbox_worker = OutboxPublisherWorker(session_factory=AsyncSessionLocal)
 
     logger.info(f"Worker registered for task queue '{settings.TEMPORAL_TASK_QUEUE}'.")
     logger.info(
-        "Registered Workflows: SampleOnboardingWorkflow, HumanApprovalWorkflow, "
-        "DummyApprovalWorkflow, WaitForApprovalWorkflow, DocumentExpiryScanWorkflow"
+        "Registered Workflows: %s",
+        ", ".join(wf.__name__ for wf in PRODUCTION_WORKFLOWS),
     )
 
     stop_event = asyncio.Event()

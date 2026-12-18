@@ -37,17 +37,18 @@ from app.core.clerk import register_test_signing_key
 from app.core.config import settings
 from app.core.temporal import ApprovalDecisionSignal
 from app.workflows import (
-    DummyApprovalWorkflow,
-    DummyWorkflowInput,
     WaitForApprovalWorkflow,
-    execute_dummy_approved_action_activity,
-    execute_dummy_rejected_action_activity,
     verify_approval_record_activity,
 )
 from tests.isolation_harness import (
     TEST_ISOLATION_KID,
     MultiTenantTestContext,
     _public_key,
+)
+from tests.support.demo_workflows import (
+    DummyApprovalWorkflow,
+    DummyWorkflowInput,
+    register_demo_workflows,
 )
 
 
@@ -123,23 +124,19 @@ async def test_01_exact_worker_restart_scenario(
     task_queue = f"tq-worker-restart-{approval_id}"
     workflow_id = f"dummy-approval-{approval_id}"
 
-    shared_workflows = [DummyApprovalWorkflow, WaitForApprovalWorkflow]
-    shared_activities = [
-        verify_approval_record_activity,
-        execute_dummy_approved_action_activity,
-        execute_dummy_rejected_action_activity,
-    ]
+    worker_kwargs = register_demo_workflows(
+        {
+            "task_queue": task_queue,
+            "workflows": [WaitForApprovalWorkflow],
+            "activities": [verify_approval_record_activity],
+            "max_cached_workflows": 0,
+        }
+    )
 
     try:
         async with env:
             # Phase 1: Worker 1 Starts and runs (max_cached_workflows=0 disables sticky queue caching for restart testing)
-            worker_1 = Worker(
-                env.client,
-                task_queue=task_queue,
-                workflows=shared_workflows,
-                activities=shared_activities,
-                max_cached_workflows=0,
-            )
+            worker_1 = Worker(env.client, **worker_kwargs)
             async with worker_1:
                 # Start dummy workflow with test-only bounded execution timeout (Correction 1)
                 handle = await env.client.start_workflow(
@@ -166,13 +163,7 @@ async def test_01_exact_worker_restart_scenario(
             await asyncio.sleep(0.1)
 
             # Phase 2: Worker 2 restarts on same task queue (max_cached_workflows=0 disables sticky queue caching)
-            worker_2 = Worker(
-                env.client,
-                task_queue=task_queue,
-                workflows=shared_workflows,
-                activities=shared_activities,
-                max_cached_workflows=0,
-            )
+            worker_2 = Worker(env.client, **worker_kwargs)
             async with worker_2:
                 # Phase 3: Approve from the application (FastAPI route)
                 approve_resp = await async_client.post(
@@ -247,13 +238,13 @@ async def test_02_rejection_scenario(
             env,
             Worker(
                 env.client,
-                task_queue=task_queue,
-                workflows=[DummyApprovalWorkflow, WaitForApprovalWorkflow],
-                activities=[
-                    verify_approval_record_activity,
-                    execute_dummy_approved_action_activity,
-                    execute_dummy_rejected_action_activity,
-                ],
+                **register_demo_workflows(
+                    {
+                        "task_queue": task_queue,
+                        "workflows": [WaitForApprovalWorkflow],
+                        "activities": [verify_approval_record_activity],
+                    }
+                ),
             ),
         ):
             handle = await env.client.start_workflow(
@@ -356,13 +347,13 @@ async def test_03_duplicate_signal_prevention(
             env,
             Worker(
                 env.client,
-                task_queue=task_queue,
-                workflows=[DummyApprovalWorkflow, WaitForApprovalWorkflow],
-                activities=[
-                    verify_approval_record_activity,
-                    execute_dummy_approved_action_activity,
-                    execute_dummy_rejected_action_activity,
-                ],
+                **register_demo_workflows(
+                    {
+                        "task_queue": task_queue,
+                        "workflows": [WaitForApprovalWorkflow],
+                        "activities": [verify_approval_record_activity],
+                    }
+                ),
             ),
         ):
             handle = await env.client.start_workflow(
@@ -471,13 +462,13 @@ async def test_04_unauthorized_decision_defense(
             env,
             Worker(
                 env.client,
-                task_queue=task_queue,
-                workflows=[DummyApprovalWorkflow, WaitForApprovalWorkflow],
-                activities=[
-                    verify_approval_record_activity,
-                    execute_dummy_approved_action_activity,
-                    execute_dummy_rejected_action_activity,
-                ],
+                **register_demo_workflows(
+                    {
+                        "task_queue": task_queue,
+                        "workflows": [WaitForApprovalWorkflow],
+                        "activities": [verify_approval_record_activity],
+                    }
+                ),
             ),
         ):
             handle = await env.client.start_workflow(
@@ -591,13 +582,13 @@ async def test_05_identifiers_only_privacy(
             env,
             Worker(
                 env.client,
-                task_queue=task_queue,
-                workflows=[DummyApprovalWorkflow, WaitForApprovalWorkflow],
-                activities=[
-                    verify_approval_record_activity,
-                    execute_dummy_approved_action_activity,
-                    execute_dummy_rejected_action_activity,
-                ],
+                **register_demo_workflows(
+                    {
+                        "task_queue": task_queue,
+                        "workflows": [WaitForApprovalWorkflow],
+                        "activities": [verify_approval_record_activity],
+                    }
+                ),
             ),
         ):
             handle = await env.client.start_workflow(

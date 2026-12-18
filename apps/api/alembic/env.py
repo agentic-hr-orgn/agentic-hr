@@ -14,6 +14,7 @@ import app.models
 from alembic import context
 from app.core.config import settings
 from app.db.base import Base
+from app.db.migration_helpers import apply_migration_lock_timeout
 
 # Alembic Config object
 config = context.config
@@ -43,6 +44,7 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Synchronous callback executed inside connection.run_sync."""
+    apply_migration_lock_timeout(connection, settings.MIGRATION_LOCK_TIMEOUT_MS)
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():

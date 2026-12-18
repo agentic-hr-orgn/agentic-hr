@@ -18,7 +18,6 @@ from temporalio.exceptions import ApplicationError
 from app.core.config import settings
 from app.core.dev_identities import (
     get_employee_email,
-    get_hm_email,
     get_owner_email,
     get_recruiter_email,
     get_role_email,
@@ -26,12 +25,11 @@ from app.core.dev_identities import (
 from app.core.timezones import to_karachi
 from app.db.session import AsyncSessionLocal
 from app.integrations.base import (
-    CalendarEvent,
     EmailMessage,
     GmailDeliveryError,
     GmailPermanentDeliveryError,
 )
-from app.integrations.factory import get_calendar_service, get_email_service
+from app.integrations.factory import get_email_service
 from app.models.approval import Approval
 from app.models.membership import Membership
 from app.models.role import Role
@@ -88,75 +86,6 @@ def _require_fake_integrations(activity_name: str) -> None:
             "CalendarSchedulingService (execute_connector_call).",
             non_retryable=True,
         )
-
-
-@activity.defn
-async def greeting_activity(name: str) -> str:
-    """Simple activity returning a formatted workflow greeting."""
-    activity.logger.info(f"Executing greeting_activity for: {name}")
-    return f"Hello from Agentic HR Temporal Workflow, {name}!"
-
-
-@activity.defn
-async def send_welcome_notification(candidate_name: str, candidate_email: str) -> dict[str, Any]:
-    """
-    Sends an automated onboarding / candidate acknowledgement notification.
-    Routes strictly through FakeGmailService (simulated dispatch).
-    """
-    _require_fake_integrations("send_welcome_notification")
-    activity.logger.info("Executing send_welcome_notification")
-    email_service = get_email_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
-
-    message = EmailMessage(
-        to_email=candidate_email,
-        subject="Welcome to Agentic HR Platform - Application Received",
-        body_text=(
-            f"Dear {candidate_name},\n\n"
-            "Thank you for submitting your profile. Your application has been ingested "
-            "into our autonomous recruiting workflow (DocuVerify & Screener).\n\n"
-            "Best regards,\nRecruitment Team\nAcme Tech Solutions"
-        ),
-        sender_email=get_recruiter_email(),
-    )
-
-    result = await email_service.send_email(message)
-    activity.logger.info(
-        f"Email notification result: {result.get('status')} (fake={result.get('fake')})"
-    )
-    return result
-
-
-@activity.defn
-async def schedule_interview_activity(candidate_name: str, candidate_email: str) -> dict[str, Any]:
-    """
-    Schedules a technical assessment / screening interview.
-    Routes strictly through FakeCalendarService (simulated Google Meet event).
-    """
-    _require_fake_integrations("schedule_interview_activity")
-    activity.logger.info(f"Executing schedule_interview_activity for {candidate_name}")
-    calendar_service = get_calendar_service(_LEGACY_STAGE1_DEMO_TENANT_ID)
-
-    start_time = datetime.now(UTC) + timedelta(days=2)
-    end_time = start_time + timedelta(minutes=45)
-
-    event = CalendarEvent(
-        title=f"Technical Assessment Interview - {candidate_name}",
-        start_time=start_time,
-        end_time=end_time,
-        attendees=[
-            candidate_email,
-            get_hm_email(),
-            get_recruiter_email(),
-        ],
-        description="Autonomous initial candidate screening and rubric evaluation discussion.",
-        location="Google Meet",
-    )
-
-    result = await calendar_service.create_event(event)
-    activity.logger.info(
-        f"Calendar event result: {result.get('status')} (meet={result.get('details', {}).get('hangout_link')})"
-    )
-    return result
 
 
 @activity.defn
@@ -249,7 +178,7 @@ async def notify_resubmitted_activity(
 
 
 # ==============================================================================
-# Phase 7: Verification & Dummy Approval Activities
+# Phase 7: Authoritative Approval Verification Activities
 # ==============================================================================
 
 
@@ -258,43 +187,44 @@ async def verify_approval_record_activity(
     approval_id: str,
     expected_decision: str,
     decided_by: str,
-    tenant_id: str | None = None,
+    tenant_id: str,
 ) -> dict[str, Any]:
     """
     Validates a human approval decision against the authoritative PostgreSQL database.
-    Enforces ADR 002, ADR 003, and Stage 2 Phase 7:
-    1. Connects to PostgreSQL via AsyncSessionLocal.
-    2. If tenant_id is provided, sets transaction-local app.tenant_id for RLS validation.
-    3. Fetches the Approval record by ID.
-    4. Validates that the record exists and is accessible.
-    5. Validates that record.status matches expected_decision (e.g. 'approved' or 'rejected').
-    6. Validates that str(record.decided_by) matches decided_by.
-    7. Raises ApplicationError(..., non_retryable=True) if verification fails.
+    Enforces ADR 002, ADR 003, Stage 2 Phase 7, and P3-29:
+    1. Validates `tenant_id` as a non-blank UUID string BEFORE opening any DB session.
+    2. Connects to PostgreSQL via AsyncSessionLocal.
+    3. Unconditionally sets transaction-local `app.tenant_id` for RLS validation.
+    4. Fetches the Approval record by ID.
+    5. Validates record existence, tenant_id, status, and decided_by.
+    6. Raises ApplicationError(..., non_retryable=True) if verification fails.
     """
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise ApplicationError(
+            "INVALID_TENANT: tenant_id is required for approval verification",
+            non_retryable=True,
+        )
+    try:
+        expected_tenant_uuid = UUID(tenant_id.strip())
+    except ValueError as exc:
+        raise ApplicationError(
+            f"INVALID_TENANT: malformed tenant_id UUID -- {tenant_id}",
+            non_retryable=True,
+        ) from exc
+
     activity.logger.info(
         f"Verifying approval {approval_id} in database (expected: {expected_decision}, decided_by: {decided_by})"
     )
     try:
-        approval_uuid = UUID(approval_id)
+        approval_uuid = UUID(str(approval_id).strip())
     except ValueError as exc:
         raise ApplicationError(
             f"Invalid approval_id UUID: {approval_id}",
             non_retryable=True,
         ) from exc
 
-    expected_tenant_uuid: UUID | None = None
-    if tenant_id:
-        try:
-            expected_tenant_uuid = UUID(str(tenant_id).strip())
-        except ValueError as exc:
-            raise ApplicationError(
-                f"Invalid tenant_id UUID for approval verification: {tenant_id}",
-                non_retryable=True,
-            ) from exc
-
     async with AsyncSessionLocal() as session:
-        if expected_tenant_uuid is not None:
-            await set_tenant_context(session, str(expected_tenant_uuid))
+        await set_tenant_context(session, str(expected_tenant_uuid))
 
         stmt = select(Approval).where(Approval.id == approval_uuid)
         result = await session.execute(stmt)
@@ -306,7 +236,7 @@ async def verify_approval_record_activity(
                 non_retryable=True,
             )
 
-        if expected_tenant_uuid is not None and record.tenant_id != expected_tenant_uuid:
+        if record.tenant_id != expected_tenant_uuid:
             raise ApplicationError(
                 f"Tenant mismatch for approval '{approval_id}': record tenant is '{record.tenant_id}', expected '{expected_tenant_uuid}'",
                 non_retryable=True,
@@ -374,36 +304,6 @@ async def get_approval_decision_activity(
                 "reason": record.decision_reason,
             }
         return None
-
-
-@activity.defn
-async def execute_dummy_approved_action_activity(approval_id: str) -> dict[str, Any]:
-    """
-    Executes downstream business action for an approved request.
-    Simulates employee onboarding or payroll dispatch without external side effects.
-    """
-    activity.logger.info(f"Executing approved business action for approval {approval_id}")
-    return {
-        "status": "SUCCESS",
-        "action": "APPROVED_ACTION_EXECUTED",
-        "approval_id": approval_id,
-        "executed_at": datetime.now(UTC).isoformat(),
-    }
-
-
-@activity.defn
-async def execute_dummy_rejected_action_activity(approval_id: str) -> dict[str, Any]:
-    """
-    Executes downstream rejection cleanup for a rejected request.
-    Simulates notification and state cleanup without external side effects.
-    """
-    activity.logger.info(f"Executing rejected cleanup action for approval {approval_id}")
-    return {
-        "status": "SUCCESS",
-        "action": "REJECTED_CLEANUP_EXECUTED",
-        "approval_id": approval_id,
-        "executed_at": datetime.now(UTC).isoformat(),
-    }
 
 
 # ==============================================================================

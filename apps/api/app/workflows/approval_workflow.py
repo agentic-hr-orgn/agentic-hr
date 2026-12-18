@@ -15,8 +15,6 @@ from temporalio.common import RetryPolicy
 with workflow.unsafe.imports_passed_through():
     from app.core.temporal import ApprovalDecisionSignal
     from app.workflows.activities import (
-        execute_dummy_approved_action_activity,
-        execute_dummy_rejected_action_activity,
         get_approval_decision_activity,
         notify_approval_decision_activity,
         notify_changes_requested_activity,
@@ -48,15 +46,6 @@ class ApprovalOutcome:
     decided_by: str
     decision_reason: str | None = None
     details: dict[str, Any] | None = None
-
-
-@dataclass
-class DummyWorkflowInput:
-    """Input parameters for initiating DummyApprovalWorkflow."""
-
-    workflow_id: str
-    approval_id: str
-    tenant_id: str
 
 
 @dataclass
@@ -109,7 +98,7 @@ class WaitForApprovalWorkflow:
         )
 
     @workflow.run
-    async def run(self, approval_id: str, tenant_id: str | None = None) -> ApprovalOutcome:
+    async def run(self, approval_id: str, tenant_id: str) -> ApprovalOutcome:
         workflow.logger.info(f"WaitForApprovalWorkflow started for approval {approval_id}")
 
         while True:
@@ -127,10 +116,10 @@ class WaitForApprovalWorkflow:
 
             try:
                 # 2. Execute verification activity against authoritative PostgreSQL database
-                # Authoritative workflow tenant_id takes precedence over untrusted signal tenant_id
+                # Always pass authoritative workflow tenant_id (never untrusted signal tenant_id)
                 verification_result = await workflow.execute_activity(
                     verify_approval_record_activity,
-                    args=[sig.approval_id, sig.action, sig.decided_by, tenant_id or sig.tenant_id],
+                    args=[sig.approval_id, sig.action, sig.decided_by, tenant_id],
                     start_to_close_timeout=timedelta(seconds=15),
                     retry_policy=VERIFY_RETRY_POLICY,
                 )
@@ -152,7 +141,7 @@ class WaitForApprovalWorkflow:
 
 async def wait_for_approval(
     approval_id: str,
-    tenant_id: str | None = None,
+    tenant_id: str,
     timeout: timedelta | None = None,
     wait_fn: Any | None = None,
     get_signal_fn: Any | None = None,
@@ -198,10 +187,10 @@ async def wait_for_approval(
 
             try:
                 # Verify against authoritative PostgreSQL database
-                # Authoritative workflow tenant_id takes precedence over untrusted signal tenant_id
+                # Always pass authoritative workflow tenant_id (never untrusted signal tenant_id)
                 verification_result = await workflow.execute_activity(
                     verify_approval_record_activity,
-                    args=[sig.approval_id, sig.action, sig.decided_by, tenant_id or sig.tenant_id],
+                    args=[sig.approval_id, sig.action, sig.decided_by, tenant_id],
                     start_to_close_timeout=timedelta(seconds=15),
                     retry_policy=VERIFY_RETRY_POLICY,
                 )
@@ -227,147 +216,7 @@ async def wait_for_approval(
 
 
 # ==============================================================================
-# Phase 7: Dummy Approval Workflow
-# ==============================================================================
-
-
-@workflow.defn(sandboxed=False)
-class DummyApprovalWorkflow:
-    """
-    Dummy approval workflow demonstrating the complete Stage 2 Phase 7 governance lifecycle.
-    1. Pauses while waiting for human decision via wait_for_approval(approval_id).
-    2. Handles approval and rejection separately with distinct side-effect activities.
-    3. Prevents duplicate execution of side-effect activities.
-    4. Exposes queries 'get_status' and 'get_outcome'.
-    5. Survives worker stops and restarts without state loss.
-    """
-
-    def __init__(self) -> None:
-        self.status: str = "WAITING_FOR_APPROVAL"
-        self.outcome: dict[str, Any] | None = None
-        self.pending_signals: list[ApprovalDecisionSignal] = []
-        self.decision_signal: ApprovalDecisionSignal | None = None
-        self.side_effects_executed: int = 0
-
-    @workflow.signal(name="approval_decision_signal")
-    def receive_signal(self, signal: ApprovalDecisionSignal) -> None:
-        """
-        Receives approval decision signal directly.
-        Queues signals until a verified decision executes side effects so an unverified
-        signal cannot drop a subsequent legitimate signal.
-        """
-        if self.side_effects_executed > 0:
-            workflow.logger.warning(
-                f"Ignoring duplicate signal on DummyApprovalWorkflow for {signal.approval_id}"
-            )
-            return
-        self.pending_signals.append(signal)
-        if self.decision_signal is None:
-            self.decision_signal = signal
-        workflow.logger.info(
-            f"DummyApprovalWorkflow received decision signal '{signal.action}' for {signal.approval_id} by {signal.decided_by}"
-        )
-
-    @workflow.query(name="get_status")
-    def get_status(self) -> str:
-        """Returns the current lifecycle status of the dummy workflow."""
-        return self.status
-
-    @workflow.query(name="get_outcome")
-    def get_outcome(self) -> dict[str, Any] | None:
-        """Returns the final outcome of the dummy workflow once completed."""
-        return self.outcome
-
-    @workflow.run
-    async def run(self, input_data: DummyWorkflowInput) -> dict[str, Any]:
-        workflow.logger.info(
-            f"DummyApprovalWorkflow started: id={input_data.workflow_id}, approval_id={input_data.approval_id}"
-        )
-        self.status = "WAITING_FOR_APPROVAL"
-
-        def _get_signal() -> ApprovalDecisionSignal | None:
-            if self.pending_signals:
-                return self.pending_signals[0]
-            return self.decision_signal
-
-        def _reset_signal() -> None:
-            if self.pending_signals:
-                self.pending_signals.pop(0)
-                self.decision_signal = self.pending_signals[0] if self.pending_signals else None
-            else:
-                self.decision_signal = None
-
-        # 1. Deterministically pause execution waiting for human approval decision
-        decision_outcome: ApprovalOutcome = await wait_for_approval(
-            approval_id=input_data.approval_id,
-            tenant_id=input_data.tenant_id,
-            wait_fn=lambda: len(self.pending_signals) > 0 or self.decision_signal is not None,
-            get_signal_fn=_get_signal,
-            reset_signal_fn=_reset_signal,
-        )
-        self.pending_signals.clear()
-        self.decision_signal = None
-
-        workflow.logger.info(
-            f"DummyApprovalWorkflow resumed: approval {input_data.approval_id} received decision '{decision_outcome.status}'"
-        )
-
-        # 2. Enforce idempotency: prevent duplicate side-effect activity calls
-        if self.side_effects_executed > 0:
-            workflow.logger.warning("Side effects already executed; ignoring duplicate execution.")
-            return self.outcome or {"status": "COMPLETED", "outcome": decision_outcome.status}
-
-        self.side_effects_executed += 1
-
-        # 3. Handle approval and rejection separately with distinct activities
-        if decision_outcome.status == "approved":
-            side_effect = await workflow.execute_activity(
-                execute_dummy_approved_action_activity,
-                args=[input_data.approval_id],
-                start_to_close_timeout=timedelta(seconds=10),
-            )
-            self.status = "COMPLETED_APPROVED"
-            self.outcome = {
-                "status": "COMPLETED",
-                "outcome": "APPROVED",
-                "approval_id": input_data.approval_id,
-                "decided_by": decision_outcome.decided_by,
-                "decision_reason": decision_outcome.decision_reason,
-                "side_effect": side_effect,
-            }
-            return self.outcome
-
-        elif decision_outcome.status == "rejected":
-            side_effect = await workflow.execute_activity(
-                execute_dummy_rejected_action_activity,
-                args=[input_data.approval_id],
-                start_to_close_timeout=timedelta(seconds=10),
-            )
-            self.status = "COMPLETED_REJECTED"
-            self.outcome = {
-                "status": "COMPLETED",
-                "outcome": "REJECTED",
-                "approval_id": input_data.approval_id,
-                "decided_by": decision_outcome.decided_by,
-                "rejection_reason": decision_outcome.decision_reason,
-                "side_effect": side_effect,
-            }
-            return self.outcome
-
-        else:
-            self.status = f"COMPLETED_{decision_outcome.status.upper()}"
-            self.outcome = {
-                "status": "COMPLETED",
-                "outcome": decision_outcome.status.upper(),
-                "approval_id": input_data.approval_id,
-                "decided_by": decision_outcome.decided_by,
-                "details": decision_outcome.details,
-            }
-            return self.outcome
-
-
-# ==============================================================================
-# Existing Multi-Round HumanApprovalWorkflow
+# Multi-Round HumanApprovalWorkflow
 # ==============================================================================
 
 

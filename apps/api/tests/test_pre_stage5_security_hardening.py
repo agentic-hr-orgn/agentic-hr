@@ -9,9 +9,9 @@ Verifies:
    - Rejects missing `FIELD_ENCRYPTION_KEY`
    - Rejects `RATE_LIMIT_FAIL_OPEN=True`
 2. Route Lockdown & Production Gating:
-   - `POST /api/v1/workflows/sample/trigger` rejects unauthenticated (`401`) and `employee` role (`403`),
+   - `POST /api/v1/workflows/sample/trigger` is removed and returns `404` across every environment.
+   - `/api/synthetic/*` rejects unauthenticated (`401`) and `employee` role (`403`) in non-production,
      and returns `404` when `ENVIRONMENT="production"`.
-   - `/api/synthetic/*` returns `404` when `ENVIRONMENT="production"`.
 3. HTTP Security Headers & Explicit CORS Allowlists:
    - Every `/api/v1/*` response includes `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
      `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and `X-Request-ID`.
@@ -119,26 +119,39 @@ async def test_02_workflows_and_synthetic_routes_locked_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Verifies `/api/v1/workflows/sample/trigger` requires Owner auth and returns 404 in production,
-    and `/api/synthetic/*` returns 404 when `ENVIRONMENT='production'`.
+    Verifies removed `/api/v1/workflows/sample/trigger` returns 404 in all environments,
+    and `/api/synthetic/*` requires Owner/Manager auth in test and returns 404 in production.
     """
     globex = isolation_context.company_b
     owner_headers = {"Authorization": f"Bearer {globex.owner.token}"}
     emp_headers = {"Authorization": f"Bearer {globex.employee.token}"}
 
-    # Unauthenticated request -> 401
-    r_unauth = await async_client.post("/api/v1/workflows/sample/trigger", json={})
-    assert r_unauth.status_code == 401
+    # Removed demo workflow route -> 404 across unauth, employee, and owner in test
+    r_wf_unauth = await async_client.post("/api/v1/workflows/sample/trigger", json={})
+    assert r_wf_unauth.status_code == 404
 
-    # Employee role -> 403
-    r_emp = await async_client.post(
+    r_wf_emp = await async_client.post(
         "/api/v1/workflows/sample/trigger",
         json={},
         headers=emp_headers,
     )
-    assert r_emp.status_code == 403
+    assert r_wf_emp.status_code == 404
 
-    # In production environment -> 404 on both sample workflow trigger and synthetic routes.
+    r_wf_owner = await async_client.post(
+        "/api/v1/workflows/sample/trigger",
+        json={},
+        headers=owner_headers,
+    )
+    assert r_wf_owner.status_code == 404
+
+    # Synthetic route RBAC in non-production: unauthenticated -> 401, employee -> 403
+    r_syn_unauth = await async_client.get("/api/synthetic/company")
+    assert r_syn_unauth.status_code == 401
+
+    r_syn_emp = await async_client.get("/api/synthetic/company", headers=emp_headers)
+    assert r_syn_emp.status_code == 403
+
+    # In production environment -> 404 on both removed workflow route and synthetic routes.
     # _jwks_override_keys is ignored outside non-production (P3-28), so route JWT verification
     # through a mocked JWKS client returning the test public key.
     import app.core.clerk as clerk_mod
