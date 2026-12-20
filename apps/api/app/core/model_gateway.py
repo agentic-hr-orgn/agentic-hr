@@ -894,7 +894,7 @@ class ModelGateway:
                         ]
                     else:
                         messages = [{"role": "user", "content": prompt}]
-                       
+
                     litellm.drop_params = True
                     response = await asyncio.wait_for(
                         litellm.acompletion(
