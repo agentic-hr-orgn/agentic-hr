@@ -80,6 +80,7 @@ class CalendarEvent(BaseModel):
     event_id: str | None = None
     timezone: str | None = None
     add_meet_link: bool = True
+    all_day: bool = False
 
     @model_validator(mode="after")
     def _apply_meet_and_timezone_defaults(self) -> "CalendarEvent":

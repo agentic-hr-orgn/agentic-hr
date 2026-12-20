@@ -148,6 +148,8 @@ class LeaveRequestResponse(BaseModel):
     hr_exception_status: str | None = None
     workflow_id: str | None = None
     calendar_event_id: str | None = None
+    calendar_event_ids: list[str] = Field(default_factory=list)
+    calendar_sync: Literal["pending", "synced", "failed", "not_applicable"] = "not_applicable"
     sheets_row_synced: bool = False
     decided_by: UUID | None = None
     decided_at: datetime | None = None

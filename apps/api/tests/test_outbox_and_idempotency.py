@@ -572,6 +572,17 @@ async def test_07_permanent_failure_dead_letter(
         )
         assert re_processed == 0, "Dead-lettered failed event was improperly re-claimed!"
 
+    conn = await asyncpg.connect(MIGRATION_DB_URL)
+    try:
+        dl_audit_cnt = await conn.fetchval(
+            "SELECT count(*) FROM public.audit_logs WHERE tenant_id = $1::uuid AND action = 'outbox.dead_letter' AND target_id = $2;",
+            str(tenant_id),
+            str(fatal_id),
+        )
+        assert dl_audit_cnt == 1
+    finally:
+        await conn.close()
+
 
 # ==============================================================================
 # TEST 8: Worker Restart Resilience

@@ -204,3 +204,17 @@ async def cancel_leave_request(
         request_id=request_id,
         reason=reason,
     )
+
+
+@router.post("/requests/{request_id}/calendar/retry", response_model=LeaveRequestResponse)
+async def retry_leave_calendar_sync(
+    request_id: UUID,
+    current_user: AuthenticatedUserContext = Depends(require_hr_head),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveRequestResponse:
+    """Re-queues a failed `calendar.event.requested` outbox row for Owner / HR Head."""
+    return await LeaveService.retry_calendar_sync(
+        db=db,
+        actor=current_user,
+        request_id=request_id,
+    )

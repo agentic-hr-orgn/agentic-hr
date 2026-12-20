@@ -7,9 +7,10 @@ Enforces IdempotencyGate, Read-Only mode, Redis rate limits, and audit logging.
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,8 +24,12 @@ from app.integrations.base import (
 )
 from app.integrations.factory import get_calendar_service
 from app.integrations.google._http import validate_iana_timezone
-from app.integrations.google.calendar_client import derive_google_calendar_event_id
+from app.integrations.google.calendar_client import (
+    _resolve_all_day_dates,
+    derive_google_calendar_event_id,
+)
 from app.models.calendar import CalendarEventRecord
+from app.models.leave import WorkWeek
 from app.models.onboarding_state import OnboardingState
 from app.services.connector_call_wrapper import execute_connector_call
 from app.services.connector_service import ConnectorInvalidArgumentError, ConnectorService
@@ -59,10 +64,23 @@ class CalendarSchedulingService:
                     return validate_iana_timezone(raw_tz)
                 except ConnectorInvalidArgumentError:
                     logger.warning(
-                        "Invalid stored timezone in onboarding_state for tenant_id=%s; falling back to %s",
+                        "Invalid stored timezone in onboarding_state for tenant_id=%s; falling back",
                         t_id,
-                        DEFAULT_TIMEZONE,
                     )
+        ww_tz = (
+            await session.execute(
+                select(WorkWeek.timezone).where(WorkWeek.tenant_id == t_id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if isinstance(ww_tz, str) and ww_tz.strip():
+            try:
+                return validate_iana_timezone(ww_tz)
+            except ConnectorInvalidArgumentError:
+                logger.warning(
+                    "Invalid stored timezone in work_week for tenant_id=%s; falling back to %s",
+                    t_id,
+                    DEFAULT_TIMEZONE,
+                )
         return DEFAULT_TIMEZONE
 
     @staticmethod
@@ -153,6 +171,7 @@ class CalendarSchedulingService:
         calendar_id: str = "primary",
         timezone: str | None = None,
         add_meet_link: bool = True,
+        all_day: bool = False,
         idempotency_key: str | None = None,
         credential_id: UUID | str | None = None,
         actor_id: UUID | str | None = None,
@@ -166,6 +185,11 @@ class CalendarSchedulingService:
         )
         s_norm = normalize_to_timezone(start_time, effective_tz)
         e_norm = normalize_to_timezone(end_time, effective_tz)
+        if all_day:
+            start_d, excl_end_d = _resolve_all_day_dates(s_norm, e_norm)
+            tz_zone = ZoneInfo(effective_tz)
+            s_norm = datetime.combine(start_d, time(0, 0), tzinfo=tz_zone)
+            e_norm = datetime.combine(excl_end_d, time(0, 0), tzinfo=tz_zone)
         clean_attendees = [a.strip().lower() for a in (attendees or [])]
         effective_location = (
             location if location is not None else ("Google Meet" if add_meet_link else None)
@@ -188,6 +212,7 @@ class CalendarSchedulingService:
                 "calendar_id": calendar_id,
                 "timezone": effective_tz,
                 "add_meet_link": add_meet_link,
+                "all_day": all_day,
                 "credential_id": str(cred.id),
             }
         )
@@ -222,6 +247,7 @@ class CalendarSchedulingService:
                 event_id=det_event_id,
                 timezone=effective_tz,
                 add_meet_link=add_meet_link,
+                all_day=all_day,
             )
 
             cal_svc = get_calendar_service(t_id)

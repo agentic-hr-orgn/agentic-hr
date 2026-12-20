@@ -87,6 +87,30 @@ Review URL: {portal_url}
 Best regards,
 Agentic HR Core""",
     },
+    "approval_event_notification": {
+        "subject": "Approval {event_label}: {approval_type} ({status_label})",
+        "html": """<div style="font-family: Arial, sans-serif; color: #102C54; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h2 style="color: #2A5BDB;">Approval {event_label}</h2>
+    <p>Hello {recipient_name},</p>
+    <p>Approval request <strong>{approval_id}</strong> (<strong>{approval_type}</strong>) has an update.</p>
+    <div style="background-color: #F8F9FD; border-left: 4px solid #2A5BDB; padding: 12px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Status:</strong> {status_label}</p>
+        <p style="margin: 4px 0;"><strong>Revision:</strong> {revision_number}</p>
+    </div>
+    <p>Please sign in to Agentic HR Core to view full details.</p>
+    <p>Best regards,<br/><strong>Agentic HR Core</strong></p>
+</div>""",
+        "text": """Hello {recipient_name},
+
+Approval request {approval_id} ({approval_type}) has an update.
+Status: {status_label}
+Revision: {revision_number}
+
+Please sign in to Agentic HR Core to view full details.
+
+Best regards,
+Agentic HR Core""",
+    },
     "system_test_email": {
         "subject": "System Test Email: {integration_name} Connection Verified",
         "html": """<div style="font-family: Arial, sans-serif; color: #102C54; max-width: 600px; margin: 0 auto; padding: 20px;">
