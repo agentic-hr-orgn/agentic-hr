@@ -28,7 +28,8 @@ from temporalio.worker import Worker
 from app.core.config import settings
 from app.core.observability import flush_and_shutdown_observability
 from app.db.session import AsyncSessionLocal
-from app.services.outbox_publisher import OutboxPublisherWorker
+from app.services.outbox_dispatcher import build_production_outbox_router
+from app.services.outbox_publisher import OutboxPublisherWorker, get_default_dispatcher
 from app.workflows import (
     DocumentExpiryScanInput,
     DocumentExpiryScanWorkflow,
@@ -370,6 +371,10 @@ async def run_worker() -> None:
             exc,
         )
 
+    # Build & validate the production OutboxEventRouter at worker startup (P1-12)
+    production_router = build_production_outbox_router(session_factory=AsyncSessionLocal)
+    production_router.assert_required_handlers_registered()
+
     worker = Worker(
         client,
         task_queue=settings.TEMPORAL_TASK_QUEUE,
@@ -377,7 +382,10 @@ async def run_worker() -> None:
         activities=list(PRODUCTION_ACTIVITIES),
     )
 
-    outbox_worker = OutboxPublisherWorker(session_factory=AsyncSessionLocal)
+    outbox_worker = OutboxPublisherWorker(
+        session_factory=AsyncSessionLocal,
+        dispatcher=get_default_dispatcher(),
+    )
 
     logger.info(f"Worker registered for task queue '{settings.TEMPORAL_TASK_QUEUE}'.")
     logger.info(

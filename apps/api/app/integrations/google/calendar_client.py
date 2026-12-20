@@ -8,7 +8,7 @@ import base64
 import hashlib
 import logging
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -34,16 +34,42 @@ from app.integrations.google._http import (
     validate_event_id,
     validate_iana_timezone,
 )
+from app.services.connector_service import ConnectorInvalidArgumentError
 
 logger = logging.getLogger("agentic_hr.integrations.google.calendar")
 
 __all__ = [
     "DEFAULT_TIMEZONE",
     "GoogleCalendarService",
+    "_resolve_all_day_dates",
     "derive_google_calendar_event_id",
     "get_karachi_tz",
     "normalize_to_karachi_tz",
 ]
+
+
+def _resolve_all_day_dates(s_time: datetime, e_time: datetime) -> tuple[date, date]:
+    """
+    Resolves normalized start/end datetimes into `(start_date, exclusive_end_date)`
+    for all-day Google Calendar events, rejecting reversed date ranges.
+    """
+    start_d = s_time.date()
+    end_d = e_time.date()
+    if end_d < start_d:
+        raise ConnectorInvalidArgumentError(
+            "Invalid all-day event range -- end date must be on or after start date."
+        )
+    if (
+        end_d > start_d
+        and e_time.hour == 0
+        and e_time.minute == 0
+        and e_time.second == 0
+        and e_time.microsecond == 0
+    ):
+        exclusive_end_d = end_d
+    else:
+        exclusive_end_d = end_d + timedelta(days=1)
+    return start_d, exclusive_end_d
 
 
 def derive_google_calendar_event_id(tenant_id: UUID | str, idempotency_key: str) -> str:
@@ -166,10 +192,18 @@ class GoogleCalendarService(CalendarService):
             "Accept": "application/json",
         }
 
+        if event.all_day:
+            start_d, excl_end_d = _resolve_all_day_dates(s_time, e_time)
+            start_payload: dict[str, Any] = {"date": start_d.isoformat()}
+            end_payload: dict[str, Any] = {"date": excl_end_d.isoformat()}
+        else:
+            start_payload = {"dateTime": s_time.isoformat(), "timeZone": effective_tz}
+            end_payload = {"dateTime": e_time.isoformat(), "timeZone": effective_tz}
+
         req_body: dict[str, Any] = {
             "summary": event.title,
-            "start": {"dateTime": s_time.isoformat(), "timeZone": effective_tz},
-            "end": {"dateTime": e_time.isoformat(), "timeZone": effective_tz},
+            "start": start_payload,
+            "end": end_payload,
             "attendees": [{"email": a} for a in event.attendees],
         }
         safe_event_id: str | None = None
@@ -310,5 +344,7 @@ class GoogleCalendarService(CalendarService):
             )
             if resp.status_code in (200, 204):
                 return True
+            if resp.status_code == 410:
+                return False
             self._handle_error_response(resp, "cancel_event")
             return False

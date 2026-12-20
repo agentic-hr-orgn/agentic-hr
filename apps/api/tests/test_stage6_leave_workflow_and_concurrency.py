@@ -11,6 +11,7 @@ Stage 6 Prompt 3 Verification Suite:
 """
 
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import date
@@ -28,6 +29,8 @@ from app.core.temporal import reset_temporal_client, set_temporal_client
 from app.db.session import AsyncSessionLocal
 from app.models.tenant import set_tenant_context
 from app.services.leave_service import LeaveService
+from app.services.outbox_dispatcher import build_production_outbox_router
+from app.services.outbox_publisher import OutboxPublisherWorker
 from app.workflows import (
     LeaveRequestWorkflow,
     approve_leave_request_activity,
@@ -867,11 +870,42 @@ async def test_06_mid_approval_crash_and_retry_is_100_percent_idempotent(
             )
             assert att_cnt == 3
 
+            cal_outbox_cnt = await conn.fetchval(
+                """
+                SELECT count(*) FROM public.outbox_events
+                WHERE tenant_id = $1::uuid AND event_type = 'calendar.event.requested'
+                  AND event_payload->>'leave_request_id' = $2;
+                """,
+                globex.tenant_id,
+                str(req_id),
+            )
+            assert cal_outbox_cnt == 1
+        finally:
+            await conn.close()
+
+        # Drain outbox via production router (including replay) to create exactly 1 Calendar event
+        router = build_production_outbox_router()
+        outbox_worker = OutboxPublisherWorker(
+            session_factory=AsyncSessionLocal,
+            tenant_id=tenant_uuid,
+            batch_size=10,
+            dispatcher=router.dispatch,
+        )
+        await outbox_worker.run_once()
+
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
             cal_cnt = await conn.fetchval(
                 "SELECT count(*) FROM public.calendar_events WHERE tenant_id = $1::uuid;",
                 globex.tenant_id,
             )
             assert cal_cnt == 1
+            cal_ids = await conn.fetchval(
+                "SELECT calendar_event_ids FROM public.leave_requests WHERE id = $1::uuid;",
+                str(req_id),
+            )
+            parsed_ids = json.loads(cal_ids) if isinstance(cal_ids, str) else cal_ids
+            assert len(parsed_ids) == 1
         finally:
             await conn.close()
     finally:

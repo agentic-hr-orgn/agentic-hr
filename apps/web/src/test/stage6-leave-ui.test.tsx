@@ -126,6 +126,8 @@ function makeLeaveRequest(overrides: Partial<LeaveRequestResponse> = {}): LeaveR
     hr_exception_status: null,
     workflow_id: null,
     calendar_event_id: null,
+    calendar_event_ids: [],
+    calendar_sync: "not_applicable",
     sheets_row_synced: false,
     decided_by: null,
     decided_at: null,

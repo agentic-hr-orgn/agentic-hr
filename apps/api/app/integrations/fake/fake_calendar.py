@@ -5,7 +5,7 @@ Enforces ADR 006: calendar.events scope least privilege.
 
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 
 from app.core.timezones import (
@@ -26,6 +26,7 @@ from app.integrations.google._http import (
     validate_event_id,
     validate_iana_timezone,
 )
+from app.integrations.google.calendar_client import _resolve_all_day_dates
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
     ConnectorError,
@@ -161,6 +162,7 @@ class FakeCalendarService(CalendarService):
             calendar_id=cal_id,
             event_id=event.event_id,
             add_meet_link=event.add_meet_link,
+            all_day=event.all_day,
             timezone=effective_tz,
         )
         await self._faults.run_before_response_hook("create_event")
@@ -183,6 +185,18 @@ class FakeCalendarService(CalendarService):
         s_time = normalize_to_timezone(event.start_time, effective_tz)
         e_time = normalize_to_timezone(event.end_time, effective_tz)
 
+        if event.all_day:
+            start_d, excl_end_d = _resolve_all_day_dates(s_time, e_time)
+            start_payload: dict[str, Any] = {"date": start_d.isoformat()}
+            end_payload: dict[str, Any] = {"date": excl_end_d.isoformat()}
+            stored_start = datetime.combine(start_d, time(0, 0), tzinfo=s_time.tzinfo).isoformat()
+            stored_end = datetime.combine(excl_end_d, time(0, 0), tzinfo=s_time.tzinfo).isoformat()
+        else:
+            start_payload = {"dateTime": s_time.isoformat(), "timeZone": effective_tz}
+            end_payload = {"dateTime": e_time.isoformat(), "timeZone": effective_tz}
+            stored_start = s_time.isoformat()
+            stored_end = e_time.isoformat()
+
         event_id = event.event_id or f"fake_event_{uuid.uuid4().hex[:8]}"
         hangout_link = (
             f"https://meet.google.com/fake-{uuid.uuid4().hex[:4]}" if event.add_meet_link else None
@@ -190,8 +204,11 @@ class FakeCalendarService(CalendarService):
         record = {
             "id": event_id,
             "title": event.title,
-            "start": s_time.isoformat(),
-            "end": e_time.isoformat(),
+            "start": stored_start,
+            "end": stored_end,
+            "start_payload": start_payload,
+            "end_payload": end_payload,
+            "all_day": event.all_day,
             "timezone": effective_tz,
             "attendees": event.attendees,
             "description": event.description,
@@ -257,6 +274,8 @@ class FakeCalendarService(CalendarService):
         valid_event_id = validate_event_id(event_id)
         self._faults.record_request("cancel_event", calendar_id=cal_id, event_id=valid_event_id)
         await self._faults.run_before_response_hook("cancel_event")
+        if self._faults.pop_kind("410"):
+            return False
         self._check_fault_injection("cancel_event")
 
         for i, ev in enumerate(self.events):

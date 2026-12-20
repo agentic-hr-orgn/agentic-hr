@@ -1940,6 +1940,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leave/requests/{request_id}/calendar/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Leave Calendar Sync
+         * @description Re-queues a failed `calendar.event.requested` outbox row for Owner / HR Head.
+         */
+        post: operations["retry_leave_calendar_sync_api_v1_leave_requests__request_id__calendar_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/attendance/me/today": {
         parameters: {
             query?: never;
@@ -5004,6 +5024,14 @@ export interface components {
             workflow_id?: string | null;
             /** Calendar Event Id */
             calendar_event_id?: string | null;
+            /** Calendar Event Ids */
+            calendar_event_ids?: string[];
+            /**
+             * Calendar Sync
+             * @default not_applicable
+             * @enum {string}
+             */
+            calendar_sync: "pending" | "synced" | "failed" | "not_applicable";
             /**
              * Sheets Row Synced
              * @default false
@@ -10062,6 +10090,37 @@ export interface operations {
                 "application/json": components["schemas"]["LeaveCancelRequest"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveRequestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_leave_calendar_sync_api_v1_leave_requests__request_id__calendar_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

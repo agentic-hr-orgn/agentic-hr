@@ -10,6 +10,7 @@ Verifies all Stage 6 Exit Gates end-to-end:
 
 import asyncio
 import calendar
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import date
@@ -28,6 +29,8 @@ from app.db.session import AsyncSessionLocal
 from app.models.tenant import set_tenant_context
 from app.services.attendance_seed import seed_three_months_attendance
 from app.services.leave_service import LeaveService
+from app.services.outbox_dispatcher import build_production_outbox_router
+from app.services.outbox_publisher import OutboxPublisherWorker
 from app.workflows.activities import (
     approve_leave_request_activity,
     escalate_leave_request_activity,
@@ -844,11 +847,39 @@ async def test_02_mid_approval_worker_crash_recovery_gate(
             )
             assert (
                 await conn.fetchval(
+                    "SELECT count(*) FROM public.outbox_events WHERE tenant_id = $1::uuid AND event_type = 'calendar.event.requested' AND event_payload->>'leave_request_id' = $2;",
+                    globex.tenant_id,
+                    str(req_id),
+                )
+                == 1
+            )
+        finally:
+            await conn.close()
+
+        router = build_production_outbox_router()
+        outbox_worker = OutboxPublisherWorker(
+            session_factory=AsyncSessionLocal,
+            tenant_id=tenant_uuid,
+            batch_size=10,
+            dispatcher=router.dispatch,
+        )
+        await outbox_worker.run_once()
+
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            assert (
+                await conn.fetchval(
                     "SELECT count(*) FROM public.calendar_events WHERE tenant_id = $1::uuid;",
                     globex.tenant_id,
                 )
                 == 1
             )
+            cal_ids = await conn.fetchval(
+                "SELECT calendar_event_ids FROM public.leave_requests WHERE id = $1::uuid;",
+                str(req_id),
+            )
+            parsed_ids = json.loads(cal_ids) if isinstance(cal_ids, str) else cal_ids
+            assert len(parsed_ids) == 1
         finally:
             await conn.close()
     finally:

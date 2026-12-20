@@ -75,7 +75,10 @@ class FakeFaultController:
             await self.before_response_hook(action)
 
     def pop_content_invalid_grant(self) -> bool:
-        if self._queue and self._queue[0].kind == "content_contains_invalid_grant":
+        return self.pop_kind("content_contains_invalid_grant")
+
+    def pop_kind(self, fault_kind: str) -> bool:
+        if self._queue and self._queue[0].kind == fault_kind:
             self._queue.popleft()
             return True
         return False

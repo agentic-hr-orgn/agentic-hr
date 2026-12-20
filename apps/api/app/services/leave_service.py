@@ -8,10 +8,11 @@ single idempotent `approve_leave_request`), and Pass 2 transaction boundaries.
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
-from datetime import UTC, date, datetime, time, timedelta
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -24,11 +25,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import AuthenticatedUserContext
 from app.core.temporal import get_temporal_client
-from app.core.timezones import KARACHI_TZ_NAME, get_karachi_tz, to_karachi
+from app.core.timezones import to_karachi
 from app.integrations.base import GmailDeliveryError
 from app.models.approval import Approval
 from app.models.attendance import Attendance, AttendanceMonthLock
-from app.models.connector import ConnectorCredential
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.leave import (
@@ -40,6 +40,7 @@ from app.models.leave import (
     WorkWeek,
 )
 from app.models.membership import Membership
+from app.models.outbox import OutboxEvent
 from app.models.role import Role
 from app.models.tenant import set_tenant_context
 from app.models.user import User
@@ -53,13 +54,13 @@ from app.schemas.leave import (
     TeamCalendarItemResponse,
 )
 from app.services.audit_service import write_audit
-from app.services.calendar_service import CalendarSchedulingService
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
     CredentialNotFoundError,
     ReadOnlyConnectorError,
 )
 from app.services.email_delivery_service import EmailDeliveryService, RecipientBlockedError
+from app.services.leave_calendar_spans import group_working_dates_into_spans
 from app.services.leave_config_service import (
     LeaveConfigService,
     initialize_employee_leave_balances,
@@ -76,7 +77,6 @@ from app.services.leave_policy_engine import (
     compute_working_dates,
 )
 from app.services.notification_service import NotificationService
-from app.services.outbox_service import enqueue_outbox_event
 from app.services.sheets_sync_service import SheetsSyncService
 
 logger = logging.getLogger("agentic_hr.services.leave")
@@ -362,7 +362,11 @@ async def evaluate_leave_policy_from_db(
             end_date=r.end_date,
             status=r.status,
             is_half_day=r.is_half_day,
-            half_day_period=r.half_day_period,  # type: ignore[arg-type]
+            half_day_period=(
+                "morning"
+                if r.half_day_period == "morning"
+                else ("afternoon" if r.half_day_period == "afternoon" else None)
+            ),
         )
         for r in existing_rows
     ]
@@ -444,11 +448,83 @@ async def evaluate_leave_policy_from_db(
     return result, bal_snap.available_days
 
 
+def _effective_calendar_event_ids(leave_req: LeaveRequest) -> list[str]:
+    raw_ids: list[str] = [
+        str(eid)
+        for eid in (
+            leave_req.calendar_event_ids
+            or ([leave_req.calendar_event_id] if leave_req.calendar_event_id else [])
+        )
+        if eid
+    ]
+    return list(dict.fromkeys(raw_ids))
+
+
+def _derive_calendar_sync_status(
+    leave_req: LeaveRequest,
+    cal_outbox: OutboxEvent | None,
+) -> Literal["pending", "synced", "failed", "not_applicable"]:
+    effective_ids = _effective_calendar_event_ids(leave_req)
+    if leave_req.status != "approved":
+        return "not_applicable"
+    if cal_outbox is None:
+        return "synced" if effective_ids else "not_applicable"
+    if cal_outbox.status in ("pending", "processing"):
+        return "pending"
+    if cal_outbox.status == "failed":
+        return "failed"
+    if cal_outbox.status == "published":
+        if (
+            cal_outbox.last_error in ("no_calendar_connector", "cancelled_before_sync")
+            and not effective_ids
+        ):
+            return "not_applicable"
+        if effective_ids:
+            return "synced"
+        return "not_applicable"
+    return "not_applicable"
+
+
+async def _load_calendar_sync_outbox_map(
+    db: AsyncSession,
+    *,
+    tenant_id: UUID,
+    request_ids: Sequence[UUID],
+) -> dict[UUID, OutboxEvent]:
+    if not request_ids:
+        return {}
+    req_id_strs = [str(rid) for rid in request_ids]
+    rows = (
+        (
+            await db.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.tenant_id == tenant_id,
+                    OutboxEvent.event_type == "calendar.event.requested",
+                    OutboxEvent.event_payload["leave_request_id"].astext.in_(req_id_strs),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    mapping: dict[UUID, OutboxEvent] = {}
+    for row in rows:
+        raw_rid = (row.event_payload or {}).get("leave_request_id")
+        if isinstance(raw_rid, str):
+            try:
+                mapping[UUID(raw_rid)] = row
+            except ValueError:
+                continue
+    return mapping
+
+
 async def _serialize_leave_request(
     db: AsyncSession,
     *,
     tenant_id: UUID,
     leave_req: LeaveRequest,
+    calendar_outbox: OutboxEvent | None = None,
+    lookup_calendar_outbox: bool = True,
 ) -> LeaveRequestResponse:
     emp = (
         await db.execute(
@@ -487,6 +563,18 @@ async def _serialize_leave_request(
             )
         ).scalar_one_or_none()
 
+    resolved_cal_outbox = calendar_outbox
+    if resolved_cal_outbox is None and lookup_calendar_outbox and leave_req.status == "approved":
+        outbox_map = await _load_calendar_sync_outbox_map(
+            db,
+            tenant_id=tenant_id,
+            request_ids=[leave_req.id],
+        )
+        resolved_cal_outbox = outbox_map.get(leave_req.id)
+
+    cal_ids = _effective_calendar_event_ids(leave_req)
+    cal_sync = _derive_calendar_sync_status(leave_req, resolved_cal_outbox)
+
     return LeaveRequestResponse(
         id=leave_req.id,
         tenant_id=leave_req.tenant_id,
@@ -512,7 +600,9 @@ async def _serialize_leave_request(
         hr_exception_approval_id=leave_req.hr_exception_approval_id,
         hr_exception_status=hr_exc_status,
         workflow_id=leave_req.workflow_id,
-        calendar_event_id=leave_req.calendar_event_id,
+        calendar_event_id=cal_ids[0] if cal_ids else leave_req.calendar_event_id,
+        calendar_event_ids=cal_ids,
+        calendar_sync=cal_sync,
         sheets_row_synced=leave_req.sheets_row_synced,
         decided_by=leave_req.decided_by,
         decided_at=leave_req.decided_at,
@@ -530,35 +620,37 @@ async def _enqueue_leave_outbox_once(
     leave_request_id: UUID,
     payload: dict[str, Any],
 ) -> bool:
-    """Inserts an outbox event ONLY if no event with `(tenant_id, event_type, leave_request_id)` exists."""
-    existing = (
+    """
+    Atomically inserts a leave/calendar outbox event using PostgreSQL `ON CONFLICT DO NOTHING`
+    on `uq_outbox_leave_event_once` with zero prior SELECT.
+    """
+    full_payload = {"leave_request_id": str(leave_request_id), **payload}
+    inserted_id = (
         await db.execute(
             text(
                 """
-                SELECT id FROM public.outbox_events
-                WHERE tenant_id = :tenant_id
-                  AND event_type = :event_type
-                  AND event_payload->>'leave_request_id' = :req_id
-                LIMIT 1;
+                INSERT INTO public.outbox_events (
+                    tenant_id, event_type, event_payload, status, attempts, next_attempt_at
+                )
+                VALUES (
+                    :tenant_id, :event_type, CAST(:payload AS jsonb), 'pending', 0, NOW()
+                )
+                ON CONFLICT (tenant_id, event_type, (event_payload->>'leave_request_id'))
+                WHERE event_payload ? 'leave_request_id'
+                  AND (event_type LIKE 'leave.%' OR event_type LIKE 'calendar.event.%')
+                  AND event_type <> 'leave.duplicate_suppressed'
+                DO NOTHING
+                RETURNING id;
                 """
             ),
             {
                 "tenant_id": tenant_id,
                 "event_type": event_type,
-                "req_id": str(leave_request_id),
+                "payload": json.dumps(full_payload),
             },
         )
     ).scalar_one_or_none()
-    if existing is not None:
-        return False
-
-    await enqueue_outbox_event(
-        session=db,
-        tenant_id=tenant_id,
-        event_type=event_type,
-        event_payload={"leave_request_id": str(leave_request_id), **payload},
-    )
-    return True
+    return inserted_id is not None
 
 
 async def _enqueue_leave_sheets_once(
@@ -1373,6 +1465,39 @@ class LeaveService:
             },
         )
 
+        narrowed_period: Literal["morning", "afternoon"] | None = (
+            "morning"
+            if leave_req.half_day_period == "morning"
+            else ("afternoon" if leave_req.half_day_period == "afternoon" else None)
+        )
+        cal_spans = group_working_dates_into_spans(
+            working_dates,
+            half_day=leave_req.is_half_day,
+            half_day_period=narrowed_period,
+        )
+        if cal_spans:
+            await _enqueue_leave_outbox_once(
+                db,
+                tenant_id=tenant_id,
+                event_type="calendar.event.requested",
+                leave_request_id=leave_req.id,
+                payload={
+                    "spans": [
+                        {
+                            "start_date": span.start_date.isoformat(),
+                            "end_date": span.end_date.isoformat(),
+                            "half_day": span.half_day,
+                            **(
+                                {"half_day_period": span.half_day_period}
+                                if span.half_day and span.half_day_period
+                                else {}
+                            ),
+                        }
+                        for span in cal_spans
+                    ],
+                },
+            )
+
         if not leave_req.sheets_row_synced:
             await _enqueue_leave_sheets_once(
                 db,
@@ -1439,13 +1564,15 @@ class LeaveService:
         after_phase1_commit_hook: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """
-        Single idempotent leave approval unit (ADR 009):
+        Single idempotent leave approval unit (ADR 009 & ADR 015):
         - Phase 1: Locks `leave_requests -> leave_balances` FOR UPDATE, performs idempotent
           deduction (`deduct:{id}`), writes `ON_LEAVE`/`HALF_DAY` attendance on working dates,
-          writes exactly-one `leave.approved` outbox event, enqueues Sheets, creates deduped
-          notification, sets `status='approved'`, writes audit log, and COMMITS.
-        - Phase 2: Post-commit Calendar event creation (guarded by `calendar_event_id is None`)
-          and employee email dispatch (guarded by `IdempotencyGate`).
+          writes exactly-one `leave.approved` + `calendar.event.requested` outbox event,
+          enqueues Sheets, creates deduped notification, sets `status='approved'`, writes
+          audit log, and COMMITS.
+        - Phase 2: Post-commit employee email dispatch (guarded by `IdempotencyGate`).
+          Calendar creation executes asynchronously via `OutboxPublisherWorker` /
+          `OutboxEventRouter`.
         """
         leave_req = (
             await db.execute(
@@ -1463,7 +1590,7 @@ class LeaveService:
         if leave_req.status in ("rejected", "cancelled", "expired"):
             return {"status": "skipped", "current_status": leave_req.status}
 
-        emp, lt, ww = await cls.approve_leave_request_phase1_in_tx(
+        emp, lt, _ww = await cls.approve_leave_request_phase1_in_tx(
             db,
             tenant_id=tenant_id,
             leave_req=leave_req,
@@ -1474,7 +1601,6 @@ class LeaveService:
         # Snapshot primitive fields BEFORE commit() so Phase 2 never touches expired ORM objects
         req_id = leave_req.id
         req_id_str = str(req_id)
-        cal_event_id = leave_req.calendar_event_id
         start_d = leave_req.start_date
         end_d = leave_req.end_date
         date_range = _format_date_range(start_d, end_d)
@@ -1483,7 +1609,6 @@ class LeaveService:
         emp_full_name = emp.full_name
         emp_email = emp.email
         lt_name = lt.name
-        ww_timezone = ww.timezone or KARACHI_TZ_NAME
 
         await db.commit()
         await set_tenant_context(db, str(tenant_id), clerk_user_id)
@@ -1491,60 +1616,7 @@ class LeaveService:
         if after_phase1_commit_hook is not None:
             await after_phase1_commit_hook()
 
-        # Phase 2a: Post-commit Google Calendar event (guarded by calendar_event_id is None & active connector)
-        if cal_event_id is None:
-            has_google_cred = (
-                await db.execute(
-                    select(ConnectorCredential.id)
-                    .where(
-                        ConnectorCredential.tenant_id == tenant_id,
-                        ConnectorCredential.provider == "google",
-                        ConnectorCredential.status == "connected",
-                    )
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            if has_google_cred is not None:
-                try:
-                    pkt_tz = get_karachi_tz(ww_timezone)
-                    start_dt = datetime.combine(start_d, time(9, 0), tzinfo=pkt_tz)
-                    end_dt = datetime.combine(end_d, time(17, 0), tzinfo=pkt_tz)
-                    cal_rec = await CalendarSchedulingService.create_event(
-                        session=db,
-                        tenant_id=tenant_id,
-                        title=f"Leave: {emp_full_name} ({lt_name})",
-                        start_time=start_dt,
-                        end_time=end_dt,
-                        attendees=[emp_email] if not emp_email.endswith(".internal") else [],
-                        description=f"Approved {lt_name} leave ({working_days_str} working day(s)).",
-                        location="Out of Office",
-                        idempotency_key=f"leave-cal:{req_id_str}",
-                        actor_id=decided_by,
-                    )
-                    req_reload = (
-                        await db.execute(
-                            select(LeaveRequest).where(
-                                LeaveRequest.tenant_id == tenant_id,
-                                LeaveRequest.id == req_id,
-                            )
-                        )
-                    ).scalar_one()
-                    req_reload.calendar_event_id = cal_rec.google_event_id
-                    await db.commit()
-                    await set_tenant_context(db, str(tenant_id), clerk_user_id)
-                except ConnectorAuthExpiredError:
-                    await db.commit()
-                    await set_tenant_context(db, str(tenant_id), clerk_user_id)
-                except (ReadOnlyConnectorError, CredentialNotFoundError) as exc:
-                    logger.info(f"Skipping leave calendar event for {req_id_str}: {exc}")
-                    await db.rollback()
-                    await set_tenant_context(db, str(tenant_id), clerk_user_id)
-                except Exception as exc:
-                    logger.warning(f"Calendar event creation skipped for {req_id_str}: {exc}")
-                    await db.rollback()
-                    await set_tenant_context(db, str(tenant_id), clerk_user_id)
-
-        # Phase 2b: Post-commit Gmail notification to employee
+        # Phase 2: Post-commit Gmail notification to employee
         await _safe_send_leave_email(
             db,
             tenant_id=tenant_id,
@@ -1926,6 +1998,13 @@ class LeaveService:
                 "reason": reason,
             },
         )
+        await _enqueue_leave_outbox_once(
+            db,
+            tenant_id=tenant_id,
+            event_type="calendar.event.cancel_requested",
+            leave_request_id=leave_req.id,
+            payload={},
+        )
         await _enqueue_leave_sheets_once(
             db,
             tenant_id=tenant_id,
@@ -2283,6 +2362,89 @@ class LeaveService:
         return items
 
     @staticmethod
+    async def retry_calendar_sync(
+        db: AsyncSession,
+        actor: AuthenticatedUserContext,
+        request_id: UUID,
+    ) -> LeaveRequestResponse:
+        """
+        Resets a failed `calendar.event.requested` outbox row to `pending` (`attempts=0`)
+        so the OutboxPublisherWorker retries Google Calendar event creation.
+        """
+        t_id = UUID(str(actor.tenant_id))
+        actor_uuid = UUID(str(actor.user_id))
+
+        leave_req = (
+            await db.execute(
+                select(LeaveRequest).where(
+                    LeaveRequest.tenant_id == t_id,
+                    LeaveRequest.id == request_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if leave_req is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Leave request '{request_id}' not found.",
+            )
+        if leave_req.status != "approved":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Calendar sync retry is only valid for approved leave requests.",
+            )
+
+        outbox_ev = (
+            await db.execute(
+                select(OutboxEvent)
+                .where(
+                    OutboxEvent.tenant_id == t_id,
+                    OutboxEvent.event_type == "calendar.event.requested",
+                    OutboxEvent.event_payload["leave_request_id"].astext == str(request_id),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if outbox_ev is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No calendar sync outbox event exists for leave request '{request_id}'.",
+            )
+        if outbox_ev.status != "failed":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot retry calendar sync from outbox status '{outbox_ev.status}' "
+                    "-- only failed events can be retried."
+                ),
+            )
+
+        outbox_ev.status = "pending"
+        outbox_ev.attempts = 0
+        outbox_ev.next_attempt_at = datetime.now(UTC)
+        outbox_ev.processed_at = None
+        outbox_ev.last_error = None
+
+        await write_audit(
+            db,
+            tenant_id=t_id,
+            actor_id=actor_uuid,
+            action="leave.calendar_retry_requested",
+            target_type="leave_request",
+            target_id=leave_req.id,
+            details={"outbox_event_id": str(outbox_ev.id)},
+        )
+        resp = await _serialize_leave_request(
+            db,
+            tenant_id=t_id,
+            leave_req=leave_req,
+            calendar_outbox=outbox_ev,
+            lookup_calendar_outbox=False,
+        )
+        await db.commit()
+        await set_tenant_context(db, actor.tenant_id, actor.clerk_user_id)
+        return resp
+
+    @staticmethod
     async def list_my_requests(
         db: AsyncSession,
         actor: AuthenticatedUserContext,
@@ -2303,7 +2465,21 @@ class LeaveService:
             .scalars()
             .all()
         )
-        return [await _serialize_leave_request(db, tenant_id=t_id, leave_req=r) for r in rows]
+        cal_outbox_map = await _load_calendar_sync_outbox_map(
+            db,
+            tenant_id=t_id,
+            request_ids=[r.id for r in rows],
+        )
+        return [
+            await _serialize_leave_request(
+                db,
+                tenant_id=t_id,
+                leave_req=r,
+                calendar_outbox=cal_outbox_map.get(r.id),
+                lookup_calendar_outbox=False,
+            )
+            for r in rows
+        ]
 
     @staticmethod
     async def list_manager_inbox(
@@ -2329,7 +2505,21 @@ class LeaveService:
                 )
             )
         rows = (await db.execute(stmt.order_by(LeaveRequest.created_at.desc()))).scalars().all()
-        return [await _serialize_leave_request(db, tenant_id=t_id, leave_req=r) for r in rows]
+        cal_outbox_map = await _load_calendar_sync_outbox_map(
+            db,
+            tenant_id=t_id,
+            request_ids=[r.id for r in rows],
+        )
+        return [
+            await _serialize_leave_request(
+                db,
+                tenant_id=t_id,
+                leave_req=r,
+                calendar_outbox=cal_outbox_map.get(r.id),
+                lookup_calendar_outbox=False,
+            )
+            for r in rows
+        ]
 
     @staticmethod
     async def list_team_calendar(
@@ -2415,8 +2605,20 @@ class LeaveService:
                 counts[r.status] += 1
 
         filtered = [r for r in all_rows if r.status == status_filter] if status_filter else all_rows
+        cal_outbox_map = await _load_calendar_sync_outbox_map(
+            db,
+            tenant_id=t_id,
+            request_ids=[r.id for r in filtered],
+        )
         serialized = [
-            await _serialize_leave_request(db, tenant_id=t_id, leave_req=r) for r in filtered
+            await _serialize_leave_request(
+                db,
+                tenant_id=t_id,
+                leave_req=r,
+                calendar_outbox=cal_outbox_map.get(r.id),
+                lookup_calendar_outbox=False,
+            )
+            for r in filtered
         ]
         return LeaveOverviewResponse(
             total_requests=len(all_rows),

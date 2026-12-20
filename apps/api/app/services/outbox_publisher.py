@@ -14,6 +14,7 @@ Features:
 
 import asyncio
 import logging
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,12 +25,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dev_identities import get_owner_email
+from app.db.session import AsyncSessionLocal
 from app.integrations.base import EmailMessage
 from app.integrations.fake.fake_gmail import FakeGmailService
 from app.models.outbox import OutboxEvent
 from app.models.tenant import get_tenant_context, set_tenant_context
 
 logger = logging.getLogger("agentic_hr.outbox_publisher")
+
+MAX_FAKE_DISPATCHER_ENTRIES = 1000
+_HANDLER_OUTCOME_MARKERS: frozenset[str] = frozenset(
+    {"no_calendar_connector", "cancelled_before_sync"}
+)
 
 
 class OutboxDeliveryError(Exception):
@@ -39,21 +46,40 @@ class OutboxDeliveryError(Exception):
 class TransientDeliveryError(OutboxDeliveryError):
     """Raised when an external transient error occurs (e.g. rate limit, temporary timeout)."""
 
+    def __init__(
+        self,
+        message: str = "Transient outbox delivery error",
+        *,
+        retry_after: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 class PermanentDeliveryError(OutboxDeliveryError):
     """Raised when an event cannot be delivered due to invalid payload or fatal rejection."""
+
+    def __init__(
+        self,
+        message: str = "Permanent outbox delivery error",
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class FakeEventDispatcher:
     """
     In-memory fake event dispatcher for testing and local development.
     Enforces zero real external API calls (USE_FAKE_INTEGRATIONS=true).
-    Maintains an auditable delivery log and deduplication registry.
+    Maintains a bounded (<= 1,000 entries) delivery log and LRU deduplication registry.
     """
 
-    def __init__(self) -> None:
-        self.dispatched_events: list[dict[str, Any]] = []
-        self.delivered_event_ids: set[UUID] = set()
+    def __init__(self, max_entries: int = MAX_FAKE_DISPATCHER_ENTRIES) -> None:
+        self._max_entries = max(1, max_entries)
+        self.dispatched_events: deque[dict[str, Any]] = deque(maxlen=self._max_entries)
+        self.delivered_event_ids: OrderedDict[UUID, None] = OrderedDict()
         self._email_services: dict[UUID, FakeGmailService] = {}
         self.custom_handlers: dict[str, Callable[[OutboxEvent], Awaitable[bool]]] = {}
 
@@ -80,6 +106,14 @@ class FakeEventDispatcher:
         self._email_services.clear()
         self.custom_handlers.clear()
 
+    def _record_delivered_id(self, event_id: UUID) -> None:
+        if event_id in self.delivered_event_ids:
+            self.delivered_event_ids.move_to_end(event_id)
+        else:
+            if len(self.delivered_event_ids) >= self._max_entries:
+                self.delivered_event_ids.popitem(last=False)
+            self.delivered_event_ids[event_id] = None
+
     async def dispatch(self, event: OutboxEvent) -> bool:
         """
         Dispatches an outbox event.
@@ -90,6 +124,7 @@ class FakeEventDispatcher:
 
         # Downstream deduplication check
         if event.id in self.delivered_event_ids:
+            self.delivered_event_ids.move_to_end(event.id)
             logger.info(
                 f"Duplicate dispatch detected for event {event.id}; downstream deduplicated."
             )
@@ -114,7 +149,7 @@ class FakeEventDispatcher:
                 )
             )
 
-        self.delivered_event_ids.add(event.id)
+        self._record_delivered_id(event.id)
         self.dispatched_events.append(
             {
                 "event_id": event.id,
@@ -130,6 +165,18 @@ class FakeEventDispatcher:
 
 # Global default fake dispatcher singleton
 default_fake_dispatcher = FakeEventDispatcher()
+
+
+def get_default_dispatcher() -> Callable[[OutboxEvent], Awaitable[bool]]:
+    """
+    Returns `default_fake_dispatcher.dispatch` ONLY when `USE_FAKE_INTEGRATIONS` is True;
+    otherwise returns the production `OutboxEventRouter.dispatch`.
+    """
+    if settings.USE_FAKE_INTEGRATIONS:
+        return default_fake_dispatcher.dispatch
+    from app.services.outbox_dispatcher import get_production_outbox_router
+
+    return get_production_outbox_router().dispatch
 
 
 async def fetch_due_tenant_ids(
@@ -203,6 +250,23 @@ async def claim_pending_events(
     return events
 
 
+async def _notify_dead_letter_best_effort(event: OutboxEvent, error_code: str) -> None:
+    from app.services.outbox_dispatcher import record_outbox_dead_letter
+
+    try:
+        await record_outbox_dead_letter(
+            AsyncSessionLocal,
+            event=event,
+            error_code=error_code,
+        )
+    except Exception as dl_exc:
+        logger.error(
+            "Failed to record outbox dead-letter alert for event_id=%s error_type=%s",
+            event.id,
+            type(dl_exc).__name__,
+        )
+
+
 async def publish_single_event(
     session: AsyncSession,
     event: OutboxEvent,
@@ -211,30 +275,31 @@ async def publish_single_event(
     base_backoff_seconds: float = 2.0,
 ) -> bool:
     """
-    Dispatches a claimed outbox event.
+    Dispatches a claimed outbox event with zero open write locks held during external I/O.
+    - Clears `event.last_error` before invoking the dispatcher so handler markers
+      (`no_calendar_connector`, `cancelled_before_sync`) reflect only the current attempt.
     - On success: marks as 'published' and updates processed_at.
-    - On permanent error: transitions immediately to 'failed' (dead letter).
-    - On transient error: increments attempts and schedules exponential retry if attempts < max_attempts.
-    Commits the status update to PostgreSQL.
-    Re-establishes tenant context so RLS policies allow the UPDATE to succeed.
+    - On permanent error: transitions immediately to 'failed' and emits dead-letter alerts.
+    - On transient error: schedules exponential retry (honoring `retry_after`) or dead-letters.
     """
-    dispatch_fn = dispatcher or default_fake_dispatcher.dispatch
+    dispatch_fn = dispatcher or get_default_dispatcher()
     now = datetime.now(UTC)
 
-    # Re-establish RLS tenant context for this event's tenant in the active transaction
-    await set_tenant_context(session, str(event.tenant_id))
+    # Clear prior last_error without starting a DB transaction before external I/O.
+    event.last_error = None
 
     try:
         success = await dispatch_fn(event)
         if success:
+            await set_tenant_context(session, str(event.tenant_id))
             event.status = "published"
             event.processed_at = now
-            event.last_error = None
+            if event.last_error not in _HANDLER_OUTCOME_MARKERS:
+                event.last_error = None
             logger.info(f"Successfully published outbox event {event.id}")
             await session.commit()
             return True
-        else:
-            raise TransientDeliveryError(f"Dispatcher returned False for event {event.id}")
+        raise TransientDeliveryError(f"Dispatcher returned False for event {event.id}")
 
     except PermanentDeliveryError as fatal_err:
         await set_tenant_context(session, str(event.tenant_id))
@@ -243,6 +308,8 @@ async def publish_single_event(
         event.last_error = f"Permanent error: {fatal_err}"
         logger.error(f"Permanent delivery failure for outbox event {event.id}: {fatal_err}")
         await session.commit()
+        err_code = fatal_err.error_code or str(fatal_err) or "permanent_error"
+        await _notify_dead_letter_best_effort(event, err_code)
         return False
 
     except Exception as exc:
@@ -250,20 +317,24 @@ async def publish_single_event(
         logger.warning(
             f"Transient delivery error on outbox event {event.id} (attempt {event.attempts}/{max_attempts}): {exc}"
         )
+        dead_lettered = False
         if event.attempts < max_attempts:
-            # Exponential backoff: base * 2^(attempts - 1)
             backoff_secs = base_backoff_seconds * (2 ** (event.attempts - 1))
+            if isinstance(exc, TransientDeliveryError) and exc.retry_after is not None:
+                backoff_secs = max(float(exc.retry_after), backoff_secs)
             event.status = "pending"
             event.next_attempt_at = now + timedelta(seconds=backoff_secs)
             event.last_error = f"Transient error on attempt {event.attempts}: {exc}"
         else:
-            # Retries exhausted -> Dead letter
             event.status = "failed"
             event.processed_at = now
             event.last_error = f"Exhausted {max_attempts} attempts. Last error: {exc}"
+            dead_lettered = True
             logger.error(f"Outbox event {event.id} dead-lettered after {max_attempts} attempts.")
 
         await session.commit()
+        if dead_lettered:
+            await _notify_dead_letter_best_effort(event, "retries_exhausted")
         return False
 
 

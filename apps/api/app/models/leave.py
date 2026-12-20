@@ -550,6 +550,12 @@ class LeaveRequest(Base):
     )
     workflow_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     calendar_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    calendar_event_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
+    )
     sheets_row_synced: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
