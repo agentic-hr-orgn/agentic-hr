@@ -180,6 +180,11 @@ class Settings(BaseSettings):
     POLICY_BRAIN_MAX_REFORMULATIONS: int = Field(default=2, ge=0, le=5)
     POLICY_BRAIN_FORCE_MODEL_NODES: bool = False
 
+    # Sprint 4 (P2-19, P3-27): Stuck-Leave Sweeper & Monthly Accrual Catch-Up
+    LEAVE_SWEEPER_GRACE_HOURS: int = Field(default=2, ge=0)
+    LEAVE_SWEEPER_ENABLED: bool = True
+    LEAVE_ACCRUAL_CATCHUP_MONTHS: int = Field(default=3, ge=0, le=12)
+
     @field_validator("ENVIRONMENT", mode="before")
     @classmethod
     def _normalize_environment(cls, value: object) -> str:

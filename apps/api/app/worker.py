@@ -44,8 +44,11 @@ from app.workflows import (
     SheetsReconcileFanoutWorkflow,
     SheetsSyncFanoutInput,
     SheetsSyncFanoutWorkflow,
+    StuckLeaveRequestSweeperWorkflow,
+    StuckLeaveSweeperInput,
     TicketSLAWorkflow,
     WaitForApprovalWorkflow,
+    alert_leave_workflow_failure_activity,
     approve_leave_request_activity,
     chunk_policy_document_activity,
     discover_sheets_reconcile_due_tenants_activity,
@@ -56,7 +59,7 @@ from app.workflows import (
     expire_leave_request_activity,
     finalize_policy_ingestion_activity,
     get_approval_decision_activity,
-    list_active_tenant_ids_activity,
+    list_active_tenant_ids_page_activity,
     mark_policy_ingestion_failed_activity,
     notify_approval_decision_activity,
     notify_changes_requested_activity,
@@ -66,12 +69,14 @@ from app.workflows import (
     process_tenant_sheets_queue_activity,
     reconcile_tenant_sheets_activity,
     release_leave_reservation_activity,
+    release_leave_reservation_compensation_activity,
     run_tenant_carry_forward_activity,
     run_tenant_monthly_accrual_activity,
     scan_tenant_expiring_documents_activity,
     send_leave_reminder_activity,
     send_tenant_email_activity,
     send_ticket_sla_reminder_activity,
+    sweep_tenant_stuck_leaves_activity,
     verify_approval_record_activity,
 )
 
@@ -83,6 +88,7 @@ PRODUCTION_WORKFLOWS = (
     LeaveAccrualWorkflow,
     LeaveCarryForwardWorkflow,
     LeaveRequestWorkflow,
+    StuckLeaveRequestSweeperWorkflow,
     TicketSLAWorkflow,
     SheetsSyncFanoutWorkflow,
     SheetsReconcileFanoutWorkflow,
@@ -95,7 +101,7 @@ PRODUCTION_ACTIVITIES = (
     verify_approval_record_activity,
     get_approval_decision_activity,
     send_tenant_email_activity,
-    list_active_tenant_ids_activity,
+    list_active_tenant_ids_page_activity,
     scan_tenant_expiring_documents_activity,
     parse_policy_document_activity,
     chunk_policy_document_activity,
@@ -109,7 +115,10 @@ PRODUCTION_ACTIVITIES = (
     escalate_leave_request_activity,
     expire_leave_request_activity,
     release_leave_reservation_activity,
+    release_leave_reservation_compensation_activity,
+    alert_leave_workflow_failure_activity,
     approve_leave_request_activity,
+    sweep_tenant_stuck_leaves_activity,
     send_ticket_sla_reminder_activity,
     escalate_ticket_sla_breach_activity,
     discover_sheets_sync_due_tenants_activity,
@@ -141,6 +150,9 @@ SHEETS_SYNC_FANOUT_SCHEDULE_ID = "sheets-sync-fanout"
 SHEETS_RECONCILE_NIGHTLY_SCHEDULE_ID = "sheets-reconcile-nightly"
 SHEETS_RECONCILE_CRON = "0 2 * * *"
 SHEETS_SCHEDULE_TZ = "Asia/Karachi"
+
+STUCK_LEAVE_SWEEPER_SCHEDULE_ID = "stuck-leave-sweeper"
+STUCK_LEAVE_SWEEPER_INTERVAL = timedelta(minutes=15)
 
 
 def build_daily_document_expiry_schedule() -> Schedule:
@@ -328,6 +340,56 @@ async def ensure_sheets_schedules(client: Client) -> dict[str, str]:
     return outcomes
 
 
+def build_stuck_leave_sweeper_schedule() -> Schedule:
+    """Builds the canonical stuck-leave sweeper schedule (every 15 minutes, overlap SKIP)."""
+    return Schedule(
+        action=ScheduleActionStartWorkflow(
+            StuckLeaveRequestSweeperWorkflow.run,
+            StuckLeaveSweeperInput(),
+            id="stuck-leave-sweeper-run",
+            task_queue=settings.TEMPORAL_TASK_QUEUE,
+        ),
+        spec=ScheduleSpec(
+            intervals=[ScheduleIntervalSpec(every=STUCK_LEAVE_SWEEPER_INTERVAL)],
+        ),
+        policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP),
+    )
+
+
+async def ensure_stuck_leave_sweeper_schedule(client: Client) -> str:
+    """
+    Idempotently creates or updates the 15-minute `stuck-leave-sweeper` Temporal Schedule
+    (guarded by `settings.LEAVE_SWEEPER_ENABLED`).
+    """
+    if not settings.LEAVE_SWEEPER_ENABLED:
+        logger.info(
+            "Skipping Temporal Schedule '%s' (LEAVE_SWEEPER_ENABLED=false).",
+            STUCK_LEAVE_SWEEPER_SCHEDULE_ID,
+        )
+        return "disabled"
+
+    desired_schedule = build_stuck_leave_sweeper_schedule()
+    try:
+        await client.create_schedule(STUCK_LEAVE_SWEEPER_SCHEDULE_ID, desired_schedule)
+        logger.info(
+            "Created Temporal Schedule '%s' (every 15 minutes, overlap SKIP).",
+            STUCK_LEAVE_SWEEPER_SCHEDULE_ID,
+        )
+        return "created"
+    except ScheduleAlreadyRunningError:
+        handle = client.get_schedule_handle(STUCK_LEAVE_SWEEPER_SCHEDULE_ID)
+
+        async def _updater(_input: ScheduleUpdateInput) -> ScheduleUpdate:
+            return ScheduleUpdate(schedule=desired_schedule)
+
+        await handle.update(_updater)
+        logger.info(
+            "Updated existing Temporal Schedule '%s' (every 15 minutes, overlap SKIP).",
+            STUCK_LEAVE_SWEEPER_SCHEDULE_ID,
+        )
+        return "updated"
+
+
 async def run_worker() -> None:
     logger.info("Initializing Agentic HR Background Worker...")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
@@ -368,6 +430,15 @@ async def run_worker() -> None:
     except Exception as exc:
         logger.warning(
             "Could not register Google Sheets fan-out schedules at startup (continuing worker): %s",
+            exc,
+        )
+
+    try:
+        await ensure_stuck_leave_sweeper_schedule(client)
+    except Exception as exc:
+        logger.warning(
+            "Could not register Temporal Schedule '%s' at startup (continuing worker): %s",
+            STUCK_LEAVE_SWEEPER_SCHEDULE_ID,
             exc,
         )
 

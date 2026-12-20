@@ -7,7 +7,7 @@ Enforces ADR 006: strictly zero real external API calls under USE_FAKE_INTEGRATI
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -48,7 +48,8 @@ from app.services.connector_service import (
 from app.services.document_expiry_service import DocumentExpiryService
 from app.services.email_delivery_service import EmailDeliveryService, RecipientBlockedError
 from app.services.leave_accrual_service import (
-    run_monthly_accrual,
+    resolve_carry_forward_years_for_tenant,
+    run_scheduled_monthly_accrual,
     run_year_end_carry_forward,
 )
 from app.services.leave_service import LeaveService
@@ -399,15 +400,61 @@ async def send_tenant_email_activity(req: TenantEmailRequest) -> dict[str, Any]:
             return {"status": "skipped", "reason": type(exc).__name__, "detail": str(exc)}
 
 
+@dataclass
+class TenantPageRequest:
+    """Keyset pagination request for active tenant discovery (P2-17)."""
+
+    limit: int = 200
+    after_tenant_id: str | None = None
+
+
+@dataclass
+class TenantPageResponse:
+    """Keyset pagination response carrying discovered tenant IDs and next cursor."""
+
+    tenant_ids: list[str]
+    next_after: str | None = None
+
+
+# DEPRECATED: Retained for Stage 4/6 compatibility imports; removed from worker PRODUCTION_ACTIVITIES.
 @activity.defn
-async def list_active_tenant_ids_activity(limit: int = 500) -> list[str]:
+async def list_active_tenant_ids_activity(limit: int | None = None) -> list[str]:
     """
-    Discovers all active, non-suspended tenant UUIDs using the narrow SECURITY DEFINER
-    function `public.document_scan_tenant_ids(integer)`.
+    Deprecated compatibility activity wrapping keyset-paginated `public.active_tenant_ids_page`.
+    Production fan-out workflows MUST use `list_active_tenant_ids_page_activity`.
     """
     async with AsyncSessionLocal() as session:
         tenant_ids = await DocumentExpiryService.list_active_tenant_ids(session, limit=limit)
         return [str(tid) for tid in tenant_ids]
+
+
+@activity.defn
+async def list_active_tenant_ids_page_activity(req: TenantPageRequest) -> TenantPageResponse:
+    """
+    Keyset-paginated discovery of active, non-suspended tenant UUIDs via the narrow
+    SECURITY DEFINER function `public.active_tenant_ids_page(integer, uuid)`.
+    """
+    after_uuid: UUID | None = None
+    if req.after_tenant_id is not None and str(req.after_tenant_id).strip():
+        try:
+            after_uuid = UUID(str(req.after_tenant_id).strip())
+        except ValueError as exc:
+            raise ApplicationError(
+                f"INVALID_TENANT: malformed after_tenant_id cursor -- {req.after_tenant_id}",
+                type="INVALID_TENANT",
+                non_retryable=True,
+            ) from exc
+
+    async with AsyncSessionLocal() as session:
+        tenant_ids, next_after = await DocumentExpiryService.list_active_tenant_ids_page(
+            session,
+            limit=req.limit,
+            after=after_uuid,
+        )
+        return TenantPageResponse(
+            tenant_ids=[str(tid) for tid in tenant_ids],
+            next_after=str(next_after) if next_after is not None else None,
+        )
 
 
 @activity.defn
@@ -646,7 +693,9 @@ class TenantMonthlyAccrualRequest:
     """Tenant-scoped monthly leave accrual parameters."""
 
     tenant_id: str
-    year_month: str
+    year_month: str | None = None
+    scheduled_at_iso: str | None = None
+    catchup_months: int | None = None
     actor_id: str | None = None
 
 
@@ -655,8 +704,9 @@ class TenantCarryForwardRequest:
     """Tenant-scoped year-end leave carry-forward parameters."""
 
     tenant_id: str
-    from_year: int
-    to_year: int
+    from_year: int | None = None
+    to_year: int | None = None
+    scheduled_at_iso: str | None = None
     actor_id: str | None = None
 
 
@@ -664,21 +714,24 @@ class TenantCarryForwardRequest:
 async def run_tenant_monthly_accrual_activity(
     req: TenantMonthlyAccrualRequest,
 ) -> dict[str, Any]:
-    """Executes idempotent monthly leave accrual for a single tenant under Forced RLS."""
+    """Executes idempotent timezone-aware monthly leave accrual (+ same-year catch-up) under RLS."""
     try:
         t_id = UUID(str(req.tenant_id).strip())
     except ValueError as exc:
         raise ApplicationError(
-            f"Invalid tenant_id UUID for run_tenant_monthly_accrual_activity: {req.tenant_id}",
+            f"INVALID_TENANT: invalid tenant_id UUID for run_tenant_monthly_accrual_activity -- {req.tenant_id}",
+            type="INVALID_TENANT",
             non_retryable=True,
         ) from exc
 
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, str(t_id))
-        summary = await run_monthly_accrual(
+        summary = await run_scheduled_monthly_accrual(
             session,
             tenant_id=t_id,
             year_month=req.year_month,
+            scheduled_at_utc=req.scheduled_at_iso,
+            catchup_months=req.catchup_months,
             actor_id=req.actor_id,
         )
         await session.commit()
@@ -689,24 +742,33 @@ async def run_tenant_monthly_accrual_activity(
 async def run_tenant_carry_forward_activity(
     req: TenantCarryForwardRequest,
 ) -> dict[str, Any]:
-    """Executes idempotent year-end carry-forward for a single tenant under Forced RLS."""
+    """Executes idempotent timezone-aware year-end carry-forward under Forced RLS."""
     try:
         t_id = UUID(str(req.tenant_id).strip())
     except ValueError as exc:
         raise ApplicationError(
-            f"Invalid tenant_id UUID for run_tenant_carry_forward_activity: {req.tenant_id}",
+            f"INVALID_TENANT: invalid tenant_id UUID for run_tenant_carry_forward_activity -- {req.tenant_id}",
+            type="INVALID_TENANT",
             non_retryable=True,
         ) from exc
 
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, str(t_id))
-        summary = await run_year_end_carry_forward(
+        from_year, to_year, tenant_tz = await resolve_carry_forward_years_for_tenant(
             session,
             tenant_id=t_id,
             from_year=req.from_year,
             to_year=req.to_year,
+            scheduled_at_utc=req.scheduled_at_iso,
+        )
+        summary = await run_year_end_carry_forward(
+            session,
+            tenant_id=t_id,
+            from_year=from_year,
+            to_year=to_year,
             actor_id=req.actor_id,
         )
+        summary["timezone"] = tenant_tz
         await session.commit()
         return summary
 
@@ -722,6 +784,7 @@ class LeaveWorkflowActivityRequest:
 
     tenant_id: str
     leave_request_id: str
+    reminder_kind: str = "24h"
 
 
 @dataclass
@@ -735,14 +798,54 @@ class LeaveDecisionActivityRequest:
     note: str | None = None
 
 
+@dataclass
+class LeaveCompensationActivityRequest:
+    """Tenant-scoped compensation payload for failed negative terminal leave outcomes."""
+
+    tenant_id: str
+    leave_request_id: str
+    target_status: str
+    actor_id: str | None = None
+    note: str | None = None
+
+
+@dataclass
+class LeaveWorkflowFailureAlertRequest:
+    """IDs-only failure alert payload emitted when a terminal leave activity fails."""
+
+    tenant_id: str
+    leave_request_id: str
+    intended_status: str
+    failed_activity: str
+    error_type: str
+    compensated: bool = False
+
+
+@dataclass
+class TenantLeaveSweepRequest:
+    """Tenant-scoped stuck-leave sweeper request."""
+
+    tenant_id: str
+    default_expiry_hours: float = 72.0
+
+
 def _parse_leave_uuids(tenant_id: str, leave_request_id: str) -> tuple[UUID, UUID]:
     try:
         return UUID(str(tenant_id).strip()), UUID(str(leave_request_id).strip())
     except ValueError as exc:
         raise ApplicationError(
-            f"Invalid UUID in leave workflow activity: ({tenant_id}, {leave_request_id})",
+            f"INVALID_TENANT: invalid UUID in leave workflow activity -- ({tenant_id}, {leave_request_id})",
+            type="INVALID_TENANT",
             non_retryable=True,
         ) from exc
+
+
+def _coerce_negative_target_status(raw: str) -> Literal["rejected", "cancelled", "expired"]:
+    if raw == "rejected":
+        return "rejected"
+    if raw == "expired":
+        return "expired"
+    return "cancelled"
 
 
 @activity.defn
@@ -760,11 +863,35 @@ async def notify_leave_requested_activity(
 async def send_leave_reminder_activity(
     req: LeaveWorkflowActivityRequest,
 ) -> dict[str, Any]:
-    """Sends a 24h reminder notification & Gmail to the manager if still pending."""
+    """
+    Sends a reminder notification & Gmail to the manager if still pending using
+    deterministic idempotency key `leave-reminder:{leave_request_id}:{reminder_kind}`.
+    Retries only on known-not-sent transient errors; never retries `unknown_outcome`.
+    """
     t_id, r_id = _parse_leave_uuids(req.tenant_id, req.leave_request_id)
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, str(t_id))
-        return await LeaveService.send_leave_reminder(session, tenant_id=t_id, request_id=r_id)
+        try:
+            return await LeaveService.send_leave_reminder(
+                session,
+                tenant_id=t_id,
+                request_id=r_id,
+                reminder_kind=req.reminder_kind,
+            )
+        except ConnectorRateLimitError as exc:
+            retry_seconds = max(1, int(getattr(exc, "retry_after", 1)))
+            raise ApplicationError(
+                f"Rate limited sending leave reminder -- {exc}",
+                type="ConnectorRateLimitError",
+                non_retryable=False,
+                next_retry_delay=timedelta(seconds=retry_seconds),
+            ) from exc
+        except ConnectorServiceUnavailableError as exc:
+            raise ApplicationError(
+                f"Transient service unavailable sending leave reminder -- {exc}",
+                type="ConnectorServiceUnavailableError",
+                non_retryable=False,
+            ) from exc
 
 
 @activity.defn
@@ -802,18 +929,14 @@ async def release_leave_reservation_activity(
 ) -> dict[str, Any]:
     """Idempotently releases reserved leave days for rejected or cancelled requests."""
     t_id, r_id = _parse_leave_uuids(req.tenant_id, req.leave_request_id)
-    target = (
-        req.target_status
-        if req.target_status in ("rejected", "cancelled", "expired")
-        else "cancelled"
-    )
+    target = _coerce_negative_target_status(req.target_status)
     async with AsyncSessionLocal() as session:
         await set_tenant_context(session, str(t_id))
         return await LeaveService.release_leave_reservation(
             session,
             tenant_id=t_id,
             request_id=r_id,
-            target_status=target,  # type: ignore[arg-type]
+            target_status=target,
             actor_id=req.actor_id,
             note=req.note,
         )
@@ -833,6 +956,66 @@ async def approve_leave_request_activity(
             request_id=r_id,
             decided_by=req.actor_id,
             decision_note=req.note,
+        )
+
+
+@activity.defn
+async def release_leave_reservation_compensation_activity(
+    req: LeaveCompensationActivityRequest,
+) -> dict[str, Any]:
+    """Pure-DB idempotent reservation release for failed negative leave workflow outcomes."""
+    t_id, r_id = _parse_leave_uuids(req.tenant_id, req.leave_request_id)
+    target = _coerce_negative_target_status(req.target_status)
+    async with AsyncSessionLocal() as session:
+        await set_tenant_context(session, str(t_id))
+        return await LeaveService.compensate_leave_reservation_db_only(
+            session,
+            tenant_id=t_id,
+            request_id=r_id,
+            target_status=target,
+            actor_id=req.actor_id,
+            note=req.note,
+        )
+
+
+@activity.defn
+async def alert_leave_workflow_failure_activity(
+    req: LeaveWorkflowFailureAlertRequest,
+) -> dict[str, Any]:
+    """Writes IDs-only `leave.workflow_failed` audit and Owner/HR Head critical notifications."""
+    t_id, r_id = _parse_leave_uuids(req.tenant_id, req.leave_request_id)
+    async with AsyncSessionLocal() as session:
+        await set_tenant_context(session, str(t_id))
+        return await LeaveService.alert_workflow_failure(
+            session,
+            tenant_id=t_id,
+            request_id=r_id,
+            intended_status=req.intended_status,
+            failed_activity=req.failed_activity,
+            error_type=req.error_type,
+            compensated=req.compensated,
+        )
+
+
+@activity.defn
+async def sweep_tenant_stuck_leaves_activity(
+    req: TenantLeaveSweepRequest,
+) -> dict[str, Any]:
+    """Sweeps overdue/missing/drifted pending leave requests for a single active tenant."""
+    try:
+        t_id = UUID(str(req.tenant_id).strip())
+    except ValueError as exc:
+        raise ApplicationError(
+            f"INVALID_TENANT: invalid tenant_id UUID for sweep_tenant_stuck_leaves_activity -- {req.tenant_id}",
+            type="INVALID_TENANT",
+            non_retryable=True,
+        ) from exc
+
+    async with AsyncSessionLocal() as session:
+        return await LeaveService.sweep_stuck_requests(
+            session,
+            tenant_id=t_id,
+            default_expiry_hours=req.default_expiry_hours,
         )
 
 
