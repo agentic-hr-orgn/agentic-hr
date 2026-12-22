@@ -1,9 +1,10 @@
 """
-Durable Temporal TicketSLAWorkflow for Agentic HR Core (Stage 7 Prompt 2).
+Durable Temporal TicketSLAWorkflow for Agentic HR Core (Stage 7 Prompt 2, Sprint 4 Prompt 4.3).
 
 Strictly sandboxed (`with workflow.unsafe.imports_passed_through():`) with configurable
-timer durations (`reminder_delay_seconds=72000.0`, `breach_delay_seconds=86400.0`) so both
-production 20h/24h SLAs and deterministic time-skipping tests execute cleanly.
+timer durations (`reminder_delay_seconds=72000.0`, `breach_delay_seconds=86400.0`) and
+`NOTIFY_ACTIVITY_RETRY` (`maximum_attempts=6`, 30s `start_to_close_timeout`,
+1h `schedule_to_close_timeout`).
 """
 
 from dataclasses import dataclass
@@ -11,7 +12,8 @@ from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy
+
+from app.workflows.leave_request_workflow import NOTIFY_ACTIVITY_RETRY
 
 with workflow.unsafe.imports_passed_through():
     from app.workflows.activities import (
@@ -20,11 +22,8 @@ with workflow.unsafe.imports_passed_through():
         send_ticket_sla_reminder_activity,
     )
 
-TICKET_SLA_RETRY_POLICY = RetryPolicy(
-    maximum_attempts=3,
-    initial_interval=timedelta(seconds=2),
-    backoff_coefficient=2.0,
-)
+# Shared retry policy alias matching P2-19 specification.
+TICKET_SLA_RETRY_POLICY = NOTIFY_ACTIVITY_RETRY
 
 
 @dataclass
@@ -83,8 +82,9 @@ class TicketSLAWorkflow:
                     await workflow.execute_activity(
                         send_ticket_sla_reminder_activity,
                         req,
-                        start_to_close_timeout=timedelta(minutes=2),
-                        retry_policy=TICKET_SLA_RETRY_POLICY,
+                        start_to_close_timeout=timedelta(seconds=30),
+                        schedule_to_close_timeout=timedelta(hours=1),
+                        retry_policy=NOTIFY_ACTIVITY_RETRY,
                     )
 
         # 2. Wait until SLA breach deadline or ticket resolution
@@ -100,8 +100,9 @@ class TicketSLAWorkflow:
                     return await workflow.execute_activity(
                         escalate_ticket_sla_breach_activity,
                         req,
-                        start_to_close_timeout=timedelta(minutes=2),
-                        retry_policy=TICKET_SLA_RETRY_POLICY,
+                        start_to_close_timeout=timedelta(seconds=30),
+                        schedule_to_close_timeout=timedelta(hours=1),
+                        retry_policy=NOTIFY_ACTIVITY_RETRY,
                     )
 
         return {

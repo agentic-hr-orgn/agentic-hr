@@ -56,20 +56,70 @@ class DocumentExpiryService:
     """Scans tenant employee documents for 30/7/1-day expiry windows and dispatches alerts."""
 
     @staticmethod
-    async def list_active_tenant_ids(
+    async def list_active_tenant_ids_page(
         session: AsyncSession,
         *,
-        limit: int = 500,
+        limit: int = 200,
+        after: UUID | str | None = None,
+    ) -> tuple[list[UUID], UUID | None]:
+        """
+        Keyset-paginated discovery of active, non-suspended tenant UUIDs via the narrow
+        SECURITY DEFINER function `public.active_tenant_ids_page(integer, uuid)`.
+        Returns `(tenant_ids, next_after)` where `next_after` is `tenant_ids[-1]` when
+        the page is full (`len(tenant_ids) == limit`), else `None`.
+        """
+        effective_limit = max(int(limit), 1)
+        after_uuid = UUID(str(after).strip()) if after is not None and str(after).strip() else None
+        result = await session.execute(
+            text("SELECT tenant_id FROM public.active_tenant_ids_page(:p_limit, :p_after)"),
+            {"p_limit": effective_limit, "p_after": after_uuid},
+        )
+        tenant_ids = [UUID(str(row[0])) for row in result.all() if row[0] is not None]
+        next_after = tenant_ids[-1] if len(tenant_ids) == effective_limit else None
+        return tenant_ids, next_after
+
+    # DEPRECATED: Prefer `list_active_tenant_ids_page` for bounded keyset fan-out workflows.
+    @classmethod
+    async def list_active_tenant_ids(
+        cls,
+        session: AsyncSession,
+        *,
+        limit: int | None = None,
+        page_size: int = 200,
     ) -> list[UUID]:
         """
-        Discovers active, non-suspended tenant UUIDs via the narrow SECURITY DEFINER
-        function `public.document_scan_tenant_ids(integer)`.
+        Deprecated compatibility wrapper that exhausts `public.active_tenant_ids_page`
+        via keyset pagination (zero 500-tenant cap). Legacy SQL function
+        `public.document_scan_tenant_ids(integer)` remains in PostgreSQL for compatibility.
         """
-        result = await session.execute(
-            text("SELECT public.document_scan_tenant_ids(:limit)"),
-            {"limit": limit},
-        )
-        return [UUID(str(row[0])) for row in result.all() if row[0] is not None]
+        max_total = max(int(limit), 1) if limit is not None else None
+        effective_page_size = max(int(page_size), 1)
+        collected: list[UUID] = []
+        cursor: UUID | None = None
+
+        while True:
+            batch_limit = effective_page_size
+            if max_total is not None:
+                remaining = max_total - len(collected)
+                if remaining <= 0:
+                    break
+                batch_limit = min(effective_page_size, remaining)
+
+            page_ids, next_after = await cls.list_active_tenant_ids_page(
+                session,
+                limit=batch_limit,
+                after=cursor,
+            )
+            if not page_ids:
+                break
+            collected.extend(page_ids)
+            if next_after is None:
+                break
+            if max_total is not None and len(collected) >= max_total:
+                break
+            cursor = next_after
+
+        return collected
 
     @staticmethod
     async def _resolve_admin_recipients(

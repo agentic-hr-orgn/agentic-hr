@@ -112,8 +112,12 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
         assert await _table_privs("tenant_security_settings") == {"INSERT", "SELECT", "UPDATE"}
         assert await _table_privs("tenant_spreadsheets") == {"INSERT", "SELECT", "UPDATE"}
 
-        # Migration 0024 SECURITY DEFINER fan-out functions: EXECUTE granted ONLY to agentic_hr_app
-        for fn_name in ("sheets_sync_due_tenant_ids", "sheets_reconcile_due_tenant_ids"):
+        # Migration 0024 & 0029 SECURITY DEFINER fan-out functions: EXECUTE granted ONLY to agentic_hr_app
+        for fn_name in (
+            "sheets_sync_due_tenant_ids",
+            "sheets_reconcile_due_tenant_ids",
+            "active_tenant_ids_page",
+        ):
             app_can_exec = await conn.fetchval(
                 "SELECT has_function_privilege('agentic_hr_app', $1, 'EXECUTE');",
                 f"public.{fn_name}(integer, uuid)",

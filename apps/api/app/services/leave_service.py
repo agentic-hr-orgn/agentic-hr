@@ -29,6 +29,7 @@ from app.core.timezones import to_karachi
 from app.integrations.base import GmailDeliveryError
 from app.models.approval import Approval
 from app.models.attendance import Attendance, AttendanceMonthLock
+from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.leave import (
@@ -42,7 +43,8 @@ from app.models.leave import (
 from app.models.membership import Membership
 from app.models.outbox import OutboxEvent
 from app.models.role import Role
-from app.models.tenant import set_tenant_context
+from app.models.tenant import commit_and_reset_tenant, set_tenant_context
+from app.models.tenant_entity import Tenant
 from app.models.user import User
 from app.schemas.approval import ApprovalCreateRequest
 from app.schemas.leave import (
@@ -56,6 +58,9 @@ from app.schemas.leave import (
 from app.services.audit_service import write_audit
 from app.services.connector_service import (
     ConnectorAuthExpiredError,
+    ConnectorOutcomeUnknownError,
+    ConnectorRateLimitError,
+    ConnectorServiceUnavailableError,
     CredentialNotFoundError,
     ReadOnlyConnectorError,
 )
@@ -1092,8 +1097,13 @@ class LeaveService:
         *,
         tenant_id: UUID,
         request_id: UUID,
+        reminder_kind: str = "24h",
     ) -> dict[str, Any]:
-        """Workflow 24h Activity: sends reminder to manager if request is still pending."""
+        """
+        Workflow reminder activity: sends deduped in-app notification + Gmail reminder
+        using deterministic `idempotency_key = f"leave-reminder:{request_id}:{reminder_kind}"`,
+        honoring ADR 011 `unknown_outcome` at-most-once semantics.
+        """
         leave_req = (
             await db.execute(
                 select(LeaveRequest).where(
@@ -1129,6 +1139,7 @@ class LeaveService:
             else None
         )
 
+        safe_kind = (reminder_kind or "24h").strip().lower() or "24h"
         date_range = _format_date_range(leave_req.start_date, leave_req.end_date)
         req_id_str = str(leave_req.id)
         emp_full_name = emp.full_name
@@ -1146,44 +1157,100 @@ class LeaveService:
                 category="approval",
                 severity="warning",
                 title=f"Reminder: Leave Request from {emp_full_name}",
-                message=f"24h reminder: {emp_full_name}'s {lt_name} ({date_range}) awaits review.",
+                message=f"{safe_kind} reminder: {emp_full_name}'s {lt_name} ({date_range}) awaits review.",
                 entity_type="leave_request",
                 entity_id=request_id,
-                dedupe_key=f"leave:reminder24h:{req_id_str}:{approver_id}",
+                dedupe_key=f"leave:reminder{safe_kind}:{req_id_str}:{approver_id}",
             )
-        await write_audit(
-            db,
-            tenant_id=tenant_id,
-            actor_id=None,
-            action="leave.reminder_sent",
-            target_type="leave_request",
-            target_id=request_id,
-            details={
-                "approver_user_id": str(leave_req.approver_user_id)
-                if leave_req.approver_user_id
-                else None
-            },
-        )
-        await db.commit()
-        await set_tenant_context(db, str(tenant_id))
 
-        if approver_email is not None:
-            await _safe_send_leave_email(
+        existing_audit = (
+            await db.execute(
+                select(AuditLog.id)
+                .where(
+                    AuditLog.tenant_id == tenant_id,
+                    AuditLog.action == "leave.reminder_sent",
+                    AuditLog.target_id == req_id_str,
+                    or_(
+                        AuditLog.details["reminder_kind"].astext == safe_kind,
+                        and_(
+                            safe_kind == "24h",
+                            AuditLog.details["reminder_kind"].astext.is_(None),
+                        ),
+                    ),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_audit is None:
+            await write_audit(
                 db,
                 tenant_id=tenant_id,
-                clerk_user_id=None,
-                to_email=approver_email,
-                template_name="leave_request_reminder",
-                template_variables={
-                    "approver_name": approver_name,
-                    "employee_name": emp_full_name,
-                    "leave_type_name": lt_name,
-                    "date_range": date_range,
+                actor_id=None,
+                action="leave.reminder_sent",
+                target_type="leave_request",
+                target_id=request_id,
+                details={
+                    "approver_user_id": str(leave_req.approver_user_id)
+                    if leave_req.approver_user_id
+                    else None,
+                    "reminder_kind": safe_kind,
                 },
-                idempotency_key=f"leave-email-reminder:{req_id_str}",
-                actor_id=approver_id,
             )
-        return {"status": "reminded"}
+        await commit_and_reset_tenant(db, tenant_id)
+
+        email_res: dict[str, Any] = {"status": "skipped", "reason": "no_approver"}
+        if approver_email is not None:
+            if approver_email.strip().lower().endswith(".internal"):
+                email_res = {"status": "skipped", "reason": "unroutable_or_missing_email"}
+            else:
+                idem_key = f"leave-reminder:{req_id_str}:{safe_kind}"
+                try:
+                    email_res = await EmailDeliveryService.send_email(
+                        session=db,
+                        tenant_id=tenant_id,
+                        to_email=approver_email,
+                        template_name="leave_request_reminder",
+                        template_variables={
+                            "approver_name": approver_name,
+                            "employee_name": emp_full_name,
+                            "leave_type_name": lt_name,
+                            "date_range": date_range,
+                        },
+                        idempotency_key=idem_key,
+                        actor_id=approver_id,
+                        force_retry=False,
+                    )
+                    await commit_and_reset_tenant(db, tenant_id)
+                except ConnectorOutcomeUnknownError as exc:
+                    await commit_and_reset_tenant(db, tenant_id)
+                    email_res = {"status": "unknown_outcome", "detail": str(exc)}
+                except (ConnectorRateLimitError, ConnectorServiceUnavailableError):
+                    await db.rollback()
+                    await set_tenant_context(db, str(tenant_id))
+                    raise
+                except ConnectorAuthExpiredError as exc:
+                    await commit_and_reset_tenant(db, tenant_id)
+                    email_res = {"status": "skipped", "reason": "auth_expired", "detail": str(exc)}
+                except GmailDeliveryError as exc:
+                    await commit_and_reset_tenant(db, tenant_id)
+                    email_res = {
+                        "status": "skipped",
+                        "reason": "delivery_error",
+                        "detail": str(exc),
+                    }
+                except (
+                    ReadOnlyConnectorError,
+                    CredentialNotFoundError,
+                    RecipientBlockedError,
+                ) as exc:
+                    await db.rollback()
+                    await set_tenant_context(db, str(tenant_id))
+                    email_res = {
+                        "status": "skipped",
+                        "reason": type(exc).__name__,
+                        "detail": str(exc),
+                    }
+        return {"status": "reminded", "reminder_kind": safe_kind, "email": email_res}
 
     @staticmethod
     async def escalate_leave_request(
@@ -2630,3 +2697,529 @@ class LeaveService:
             expired_count=counts["expired"],
             requests=serialized,
         )
+
+    @classmethod
+    async def compensate_leave_reservation_db_only(
+        cls,
+        db: AsyncSession,
+        *,
+        tenant_id: UUID,
+        request_id: UUID,
+        target_status: Literal["rejected", "cancelled", "expired"],
+        actor_id: UUID | str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Pure-DB idempotent reservation release compensation for decided negative outcomes
+        (`rejected`, `cancelled`, `expired`) when the primary terminal activity exhausts retries.
+        Skips external email I/O so compensation succeeds even during connector outages.
+        """
+        leave_req = (
+            await db.execute(
+                select(LeaveRequest)
+                .where(
+                    LeaveRequest.tenant_id == tenant_id,
+                    LeaveRequest.id == request_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if leave_req is None:
+            return {
+                "status": "not_found",
+                "leave_request_id": str(request_id),
+                "compensated": False,
+            }
+
+        transitioned = await cls.release_leave_reservation_in_tx(
+            db,
+            tenant_id=tenant_id,
+            leave_req=leave_req,
+            target_status=target_status,
+            actor_id=actor_id,
+            note=note or f"Reservation released by failure compensation ({target_status}).",
+        )
+        if transitioned is None:
+            return {
+                "status": "skipped",
+                "current_status": leave_req.status,
+                "leave_request_id": str(request_id),
+                "compensated": False,
+            }
+
+        await commit_and_reset_tenant(db, tenant_id)
+        return {
+            "status": target_status,
+            "leave_request_id": str(request_id),
+            "compensated": True,
+        }
+
+    @staticmethod
+    async def _resolve_owner_and_hr_head_recipients(
+        db: AsyncSession,
+        tenant_id: UUID,
+    ) -> list[tuple[UUID, str | None]]:
+        rows = (
+            await db.execute(
+                select(User.id, User.email)
+                .join(Membership, Membership.user_id == User.id)
+                .join(Role, Role.id == Membership.role_id)
+                .where(
+                    Membership.tenant_id == tenant_id,
+                    Membership.status == "active",
+                    or_(Role.role_key == "owner", Membership.is_hr_head.is_(True)),
+                )
+                .order_by(User.id.asc())
+            )
+        ).all()
+        seen: set[UUID] = set()
+        recipients: list[tuple[UUID, str | None]] = []
+        for uid, email in rows:
+            if uid not in seen:
+                seen.add(uid)
+                recipients.append((uid, email.strip().lower() if email else None))
+        return recipients
+
+    @classmethod
+    async def alert_workflow_failure(
+        cls,
+        db: AsyncSession,
+        *,
+        tenant_id: UUID,
+        request_id: UUID,
+        intended_status: str,
+        failed_activity: str,
+        error_type: str,
+        compensated: bool,
+    ) -> dict[str, Any]:
+        """
+        Emits an IDs-only `leave.workflow_failed` audit entry and deduped `system` critical
+        notifications to active tenant Owners and HR Heads (zero PII or free-text error leaks).
+        """
+        safe_intended = (intended_status or "unknown").strip().lower()[:32]
+        safe_activity = (failed_activity or "unknown_activity").strip()[:96]
+        safe_err_type = "".join(
+            ch for ch in (error_type or "ActivityError").strip()[:64] if ch.isalnum() or ch in "_."
+        )
+        recipients = await cls._resolve_owner_and_hr_head_recipients(db, tenant_id)
+        notified_ids: list[str] = []
+
+        for uid, email in recipients:
+            dedupe_key = f"leave-wf-failed:{request_id}:{safe_intended}:u:{uid}"
+            created_id = await NotificationService.create_deduped(
+                db,
+                tenant_id=tenant_id,
+                recipient_user_id=uid,
+                recipient_email=email,
+                category="system",
+                severity="critical",
+                title="Leave workflow failure requires attention",
+                message=(
+                    f"Leave request {request_id} failed during {safe_activity} "
+                    f"(intended_status={safe_intended}, error_type={safe_err_type}, "
+                    f"compensated={bool(compensated)})."
+                ),
+                entity_type="leave_request",
+                entity_id=request_id,
+                dedupe_key=dedupe_key,
+            )
+            if created_id is not None:
+                notified_ids.append(str(uid))
+
+        await write_audit(
+            db,
+            tenant_id=tenant_id,
+            actor_id=None,
+            action="leave.workflow_failed",
+            target_type="leave_request",
+            target_id=request_id,
+            details={
+                "tenant_id": str(tenant_id),
+                "leave_request_id": str(request_id),
+                "intended_status": safe_intended,
+                "failed_activity": safe_activity,
+                "error_type": safe_err_type,
+                "compensated": bool(compensated),
+                "notified_count": len(notified_ids),
+            },
+        )
+        await commit_and_reset_tenant(db, tenant_id)
+        return {
+            "status": "alerted",
+            "leave_request_id": str(request_id),
+            "notified_count": len(notified_ids),
+        }
+
+    @classmethod
+    async def sweep_stuck_requests(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | str,
+        temporal_client: Any = None,
+        now: datetime | None = None,
+        default_expiry_hours: float = 72.0,
+    ) -> dict[str, Any]:
+        """
+        Idempotent 15-minute stuck-leave sweeper for a single tenant (P2-19):
+        - Guards against mid-run tenant suspension (`status == 'active' and not is_suspended`).
+        - Step 1: Expires pending requests older than `expiry_hours + LEAVE_SWEEPER_GRACE_HOURS`.
+        - Step 2: Commits/resets before Temporal RPCs; restarts missing/closed in-window
+          workflows with remaining timers (or expires if past due); skips gracefully when
+          Temporal is unreachable in offline dev.
+        - Step 3: Report-only reservation drift check comparing `leave_balances.reserved_days`
+          against `SUM(working_days)` of active `('pending', 'pending_hr_exception')` requests.
+          Emits `leave.reservation_drift_detected` audit + Owner/HR Head notification (IDs and
+          numeric counts only) -- NEVER mutates `reserved_days` or `leave_ledger`.
+        """
+        from temporalio.client import WorkflowExecutionStatus
+        from temporalio.common import WorkflowIDReusePolicy
+        from temporalio.exceptions import WorkflowAlreadyStartedError
+        from temporalio.service import RPCError, RPCStatusCode
+
+        t_id = UUID(str(tenant_id))
+        await set_tenant_context(session, str(t_id))
+
+        # Mid-run suspension guard
+        tenant_row = (
+            await session.execute(
+                select(Tenant.status, Tenant.is_suspended).where(Tenant.id == t_id).limit(1)
+            )
+        ).first()
+        if tenant_row is None or tenant_row[0] != "active" or bool(tenant_row[1]):
+            return {
+                "tenant_id": str(t_id),
+                "skipped": True,
+                "reason": "tenant_inactive_or_suspended",
+                "expired_count": 0,
+                "restarted_count": 0,
+                "drifts_detected": 0,
+                "temporal_unavailable": False,
+            }
+
+        effective_now = now if now is not None else datetime.now(UTC)
+        if effective_now.tzinfo is None:
+            effective_now = effective_now.replace(tzinfo=UTC)
+        else:
+            effective_now = effective_now.astimezone(UTC)
+
+        active_reservation_statuses: tuple[str, ...] = ("pending", "pending_hr_exception")
+        grace_hours = float(settings.LEAVE_SWEEPER_GRACE_HOURS)
+        expiry_window = float(default_expiry_hours)
+        overdue_cutoff = effective_now - timedelta(hours=expiry_window + grace_hours)
+
+        pending_rows = (
+            await session.execute(
+                select(
+                    LeaveRequest.id,
+                    LeaveRequest.workflow_id,
+                    LeaveRequest.created_at,
+                    LeaveRequest.hr_exception_approval_id,
+                )
+                .where(
+                    LeaveRequest.tenant_id == t_id,
+                    LeaveRequest.status.in_(active_reservation_statuses),
+                )
+                .order_by(LeaveRequest.created_at.asc(), LeaveRequest.id.asc())
+            )
+        ).all()
+
+        overdue_items: list[UUID] = []
+        in_window_items: list[tuple[UUID, str | None, datetime, bool]] = []
+        for req_id, wf_id, created_at, hr_exc_id in pending_rows:
+            created_utc = (
+                created_at.replace(tzinfo=UTC)
+                if created_at.tzinfo is None
+                else created_at.astimezone(UTC)
+            )
+            if created_utc <= overdue_cutoff:
+                overdue_items.append(req_id)
+            else:
+                in_window_items.append((req_id, wf_id, created_utc, hr_exc_id is not None))
+
+        expired_count = 0
+        restarted_count = 0
+        temporal_unavailable = False
+
+        # Step 1: Expire overdue pending requests idempotently
+        for req_id in overdue_items:
+            res = await cls.release_leave_reservation(
+                session,
+                tenant_id=t_id,
+                request_id=req_id,
+                target_status="expired",
+                actor_id=None,
+                note="Automatically expired by stuck-leave sweeper after timeout plus grace window.",
+            )
+            if res.get("status") == "expired":
+                expired_count += 1
+
+        # End DB transaction before any Temporal RPCs (zero uncommitted writes held over network)
+        await commit_and_reset_tenant(session, t_id)
+
+        # Step 2: Check missing/closed workflows for in-window pending requests
+        if in_window_items:
+            client = temporal_client
+            if client is None:
+                try:
+                    client = await get_temporal_client()
+                except Exception as exc:
+                    temporal_unavailable = True
+                    logger.warning(
+                        "Stuck-leave sweeper skipping workflow describe for tenant_id=%s "
+                        "(Temporal unavailable: %s)",
+                        t_id,
+                        type(exc).__name__,
+                    )
+                    client = None
+
+            if client is not None:
+                from app.workflows.leave_request_workflow import (
+                    LeaveRequestWorkflow,
+                    LeaveRequestWorkflowInput,
+                )
+
+                for req_id, wf_id, created_utc, requires_hr_exc in in_window_items:
+                    effective_wf_id = wf_id or str(req_id)
+                    needs_recovery = False
+                    if wf_id is None:
+                        needs_recovery = True
+                    else:
+                        try:
+                            desc = await client.get_workflow_handle(wf_id).describe()
+                            if desc.status != WorkflowExecutionStatus.RUNNING:
+                                needs_recovery = True
+                        except RPCError as exc:
+                            if exc.status == RPCStatusCode.NOT_FOUND:
+                                needs_recovery = True
+                            else:
+                                temporal_unavailable = True
+                                logger.warning(
+                                    "Stuck-leave sweeper describe failed for tenant_id=%s "
+                                    "leave_request_id=%s (%s)",
+                                    t_id,
+                                    req_id,
+                                    exc.status.name,
+                                )
+                                continue
+                        except Exception as exc:
+                            temporal_unavailable = True
+                            logger.warning(
+                                "Stuck-leave sweeper describe unreachable for tenant_id=%s "
+                                "leave_request_id=%s (%s)",
+                                t_id,
+                                req_id,
+                                type(exc).__name__,
+                            )
+                            continue
+
+                    if not needs_recovery:
+                        continue
+
+                    # Re-check DB status before expiring or restarting to avoid racing live decisions
+                    current_status = (
+                        await session.execute(
+                            select(LeaveRequest.status).where(
+                                LeaveRequest.tenant_id == t_id,
+                                LeaveRequest.id == req_id,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if current_status not in active_reservation_statuses:
+                        continue
+
+                    elapsed_hours = max(0.0, (effective_now - created_utc).total_seconds() / 3600.0)
+                    remaining_expiry = expiry_window - elapsed_hours
+                    if remaining_expiry <= 0.0:
+                        exp_res = await cls.release_leave_reservation(
+                            session,
+                            tenant_id=t_id,
+                            request_id=req_id,
+                            target_status="expired",
+                            actor_id=None,
+                            note="Expired by stuck-leave sweeper (workflow missing or closed past expiry).",
+                        )
+                        if exp_res.get("status") == "expired":
+                            expired_count += 1
+                        continue
+
+                    rem_reminder = max(24.0 - elapsed_hours, 0.0001)
+                    rem_escalation = max(48.0 - elapsed_hours, rem_reminder + 0.0001)
+                    rem_expiry = max(remaining_expiry, rem_escalation + 0.0001)
+                    await commit_and_reset_tenant(session, t_id)
+
+                    try:
+                        await client.start_workflow(
+                            LeaveRequestWorkflow.run,
+                            LeaveRequestWorkflowInput(
+                                tenant_id=str(t_id),
+                                leave_request_id=str(req_id),
+                                requires_hr_exception=requires_hr_exc,
+                                reminder_hours=rem_reminder,
+                                escalation_hours=rem_escalation,
+                                expiry_hours=rem_expiry,
+                            ),
+                            id=effective_wf_id,
+                            task_queue=settings.TEMPORAL_TASK_QUEUE,
+                            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+                        )
+                    except WorkflowAlreadyStartedError:
+                        continue
+                    except Exception as exc:
+                        temporal_unavailable = True
+                        logger.warning(
+                            "Stuck-leave sweeper restart failed for tenant_id=%s "
+                            "leave_request_id=%s (%s)",
+                            t_id,
+                            req_id,
+                            type(exc).__name__,
+                        )
+                        continue
+
+                    if wf_id is None:
+                        leave_req_row = (
+                            await session.execute(
+                                select(LeaveRequest).where(
+                                    LeaveRequest.tenant_id == t_id,
+                                    LeaveRequest.id == req_id,
+                                )
+                            )
+                        ).scalar_one_or_none()
+                        if leave_req_row is not None:
+                            leave_req_row.workflow_id = effective_wf_id
+                    await write_audit(
+                        session,
+                        tenant_id=t_id,
+                        actor_id=None,
+                        action="leave.workflow_restarted",
+                        target_type="leave_request",
+                        target_id=req_id,
+                        details={
+                            "tenant_id": str(t_id),
+                            "leave_request_id": str(req_id),
+                            "workflow_id": effective_wf_id,
+                        },
+                    )
+                    await commit_and_reset_tenant(session, t_id)
+                    restarted_count += 1
+
+        # Step 3: Report-only balance reservation drift detection (NEVER mutates reserved_days)
+        balance_rows = (
+            await session.execute(
+                select(
+                    LeaveBalance.id,
+                    LeaveBalance.employee_id,
+                    LeaveBalance.leave_type_id,
+                    LeaveBalance.year,
+                    LeaveBalance.reserved_days,
+                ).where(LeaveBalance.tenant_id == t_id)
+            )
+        ).all()
+        recorded_map: dict[tuple[UUID, UUID, int], tuple[UUID | None, Decimal]] = {
+            (emp_id, lt_id, int(yr)): (bal_id, Decimal(str(res_days)).quantize(Decimal("0.01")))
+            for bal_id, emp_id, lt_id, yr, res_days in balance_rows
+        }
+
+        expected_rows = (
+            await session.execute(
+                select(
+                    LeaveRequest.employee_id,
+                    LeaveRequest.leave_type_id,
+                    func.extract("year", LeaveRequest.start_date).label("req_year"),
+                    func.coalesce(func.sum(LeaveRequest.working_days), 0).label(
+                        "expected_reserved"
+                    ),
+                )
+                .where(
+                    LeaveRequest.tenant_id == t_id,
+                    LeaveRequest.status.in_(active_reservation_statuses),
+                )
+                .group_by(
+                    LeaveRequest.employee_id,
+                    LeaveRequest.leave_type_id,
+                    func.extract("year", LeaveRequest.start_date),
+                )
+            )
+        ).all()
+        expected_map: dict[tuple[UUID, UUID, int], Decimal] = {
+            (emp_id, lt_id, int(yr)): Decimal(str(exp_days)).quantize(Decimal("0.01"))
+            for emp_id, lt_id, yr, exp_days in expected_rows
+        }
+
+        all_keys = sorted(
+            set(recorded_map.keys()) | set(expected_map.keys()),
+            key=lambda k: (str(k[0]), str(k[1]), k[2]),
+        )
+        drifts: list[dict[str, Any]] = []
+        for key in all_keys:
+            bal_id, recorded = recorded_map.get(key, (None, Decimal("0.00")))
+            expected = expected_map.get(key, Decimal("0.00"))
+            if recorded != expected:
+                drifts.append(
+                    {
+                        "balance_id": str(bal_id) if bal_id is not None else None,
+                        "employee_id": str(key[0]),
+                        "leave_type_id": str(key[1]),
+                        "year": key[2],
+                        "recorded_reserved_days": str(recorded),
+                        "expected_reserved_days": str(expected),
+                    }
+                )
+
+        if drifts:
+            recipients = await cls._resolve_owner_and_hr_head_recipients(session, t_id)
+            day_key = effective_now.date().isoformat()
+            for drift in drifts:
+                entity_uuid: UUID | None = (
+                    UUID(drift["balance_id"]) if drift["balance_id"] is not None else None
+                )
+                await write_audit(
+                    session,
+                    tenant_id=t_id,
+                    actor_id=None,
+                    action="leave.reservation_drift_detected",
+                    target_type="leave_balance",
+                    target_id=drift["balance_id"] or f"{drift['employee_id']}:{drift['year']}",
+                    details={
+                        "tenant_id": str(t_id),
+                        "employee_id": drift["employee_id"],
+                        "leave_type_id": drift["leave_type_id"],
+                        "year": drift["year"],
+                        "recorded_reserved_days": drift["recorded_reserved_days"],
+                        "expected_reserved_days": drift["expected_reserved_days"],
+                    },
+                )
+                for uid, email in recipients:
+                    dedupe_key = (
+                        f"leave-drift:{t_id}:{drift['employee_id']}:{drift['leave_type_id']}:"
+                        f"{drift['year']}:{day_key}:r{drift['recorded_reserved_days']}:"
+                        f"e{drift['expected_reserved_days']}:u:{uid}"
+                    )
+                    await NotificationService.create_deduped(
+                        session,
+                        tenant_id=t_id,
+                        recipient_user_id=uid,
+                        recipient_email=email,
+                        category="system",
+                        severity="warning",
+                        title="Leave reservation drift detected",
+                        message=(
+                            f"Balance drift for employee_id={drift['employee_id']} "
+                            f"leave_type_id={drift['leave_type_id']} year={drift['year']}: "
+                            f"recorded={drift['recorded_reserved_days']}, "
+                            f"expected={drift['expected_reserved_days']}."
+                        ),
+                        entity_type="leave_balance",
+                        entity_id=entity_uuid,
+                        dedupe_key=dedupe_key,
+                    )
+
+        await commit_and_reset_tenant(session, t_id)
+        return {
+            "tenant_id": str(t_id),
+            "skipped": False,
+            "expired_count": expired_count,
+            "restarted_count": restarted_count,
+            "drifts_detected": len(drifts),
+            "temporal_unavailable": temporal_unavailable,
+        }
