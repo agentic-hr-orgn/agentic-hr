@@ -30,6 +30,12 @@ class Department(Base):
         )
         if False
         else Index("ix_departments_tenant_id_lookup", "tenant_id", "name"),
+        Index(
+            "ix_departments_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

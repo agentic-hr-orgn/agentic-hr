@@ -9,6 +9,7 @@ and ADR 009 (Month-Lock Governance & `attendance.post_lock_edit`).
 from __future__ import annotations
 
 import calendar
+import hashlib
 import io
 import json
 import logging
@@ -22,7 +23,7 @@ from uuid import UUID
 import openpyxl
 from fastapi import HTTPException, status
 from redis.exceptions import RedisError
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -267,6 +268,12 @@ async def _get_month_lock(
     ).scalar_one_or_none()
 
 
+def _attendance_lock_advisory_key(tenant_id: UUID, year_month: str) -> int:
+    """Deterministic signed 64-bit advisory lock key scoped to `(tenant_id, year_month)`."""
+    digest = hashlib.sha256(f"attendance-lock:{tenant_id}:{year_month}".encode()).digest()[:8]
+    return int.from_bytes(digest, byteorder="big", signed=True)
+
+
 async def _assert_month_unlocked(
     db: AsyncSession,
     tenant_id: UUID,
@@ -276,6 +283,11 @@ async def _assert_month_unlocked(
         target_date_or_ym.strftime("%Y-%m")
         if isinstance(target_date_or_ym, date)
         else target_date_or_ym
+    )
+    lock_key = _attendance_lock_advisory_key(tenant_id, ym)
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock_shared(:lock_key)"),
+        {"lock_key": lock_key},
     )
     lock_row = await _get_month_lock(db, tenant_id, ym)
     if lock_row is not None:
@@ -1500,6 +1512,12 @@ class AttendanceService:
         actor_uuid = UUID(str(actor.user_id))
         _yr, _mo, month_start, month_end = validate_year_month(year_month)
 
+        lock_key = _attendance_lock_advisory_key(t_id, year_month)
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": lock_key},
+        )
+
         existing_lock = await _get_month_lock(db, t_id, year_month)
         if existing_lock is not None:
             raise HTTPException(
@@ -1533,16 +1551,6 @@ class AttendanceService:
                 ),
             )
 
-        await db.execute(
-            update(Attendance)
-            .where(
-                Attendance.tenant_id == t_id,
-                Attendance.attendance_date >= month_start,
-                Attendance.attendance_date <= month_end,
-            )
-            .values(locked=True, updated_by=actor_uuid, updated_at=datetime.now(UTC))
-        )
-
         record_count = sum(e.recorded_days for e in review.employees)
         now_utc = datetime.now(UTC)
         lock_row = AttendanceMonthLock(
@@ -1555,6 +1563,18 @@ class AttendanceService:
         )
         db.add(lock_row)
         await db.flush()
+
+        # Pure lock transition (only locked + updated_at mutated) satisfies trigger invariant
+        await db.execute(
+            update(Attendance)
+            .where(
+                Attendance.tenant_id == t_id,
+                Attendance.attendance_date >= month_start,
+                Attendance.attendance_date <= month_end,
+                Attendance.locked.is_(False),
+            )
+            .values(locked=True, updated_at=now_utc)
+        )
 
         await enqueue_outbox_event(
             session=db,

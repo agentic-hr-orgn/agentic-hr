@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, column, func, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.encryption import (
@@ -29,6 +29,7 @@ from app.core.encryption import (
     decrypt_field,
     encrypt_field,
 )
+from app.core.sql_utils import escape_like
 from app.schemas.employee import (
     EmployeeCreateRequest,
     EmployeeListItem,
@@ -51,6 +52,8 @@ BANK_ACCOUNT_FIELD_NAME = "bank_account"
 
 EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 CNIC_REGEX = re.compile(r"^(\d{5}-\d{7}-\d|\d{13})$")
+MIN_EMPLOYEE_SEARCH_CHARS = 2
+MAX_EMPLOYEE_SEARCH_CHARS = 100
 
 logger = logging.getLogger("agentic_hr.services.employee")
 
@@ -322,99 +325,126 @@ class EmployeeService:
         Queries `public.pub_employees` joined with `departments` and manager name
         so encrypted CNIC/bank columns are NEVER selected in list responses.
         """
+        from app.models.department import Department
+
         t_id = UUID(str(tenant_id))
         full_directory = cls.can_view_full_directory(actor)
         safe_page = max(1, page)
         safe_page_size = max(1, min(100, page_size))
         offset = (safe_page - 1) * safe_page_size
 
-        where_clauses = ["e.tenant_id = :tenant_id"]
-        params: dict[str, Any] = {"tenant_id": t_id}
+        pub_emp = table(
+            "pub_employees",
+            column("id"),
+            column("tenant_id"),
+            column("user_id"),
+            column("employee_code"),
+            column("full_name"),
+            column("email"),
+            column("phone"),
+            column("department_id"),
+            column("manager_id"),
+            column("job_title"),
+            column("employment_type"),
+            column("join_date"),
+            column("leaving_date"),
+            column("status"),
+            column("created_at"),
+            column("updated_at"),
+            schema="public",
+        )
+        mgr_emp = pub_emp.alias("m")
+
+        filters: list[Any] = [pub_emp.c.tenant_id == t_id]
 
         clean_search = (search or "").strip()
-        if clean_search:
+        if len(clean_search) > MAX_EMPLOYEE_SEARCH_CHARS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"SEARCH_TERM_TOO_LONG: Search query cannot exceed "
+                    f"{MAX_EMPLOYEE_SEARCH_CHARS} characters."
+                ),
+            )
+        if len(clean_search) >= MIN_EMPLOYEE_SEARCH_CHARS:
+            search_pattern = f"%{escape_like(clean_search)}%"
+            matching_dept_ids = list(
+                (
+                    await session.execute(
+                        select(Department.id).where(
+                            Department.tenant_id == t_id,
+                            Department.name.ilike(search_pattern, escape="\\"),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            search_clauses: list[Any] = [
+                pub_emp.c.full_name.ilike(search_pattern, escape="\\"),
+                pub_emp.c.job_title.ilike(search_pattern, escape="\\"),
+            ]
             if full_directory:
-                where_clauses.append(
-                    "(e.full_name ILIKE :search_pattern "
-                    "OR e.email ILIKE :search_pattern "
-                    "OR e.job_title ILIKE :search_pattern "
-                    "OR COALESCE(e.employee_code, '') ILIKE :search_pattern "
-                    "OR COALESCE(d.name, '') ILIKE :search_pattern)"
-                )
-            else:
-                where_clauses.append(
-                    "(e.full_name ILIKE :search_pattern "
-                    "OR e.job_title ILIKE :search_pattern "
-                    "OR COALESCE(d.name, '') ILIKE :search_pattern)"
-                )
-            params["search_pattern"] = f"%{clean_search}%"
+                search_clauses.append(pub_emp.c.email.ilike(search_pattern, escape="\\"))
+                search_clauses.append(pub_emp.c.employee_code.ilike(search_pattern, escape="\\"))
+            if matching_dept_ids:
+                search_clauses.append(pub_emp.c.department_id.in_(matching_dept_ids))
+            filters.append(or_(*search_clauses))
 
         if department_id is not None:
-            where_clauses.append("e.department_id = :department_id")
-            params["department_id"] = department_id
+            filters.append(pub_emp.c.department_id == department_id)
 
         if status_filter:
-            where_clauses.append("e.status = :status_filter")
-            params["status_filter"] = status_filter.strip().lower()
+            filters.append(pub_emp.c.status == status_filter.strip().lower())
 
         if employment_type:
-            where_clauses.append("e.employment_type = :employment_type")
-            params["employment_type"] = employment_type.strip().lower()
+            filters.append(pub_emp.c.employment_type == employment_type.strip().lower())
 
-        where_sql = " AND ".join(where_clauses)
+        count_stmt = select(func.count()).select_from(pub_emp).where(*filters)
+        total = int((await session.execute(count_stmt)).scalar() or 0)
 
-        count_sql = text(
-            f"""
-            SELECT COUNT(*)
-            FROM public.pub_employees e
-            LEFT JOIN public.departments d
-              ON d.id = e.department_id AND d.tenant_id = e.tenant_id
-            WHERE {where_sql}
-            """
-        )
-        total = int((await session.execute(count_sql, params)).scalar() or 0)
-
-        query_sql = text(
-            f"""
-            SELECT
-                e.id,
-                e.tenant_id,
-                e.user_id,
-                e.employee_code,
-                e.full_name,
-                e.email,
-                e.phone,
-                e.department_id,
-                d.name AS department_name,
-                e.manager_id,
-                m.full_name AS manager_name,
-                e.job_title,
-                e.employment_type,
-                e.join_date,
-                e.leaving_date,
-                e.status,
-                e.created_at,
-                e.updated_at
-            FROM public.pub_employees e
-            LEFT JOIN public.departments d
-              ON d.id = e.department_id AND d.tenant_id = e.tenant_id
-            LEFT JOIN public.pub_employees m
-              ON m.id = e.manager_id AND m.tenant_id = e.tenant_id
-            WHERE {where_sql}
-            ORDER BY e.full_name ASC, e.created_at ASC
-            LIMIT :limit OFFSET :offset
-            """
-        )
-        rows = (
-            (
-                await session.execute(
-                    query_sql,
-                    {**params, "limit": safe_page_size, "offset": offset},
+        query_stmt = (
+            select(
+                pub_emp.c.id,
+                pub_emp.c.tenant_id,
+                pub_emp.c.user_id,
+                pub_emp.c.employee_code,
+                pub_emp.c.full_name,
+                pub_emp.c.email,
+                pub_emp.c.phone,
+                pub_emp.c.department_id,
+                Department.name.label("department_name"),
+                pub_emp.c.manager_id,
+                mgr_emp.c.full_name.label("manager_name"),
+                pub_emp.c.job_title,
+                pub_emp.c.employment_type,
+                pub_emp.c.join_date,
+                pub_emp.c.leaving_date,
+                pub_emp.c.status,
+                pub_emp.c.created_at,
+                pub_emp.c.updated_at,
+            )
+            .select_from(
+                pub_emp.outerjoin(
+                    Department,
+                    and_(
+                        Department.id == pub_emp.c.department_id,
+                        Department.tenant_id == pub_emp.c.tenant_id,
+                    ),
+                ).outerjoin(
+                    mgr_emp,
+                    and_(
+                        mgr_emp.c.id == pub_emp.c.manager_id,
+                        mgr_emp.c.tenant_id == pub_emp.c.tenant_id,
+                    ),
                 )
             )
-            .mappings()
-            .all()
+            .where(*filters)
+            .order_by(pub_emp.c.full_name.asc(), pub_emp.c.created_at.asc())
+            .limit(safe_page_size)
+            .offset(offset)
         )
+        rows = (await session.execute(query_stmt)).mappings().all()
 
         items: list[EmployeeListItem] = []
         for row in rows:
@@ -1137,25 +1167,45 @@ class EmployeeService:
         """
         t_id = UUID(str(tenant_id))
         full_directory = cls.can_view_full_directory(actor)
-        query_sql = text(
-            """
-            SELECT
-                e.id,
-                e.employee_code,
-                e.full_name,
-                e.job_title,
-                d.name AS department_name,
-                e.status,
-                e.email,
-                e.manager_id
-            FROM public.pub_employees e
-            LEFT JOIN public.departments d
-              ON d.id = e.department_id AND d.tenant_id = e.tenant_id
-            WHERE e.tenant_id = :tenant_id
-            ORDER BY e.full_name ASC, e.id ASC
-            """
+        pub_emp = table(
+            "pub_employees",
+            column("id"),
+            column("tenant_id"),
+            column("employee_code"),
+            column("full_name"),
+            column("job_title"),
+            column("department_id"),
+            column("status"),
+            column("email"),
+            column("manager_id"),
+            schema="public",
         )
-        rows = (await session.execute(query_sql, {"tenant_id": t_id})).mappings().all()
+        from app.models.department import Department
+
+        query_stmt = (
+            select(
+                pub_emp.c.id,
+                pub_emp.c.employee_code,
+                pub_emp.c.full_name,
+                pub_emp.c.job_title,
+                Department.name.label("department_name"),
+                pub_emp.c.status,
+                pub_emp.c.email,
+                pub_emp.c.manager_id,
+            )
+            .select_from(
+                pub_emp.outerjoin(
+                    Department,
+                    and_(
+                        Department.id == pub_emp.c.department_id,
+                        Department.tenant_id == pub_emp.c.tenant_id,
+                    ),
+                )
+            )
+            .where(pub_emp.c.tenant_id == t_id)
+            .order_by(pub_emp.c.full_name.asc(), pub_emp.c.id.asc())
+        )
+        rows = (await session.execute(query_stmt)).mappings().all()
 
         nodes_by_id: dict[UUID, OrgChartNode] = {}
         children_map: dict[UUID, list[UUID]] = {}

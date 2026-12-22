@@ -110,17 +110,51 @@ def _year_months_in_range(start_d: date, end_d: date) -> list[str]:
     return months
 
 
+async def resolve_actor_employee(
+    session: AsyncSession,
+    tenant_id: UUID | str,
+    actor: AuthenticatedUserContext,
+) -> Employee | None:
+    """
+    Resolves the `Employee` row strictly linked to `actor.user_id` within `tenant_id`.
+    Never matches on email; fails closed with None on missing or ambiguous links.
+    """
+    t_id = UUID(str(tenant_id))
+    actor_user_uuid = UUID(str(actor.user_id))
+    rows = (
+        (
+            await session.execute(
+                select(Employee)
+                .where(
+                    Employee.tenant_id == t_id,
+                    Employee.user_id == actor_user_uuid,
+                )
+                .limit(2)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) > 1:
+        logger.warning(
+            "Ambiguous employee link for user_id=%s tenant_id=%s; failing closed",
+            str(actor_user_uuid),
+            str(t_id),
+        )
+        return None
+    return rows[0] if rows else None
+
+
 async def resolve_target_employee(
     db: AsyncSession,
     actor: AuthenticatedUserContext,
     employee_id: UUID | None = None,
 ) -> Employee:
     """
-    Resolves the target `Employee` row for `actor`. If `employee_id` is supplied for a
-    different employee, requires `owner` or `is_hr_head` privileges.
+    Resolves the target `Employee` row for `actor` strictly via `Employee.user_id`.
+    If `employee_id` is supplied for a different employee, requires `owner` or `is_hr_head`.
     """
     t_id = UUID(str(actor.tenant_id))
-    actor_user_uuid = UUID(str(actor.user_id))
 
     if employee_id is not None:
         emp = (
@@ -136,7 +170,8 @@ async def resolve_target_employee(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Employee '{employee_id}' not found.",
             )
-        is_self = emp.user_id == actor_user_uuid or emp.email.lower() == actor.email.lower()
+        actor_emp = await resolve_actor_employee(db, t_id, actor)
+        is_self = actor_emp is not None and actor_emp.id == emp.id
         if not is_self and not _is_hr_or_owner(actor):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -144,23 +179,7 @@ async def resolve_target_employee(
             )
         return emp
 
-    emp = (
-        await db.execute(
-            select(Employee).where(
-                Employee.tenant_id == t_id,
-                Employee.user_id == actor_user_uuid,
-            )
-        )
-    ).scalar_one_or_none()
-    if emp is None:
-        emp = (
-            await db.execute(
-                select(Employee).where(
-                    Employee.tenant_id == t_id,
-                    func.lower(Employee.email) == actor.email.strip().lower(),
-                )
-            )
-        ).scalar_one_or_none()
+    emp = await resolve_actor_employee(db, t_id, actor)
     if emp is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -332,18 +351,21 @@ async def evaluate_leave_policy_from_db(
             )
         ).scalar_one_or_none()
 
-    bal_snap = (
-        BalanceSnapshot(
-            leave_type_code=leave_type.code,
-            year=start_date.year,
-            allocated_days=Decimal(str(bal.allocated_days)),
-            carried_forward_days=Decimal(str(bal.carried_forward_days)),
-            reserved_days=Decimal(str(bal.reserved_days)),
-            used_days=Decimal(str(bal.used_days)),
-        )
+    balances_input: list[BalanceSnapshot] = (
+        [
+            BalanceSnapshot(
+                leave_type_code=leave_type.code,
+                year=int(bal.year),
+                allocated_days=Decimal(str(bal.allocated_days)),
+                carried_forward_days=Decimal(str(bal.carried_forward_days)),
+                reserved_days=Decimal(str(bal.reserved_days)),
+                used_days=Decimal(str(bal.used_days)),
+            )
+        ]
         if bal is not None
-        else BalanceSnapshot(leave_type_code=leave_type.code, year=start_date.year)
+        else []
     )
+    available_days = balances_input[0].available_days if balances_input else Decimal("0.00")
 
     existing_rows = (
         (
@@ -445,12 +467,12 @@ async def evaluate_leave_policy_from_db(
     result = check_leave(
         request=check_input,
         employee=emp_state,
-        balances={leave_type.code: bal_snap},
+        balances=balances_input,
         holidays=holiday_dates,
         existing_leaves=existing_spans,
         team_state=team_state,
     )
-    return result, bal_snap.available_days
+    return result, available_days
 
 
 def _effective_calendar_event_ids(leave_req: LeaveRequest) -> list[str]:
@@ -1490,8 +1512,47 @@ class LeaveService:
             weekend_days=ww.weekend_days or ["Saturday", "Sunday"],
             holidays=holiday_dates,
         )
-        att_status = "HALF_DAY" if leave_req.is_half_day else "ON_LEAVE"
+        touched_yms = sorted({d.strftime("%Y-%m") for d in working_dates})
+        locked_months: set[str] = set()
+        locked_emp_dates: set[date] = set()
+        if touched_yms:
+            locked_months = set(
+                (
+                    await db.execute(
+                        select(AttendanceMonthLock.year_month).where(
+                            AttendanceMonthLock.tenant_id == tenant_id,
+                            AttendanceMonthLock.year_month.in_(touched_yms),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        if working_dates:
+            locked_emp_dates = set(
+                (
+                    await db.execute(
+                        select(Attendance.attendance_date).where(
+                            Attendance.tenant_id == tenant_id,
+                            Attendance.employee_id == leave_req.employee_id,
+                            Attendance.attendance_date.in_(working_dates),
+                            Attendance.locked.is_(True),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        unlocked_working_dates: list[date] = []
+        skipped_locked_dates: list[str] = []
         for d in working_dates:
+            if d.strftime("%Y-%m") in locked_months or d in locked_emp_dates:
+                skipped_locked_dates.append(d.isoformat())
+            else:
+                unlocked_working_dates.append(d)
+
+        att_status = "HALF_DAY" if leave_req.is_half_day else "ON_LEAVE"
+        for d in unlocked_working_dates:
             att_stmt = pg_insert(Attendance).values(
                 tenant_id=tenant_id,
                 employee_id=leave_req.employee_id,
@@ -1516,6 +1577,28 @@ class LeaveService:
                 where=Attendance.locked.is_(False),
             )
             await db.execute(att_stmt)
+
+        if skipped_locked_dates:
+            hr_recipients = await LeaveService._resolve_owner_and_hr_head_recipients(db, tenant_id)
+            iso_list = ", ".join(skipped_locked_dates)
+            for uid, recip_email in hr_recipients:
+                await NotificationService.create_deduped(
+                    db,
+                    tenant_id=tenant_id,
+                    recipient_user_id=uid,
+                    recipient_email=recip_email,
+                    category="system",
+                    severity="warning",
+                    title="Leave approved spanning locked attendance date(s)",
+                    message=(
+                        f"Leave request {leave_req.id} was approved, but attendance upsert "
+                        f"was skipped for locked date(s): {iso_list}. Submit an "
+                        "attendance.post_lock_edit approval if payroll adjustment is required."
+                    ),
+                    entity_type="leave_request",
+                    entity_id=leave_req.id,
+                    dedupe_key=f"leave:approved_locked_month:{leave_req.id}:u:{uid}",
+                )
 
         await _enqueue_leave_outbox_once(
             db,
@@ -1612,6 +1695,7 @@ class LeaveService:
                     "leave_type_code": lt.code,
                     "working_days": str(working_days),
                     "working_dates_count": len(working_dates),
+                    "skipped_locked_dates": skipped_locked_dates,
                 },
             )
 
@@ -1957,10 +2041,13 @@ class LeaveService:
         spanned_months = _year_months_in_range(leave_req.start_date, leave_req.end_date)
         locked_month = (
             await db.execute(
-                select(AttendanceMonthLock.year_month).where(
+                select(AttendanceMonthLock.year_month)
+                .where(
                     AttendanceMonthLock.tenant_id == tenant_id,
                     AttendanceMonthLock.year_month.in_(spanned_months),
                 )
+                .order_by(AttendanceMonthLock.year_month.asc())
+                .limit(1)
             )
         ).scalar_one_or_none()
         locked_att = (
@@ -2315,7 +2402,8 @@ class LeaveService:
                 )
             )
         ).scalar_one()
-        is_owner_of_req = emp.user_id == actor_uuid or emp.email.lower() == actor.email.lower()
+        actor_emp = await resolve_actor_employee(db, t_id, actor)
+        is_owner_of_req = actor_emp is not None and actor_emp.id == emp.id
         if not (is_owner_of_req or _is_hr_or_owner(actor)):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
