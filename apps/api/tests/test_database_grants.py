@@ -70,6 +70,7 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
         # Append-only tables: strictly INSERT + SELECT
         assert await _table_privs("audit_logs") == {"INSERT", "SELECT"}
         assert await _table_privs("leave_ledger") == {"INSERT", "SELECT"}
+        assert await _table_privs("attendance_month_locks") == {"INSERT", "SELECT"}
 
         # Audit-adjacent tables: NO DELETE, NO table-wide UPDATE, exact UPDATE column allowlist
         assert await _table_privs("chat_messages") == {"INSERT", "SELECT"}

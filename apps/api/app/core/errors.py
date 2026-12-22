@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import FastAPI, status
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -219,6 +220,27 @@ def register_error_handlers(app: FastAPI) -> None:
             message="STORAGE_INTEGRITY_FAILURE: Stored document failed cryptographic integrity verification.",
         )
 
+    async def dbapi_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+        orig = exc.orig
+        cause = getattr(orig, "__cause__", None)
+        sqlstate = (
+            getattr(orig, "sqlstate", None)
+            or getattr(orig, "pgcode", None)
+            or getattr(cause, "sqlstate", None)
+            or getattr(cause, "pgcode", None)
+        )
+        if sqlstate == "55000" and "ATTENDANCE_LOCKED" in str(orig):
+            return _build_error_response(
+                request,
+                status_code=status.HTTP_409_CONFLICT,
+                code="ATTENDANCE_MONTH_LOCKED",
+                message=(
+                    "ATTENDANCE_MONTH_LOCKED: Attendance for this month is locked for payroll -- "
+                    "submit an attendance.post_lock_edit approval request instead."
+                ),
+            )
+        return await unhandled_exception_handler(request, exc)
+
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(ConnectorAuthExpiredError, connector_auth_expired_handler)
@@ -227,4 +249,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ReadOnlyConnectorError, connector_read_only_handler)
     app.add_exception_handler(CredentialNotFoundError, credential_not_found_handler)
     app.add_exception_handler(StorageIntegrityError, storage_integrity_failure_handler)
+    app.add_exception_handler(DBAPIError, dbapi_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

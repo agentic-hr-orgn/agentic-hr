@@ -186,23 +186,27 @@ def _resolve_balance(
         return None
     norm_code = leave_type_code.strip().lower()
     if isinstance(balances, BalanceSnapshot):
-        return balances if balances.leave_type_code.strip().lower() == norm_code else None
+        return (
+            balances
+            if balances.leave_type_code.strip().lower() == norm_code
+            and balances.year == target_year
+            else None
+        )
     if isinstance(balances, dict):
-        if norm_code in balances:
-            return balances[norm_code]
-        for key, snap in balances.items():
-            if key.strip().lower() == norm_code:
-                return snap
-        return None
+        snap = balances.get(norm_code)
+        if snap is None:
+            for key, candidate in balances.items():
+                if key.strip().lower() == norm_code:
+                    snap = candidate
+                    break
+        if snap is None or snap.year != target_year:
+            return None
+        return snap
 
-    fallback: BalanceSnapshot | None = None
     for snap in balances:
-        if snap.leave_type_code.strip().lower() == norm_code:
-            if snap.year == target_year:
-                return snap
-            if fallback is None:
-                fallback = snap
-    return fallback
+        if snap.leave_type_code.strip().lower() == norm_code and snap.year == target_year:
+            return snap
+    return None
 
 
 def _has_overlap(request: LeaveCheckInput, existing: ExistingLeaveSpan) -> bool:
@@ -265,6 +269,20 @@ def check_leave(
             reasons=outcomes,
         )
 
+    is_cross_year = request.start_date.year != request.end_date.year
+    if is_cross_year:
+        outcomes.append(
+            RuleOutcome(
+                rule="working_days",
+                status="BLOCKED",
+                code="CROSS_YEAR_REQUEST_NOT_SUPPORTED",
+                message=(
+                    "Leave requests cannot span multiple calendar years -- "
+                    "please submit separate requests for each year."
+                ),
+            )
+        )
+
     working_dates = compute_working_dates(
         start_date=request.start_date,
         end_date=request.end_date,
@@ -325,24 +343,39 @@ def check_leave(
             )
         )
 
-    # Rule 4: Balance check
-    balance = _resolve_balance(balances, request.leave_type_code, request.start_date.year)
-    available = balance.available_days if balance is not None else Decimal("0.00")
-    has_explicit_unpaid_cap = balance is not None and (
-        Decimal(balance.allocated_days) + Decimal(balance.carried_forward_days)
-    ) > Decimal("0.00")
-    if (request.is_paid or has_explicit_unpaid_cap) and working_days > available:
-        outcomes.append(
-            RuleOutcome(
-                rule="balance",
-                status="BLOCKED",
-                code="INSUFFICIENT_BALANCE",
-                message=(
-                    f"Requested {working_days} working day(s) exceeds available "
-                    f"{request.leave_type_code} balance ({available} day(s))."
-                ),
-            )
-        )
+    # Rule 4: Balance check (strictly year-scoped; skip when cross-year already blocked)
+    if not is_cross_year:
+        balance = _resolve_balance(balances, request.leave_type_code, request.start_date.year)
+        if balance is None:
+            if request.is_paid:
+                outcomes.append(
+                    RuleOutcome(
+                        rule="balance",
+                        status="BLOCKED",
+                        code="BALANCE_NOT_INITIALIZED",
+                        message=(
+                            f"Leave balance for '{request.leave_type_code}' is not initialized "
+                            f"for year {request.start_date.year}."
+                        ),
+                    )
+                )
+        else:
+            available = balance.available_days
+            has_explicit_unpaid_cap = (
+                Decimal(balance.allocated_days) + Decimal(balance.carried_forward_days)
+            ) > Decimal("0.00")
+            if (request.is_paid or has_explicit_unpaid_cap) and working_days > available:
+                outcomes.append(
+                    RuleOutcome(
+                        rule="balance",
+                        status="BLOCKED",
+                        code="INSUFFICIENT_BALANCE",
+                        message=(
+                            f"Requested {working_days} working day(s) exceeds available "
+                            f"{request.leave_type_code} balance ({available} day(s))."
+                        ),
+                    )
+                )
 
     # Rule 5: Probation check (start_date < hire_date + probation_months)
     if (
@@ -460,3 +493,6 @@ def check_leave(
         working_days=working_days,
         reasons=outcomes,
     )
+
+
+evaluate_leave_policy = check_leave

@@ -11,7 +11,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError, PendingRollbackError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -262,6 +263,9 @@ async def decide_approval(
         current_rev.decided_by = UUID(current_user.user_id)
         current_rev.decision_reason = clean_reason
         current_rev.decided_at = datetime.now(UTC)
+
+    # Flush status='approved' BEFORE domain handlers run so DB triggers observe the decision
+    await db.flush()
 
     # 8. Domain side-effects (atomic within the same DB transaction)
     if approval.approval_type == "policy.publish":
@@ -1032,28 +1036,52 @@ async def _apply_attendance_post_lock_edit_decision(
         "locked": att.locked if att else True,
     }
 
-    if att is None:
-        att = Attendance(
-            tenant_id=approval.tenant_id,
-            employee_id=emp_uuid,
-            attendance_date=att_date,
-            status=new_status,
-            source="post_lock_edit",
-            notes=notes,
-            locked=True,
-            updated_by=actor_uuid,
-        )
-        db.add(att)
-        await db.flush()
-    else:
-        att.status = new_status
-        att.source = "post_lock_edit"
-        if notes is not None:
-            att.notes = notes
-        att.locked = True
-        att.updated_by = actor_uuid
-        att.updated_at = datetime.now(UTC)
-        await db.flush()
+    # Guarantee approval.status='approved' is flushed BEFORE the attendance write triggers run
+    await db.flush()
+
+    await db.execute(
+        text("SELECT set_config('app.post_lock_approval_id', :approval_id, true)"),
+        {"approval_id": str(approval.id)},
+    )
+    try:
+        if att is None:
+            att = Attendance(
+                tenant_id=approval.tenant_id,
+                employee_id=emp_uuid,
+                attendance_date=att_date,
+                status=new_status,
+                source="post_lock_edit",
+                notes=notes,
+                locked=True,
+                updated_by=actor_uuid,
+            )
+            db.add(att)
+            await db.flush()
+        else:
+            att.status = new_status
+            att.source = "post_lock_edit"
+            if notes is not None:
+                att.notes = notes
+            att.locked = True
+            att.updated_by = actor_uuid
+            att.updated_at = datetime.now(UTC)
+            await db.flush()
+    finally:
+        try:
+            await db.execute(text("SELECT set_config('app.post_lock_approval_id', '', true)"))
+        except PendingRollbackError:
+            pass
+        except DBAPIError as reset_exc:
+            orig = reset_exc.orig
+            cause = getattr(orig, "__cause__", None)
+            sqlstate = (
+                getattr(orig, "sqlstate", None)
+                or getattr(orig, "pgcode", None)
+                or getattr(cause, "sqlstate", None)
+                or getattr(cause, "pgcode", None)
+            )
+            if sqlstate != "25P02":
+                raise
 
     att_id = att.id
     after_snapshot = {

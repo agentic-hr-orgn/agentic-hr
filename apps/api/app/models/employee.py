@@ -7,7 +7,7 @@ AES-256-GCM Envelope Encryption for sensitive PII (CNIC and bank account).
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +27,37 @@ class Employee(Base):
         Index("ix_employees_tenant_department", "tenant_id", "department_id"),
         Index("ix_employees_tenant_manager", "tenant_id", "manager_id"),
         Index("ix_employees_tenant_status", "tenant_id", "status"),
+        Index(
+            "uq_employees_tenant_user",
+            "tenant_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_employees_full_name_trgm",
+            "full_name",
+            postgresql_using="gin",
+            postgresql_ops={"full_name": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_employees_email_trgm",
+            "email",
+            postgresql_using="gin",
+            postgresql_ops={"email": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_employees_employee_code_trgm",
+            "employee_code",
+            postgresql_using="gin",
+            postgresql_ops={"employee_code": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_employees_job_title_trgm",
+            "job_title",
+            postgresql_using="gin",
+            postgresql_ops={"job_title": "gin_trgm_ops"},
+        ),
         CheckConstraint(
             "employment_type IN ('full_time', 'part_time', 'contract', 'intern')",
             name="ck_employees_employment_type",

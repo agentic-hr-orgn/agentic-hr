@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.sql_utils import escape_like
 from app.core.timezones import KARACHI_TZ_NAME, to_karachi
 from app.integrations.google._http import validate_calendar_id
 from app.integrations.google.drive_client import MAX_DRIVE_FILE_SIZE_BYTES
@@ -327,11 +328,6 @@ def validate_send_email_args(
     return clean_to, clean_subject, body_text
 
 
-def escape_ilike_literal(value: str) -> str:
-    """Escapes backslash and SQL LIKE wildcard characters (%, _) for literal matching."""
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def validate_sent_messages_query(
     status: str | None,
     recipient_email: str | None,
@@ -372,7 +368,7 @@ def validate_sent_messages_query(
         if len(stripped_email) > 254:
             raise MCPInvalidArgumentError("Invalid recipient_email -- exceeds 254 characters.")
         if stripped_email:
-            escaped_recipient = escape_ilike_literal(stripped_email)
+            escaped_recipient = escape_like(stripped_email)
 
     return clean_status, escaped_recipient, clamped_limit, clamped_offset
 
