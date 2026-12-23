@@ -99,25 +99,25 @@ export default function EmployeesPage() {
   };
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-[#2A5BDB] flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-[#102C54] font-semibold">Directory</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Directory</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102C54]">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Employee Directory &amp; Sheets Synchronization
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             PostgreSQL 16 is authoritative (<code className="font-mono">pub_employees</code>);
             Google Sheets serves as a synced view (ADR 002 &amp; ADR 005).
           </p>
@@ -145,10 +145,10 @@ export default function EmployeesPage() {
       {liveHttpError && !isOffline && (
         <div
           role="alert"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 shadow-sm"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive shadow-sm"
         >
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <ShieldAlert className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{liveHttpError}</span>
           </div>
           <Button
@@ -157,7 +157,7 @@ export default function EmployeesPage() {
             size="sm"
             onClick={() => void handleReload()}
             disabled={effectiveIsFetching}
-            className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100 h-7 px-3 text-xs"
+            className="border-destructive/30 bg-card text-destructive hover:bg-destructive/15 h-7 px-3 text-xs"
           >
             Retry
           </Button>
@@ -169,7 +169,7 @@ export default function EmployeesPage() {
         <div
           role="tablist"
           aria-label="Employee view mode"
-          className="inline-flex rounded-small border border-appBorder bg-white p-1 shadow-sm"
+          className="inline-flex rounded-small border border-border bg-card p-1 shadow-sm"
         >
           <button
             type="button"
@@ -178,8 +178,8 @@ export default function EmployeesPage() {
             onClick={() => setViewMode("directory")}
             className={`inline-flex items-center gap-1.5 rounded-small px-3.5 py-1.5 text-xs font-bold transition-colors ${
               viewMode === "directory"
-                ? "bg-[#2A5BDB] text-white"
-                : "text-textSecondary hover:text-[#102C54]"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -192,8 +192,8 @@ export default function EmployeesPage() {
             onClick={() => setViewMode("org-chart")}
             className={`inline-flex items-center gap-1.5 rounded-small px-3.5 py-1.5 text-xs font-bold transition-colors ${
               viewMode === "org-chart"
-                ? "bg-[#2A5BDB] text-white"
-                : "text-textSecondary hover:text-[#102C54]"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Network className="h-3.5 w-3.5" aria-hidden="true" />
@@ -205,7 +205,7 @@ export default function EmployeesPage() {
           {lastReloadedAt && (
             <p
               data-testid="last-reloaded-pkt"
-              className="text-[11px] font-mono text-textSecondary mr-1"
+              className="text-[11px] font-mono text-muted-foreground mr-1"
             >
               Last reloaded: {lastReloadedAt}
             </p>
@@ -216,7 +216,7 @@ export default function EmployeesPage() {
             size="sm"
             onClick={() => void handleReload()}
             disabled={effectiveIsFetching}
-            className="bg-white text-xs inline-flex items-center gap-1.5"
+            className="bg-card text-xs inline-flex items-center gap-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${effectiveIsFetching ? "animate-spin" : ""}`}
@@ -227,9 +227,9 @@ export default function EmployeesPage() {
 
           <Link
             href="/onboarding"
-            className="inline-flex items-center gap-1.5 rounded-small border border-appBorder bg-white px-3 py-1.5 text-xs font-semibold text-[#102C54] hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-small border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             Bulk Import (.xlsx)
           </Link>
 
@@ -238,7 +238,7 @@ export default function EmployeesPage() {
               type="button"
               size="sm"
               onClick={() => setIsAddModalOpen(true)}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5 text-xs"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
               Add Employee
@@ -248,16 +248,16 @@ export default function EmployeesPage() {
       </div>
 
       {viewMode === "directory" ? (
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardHeader className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Database className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-                <CardTitle className="text-base text-[#102C54]">
+                <Database className="h-4 w-4 text-primary" aria-hidden="true" />
+                <CardTitle className="text-base text-foreground">
                   Employees ({effectiveIsLoading ? "..." : total})
                 </CardTitle>
               </div>
-              <span className="text-[11px] text-textSecondary">
+              <span className="text-[11px] text-muted-foreground">
                 {useFakeIntegrations ? "Fake Integration Mode" : "Live Workspace Mode"} • Click any
                 row to view profile &amp; document vault
               </span>
@@ -271,13 +271,13 @@ export default function EmployeesPage() {
               <div className="space-y-1">
                 <label
                   htmlFor={searchInputId}
-                  className="block text-[11px] font-semibold text-textSecondary"
+                  className="block text-[11px] font-semibold text-muted-foreground"
                 >
                   Search Directory
                 </label>
                 <div className="relative">
                   <Search
-                    className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400"
+                    className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
                     aria-hidden="true"
                   />
                   <input
@@ -289,7 +289,7 @@ export default function EmployeesPage() {
                       setPage(1);
                     }}
                     placeholder="Name, email, title, code..."
-                    className="w-full rounded-small border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card py-1.5 pl-8 pr-3 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
               </div>
@@ -297,7 +297,7 @@ export default function EmployeesPage() {
               <div className="space-y-1">
                 <label
                   htmlFor={deptSelectId}
-                  className="block text-[11px] font-semibold text-textSecondary"
+                  className="block text-[11px] font-semibold text-muted-foreground"
                 >
                   Department
                 </label>
@@ -308,7 +308,7 @@ export default function EmployeesPage() {
                     setDepartmentId(e.target.value);
                     setPage(1);
                   }}
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="">All Departments</option>
                   {effectiveDepartments.map((dept) => (
@@ -322,7 +322,7 @@ export default function EmployeesPage() {
               <div className="space-y-1">
                 <label
                   htmlFor={statusSelectId}
-                  className="block text-[11px] font-semibold text-textSecondary"
+                  className="block text-[11px] font-semibold text-muted-foreground"
                 >
                   Status
                 </label>
@@ -333,7 +333,7 @@ export default function EmployeesPage() {
                     setStatusFilter(e.target.value);
                     setPage(1);
                   }}
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="">All Statuses</option>
                   <option value="active">Active</option>
@@ -347,7 +347,7 @@ export default function EmployeesPage() {
               <div className="space-y-1">
                 <label
                   htmlFor={typeSelectId}
-                  className="block text-[11px] font-semibold text-textSecondary"
+                  className="block text-[11px] font-semibold text-muted-foreground"
                 >
                   Employment Type
                 </label>
@@ -358,7 +358,7 @@ export default function EmployeesPage() {
                     setEmploymentType(e.target.value);
                     setPage(1);
                   }}
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="">All Types</option>
                   <option value="full_time">Full Time</option>
@@ -374,7 +374,7 @@ export default function EmployeesPage() {
             {effectiveIsLoading ? (
               <div className="space-y-2.5 animate-pulse" aria-busy="true">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="h-10 rounded-small bg-slate-100" />
+                  <div key={i} className="h-10 rounded-small bg-muted" />
                 ))}
               </div>
             ) : employees.length > 0 ? (
@@ -383,13 +383,13 @@ export default function EmployeesPage() {
                   tabIndex={0}
                   role="region"
                   aria-labelledby={tableCaptionId}
-                  className="overflow-x-auto rounded-small border border-appBorder"
+                  className="overflow-x-auto rounded-small border border-border"
                 >
                   <table className="w-full border-collapse text-left text-xs">
                     <caption id={tableCaptionId} className="sr-only">
                       Non-sensitive employee directory table sourced from public.pub_employees
                     </caption>
-                    <thead className="bg-[#102C54] text-white">
+                    <thead className="bg-sidebar text-sidebar-foreground">
                       <tr>
                         <th scope="col" className="px-3 py-2.5 font-semibold">
                           Name
@@ -414,33 +414,33 @@ export default function EmployeesPage() {
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-appBorder bg-white">
+                    <tbody className="divide-y divide-border bg-card">
                       {employees.map((emp) => (
                         <tr
                           key={emp.id}
                           onClick={() => setSelectedEmployeeId(emp.id)}
-                          className="cursor-pointer transition-colors hover:bg-[#F8F9FD]"
+                          className="cursor-pointer transition-colors hover:bg-muted"
                         >
-                          <th scope="row" className="px-3 py-2.5 font-bold text-[#102C54]">
+                          <th scope="row" className="px-3 py-2.5 font-bold text-foreground">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedEmployeeId(emp.id);
                               }}
-                              className="text-left hover:text-[#2A5BDB] hover:underline"
+                              className="text-left hover:text-primary hover:underline"
                             >
                               {emp.full_name}
                             </button>
                           </th>
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-textSecondary">
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
                             {emp.email ?? "—"}
                           </td>
-                          <td className="px-3 py-2.5 text-textSecondary">
+                          <td className="px-3 py-2.5 text-muted-foreground">
                             {emp.department_name || "Unassigned"}
                           </td>
-                          <td className="px-3 py-2.5 text-textPrimary">{emp.job_title}</td>
-                          <td className="px-3 py-2.5 capitalize text-textSecondary">
+                          <td className="px-3 py-2.5 text-foreground">{emp.job_title}</td>
+                          <td className="px-3 py-2.5 capitalize text-muted-foreground">
                             {emp.employment_type.replace("_", " ")}
                           </td>
                           <td className="px-3 py-2.5">
@@ -451,7 +451,7 @@ export default function EmployeesPage() {
                               {emp.status.replace("_", " ")}
                             </Badge>
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-textSecondary">
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
                             {emp.join_date ?? "—"}
                           </td>
                         </tr>
@@ -461,7 +461,7 @@ export default function EmployeesPage() {
                 </div>
 
                 {/* Server-Side Pagination Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-textSecondary">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
                   <span>
                     Page <strong>{page}</strong> of <strong>{totalPages}</strong> •{" "}
                     <strong>{total}</strong> total employees
@@ -493,8 +493,8 @@ export default function EmployeesPage() {
                 </div>
               </>
             ) : (
-              <div className="rounded-small border border-dashed border-appBorder bg-[#F8F9FD] p-8 text-center text-xs text-textSecondary">
-                <p className="font-semibold text-[#102C54]">
+              <div className="rounded-small border border-dashed border-border bg-background p-8 text-center text-xs text-muted-foreground">
+                <p className="font-semibold text-foreground">
                   No employees found matching your filters.
                 </p>
                 <p className="mt-1">

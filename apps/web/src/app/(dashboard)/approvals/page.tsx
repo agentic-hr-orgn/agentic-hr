@@ -162,25 +162,25 @@ export default function ApprovalsPage() {
     switch (type) {
       case "leave_request":
         return (
-          <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700">
+          <Badge variant="outline" className="border-info/30 bg-info/10 text-info">
             <Calendar className="mr-1 h-3 w-3" /> Leave Request
           </Badge>
         );
       case "candidate_offer":
         return (
-          <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-700">
+          <Badge variant="outline" className="border-info/30 bg-info/10 text-info">
             <User className="mr-1 h-3 w-3" /> Candidate Offer
           </Badge>
         );
       case "payroll_override":
         return (
-          <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">
+          <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
             <DollarSign className="mr-1 h-3 w-3" /> Payroll Adjustment
           </Badge>
         );
       case "policy_exception":
         return (
-          <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700">
+          <Badge variant="outline" className="border-warning/30 bg-warning/10 text-warning">
             <ShieldAlert className="mr-1 h-3 w-3" /> Policy Exception
           </Badge>
         );
@@ -201,9 +201,9 @@ export default function ApprovalsPage() {
         return (
           <Badge
             variant="outline"
-            className="flex items-center gap-1 font-semibold border-amber-300 bg-amber-50 text-amber-800"
+            className="flex items-center gap-1 font-semibold border-warning/30 bg-warning/10 text-warning"
           >
-            <AlertTriangle className="h-3 w-3 text-amber-600" /> Changes Requested
+            <AlertTriangle className="h-3 w-3 text-warning" /> Changes Requested
           </Badge>
         );
       case "approved":
@@ -216,7 +216,7 @@ export default function ApprovalsPage() {
         return (
           <Badge
             variant="outline"
-            className="flex items-center gap-1 font-semibold border-rose-200 bg-rose-50 text-rose-700"
+            className="flex items-center gap-1 font-semibold border-destructive/30 bg-destructive/10 text-destructive"
           >
             <XCircle className="h-3 w-3" /> Rejected
           </Badge>
@@ -231,8 +231,8 @@ export default function ApprovalsPage() {
       {/* Page Title & Refresh */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-navy">Approvals Inbox</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Approvals Inbox</h1>
+          <p className="text-sm text-muted-foreground">
             Multi-tenant governance gate with multi-round revision tracking and 3-decision approval
             workflows.
           </p>
@@ -265,12 +265,12 @@ export default function ApprovalsPage() {
       {isHttpAuthOrApiError && (
         <div
           role="alert"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 shadow-sm"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive shadow-sm"
         >
           <div className="flex items-start sm:items-center gap-2.5">
-            <ShieldAlert className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5 sm:mt-0" />
+            <ShieldAlert className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5 sm:mt-0" />
             <div>
-              <span className="font-bold text-rose-950 mr-1.5">
+              <span className="font-bold text-destructive mr-1.5">
                 Authentication / Organization Required:
               </span>
               <span>{cleanErrorMessage}. Governance decisions are disabled until resolved.</span>
@@ -281,7 +281,7 @@ export default function ApprovalsPage() {
             size="sm"
             onClick={() => refetch()}
             disabled={effectiveIsFetching}
-            className="text-xs h-7 px-3 border-rose-300 bg-white text-rose-800 hover:bg-rose-100 shrink-0"
+            className="text-xs h-7 px-3 border-destructive/30 bg-card text-destructive hover:bg-destructive/15 shrink-0"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 mr-1.5 ${effectiveIsFetching ? "animate-spin" : ""}`}
@@ -293,57 +293,57 @@ export default function ApprovalsPage() {
 
       {/* Summary KPI Badges */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-        <Card className="border-l-4 border-l-amber-500 shadow-sm">
+        <Card className="border-l-4 border-l-warning shadow-sm">
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Pending Decision
               </p>
-              <h3 className="text-2xl font-bold text-navy">{pendingCount}</h3>
+              <h3 className="text-2xl font-bold text-foreground">{pendingCount}</h3>
             </div>
-            <div className="rounded-full bg-amber-50 p-2 text-amber-600">
+            <div className="rounded-full bg-warning/10 p-2 text-warning">
               <Clock className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-orange-500 shadow-sm">
+        <Card className="border-l-4 border-l-warning shadow-sm">
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Changes Requested
               </p>
-              <h3 className="text-2xl font-bold text-navy">{changesCount}</h3>
+              <h3 className="text-2xl font-bold text-foreground">{changesCount}</h3>
             </div>
-            <div className="rounded-full bg-orange-50 p-2 text-orange-600">
+            <div className="rounded-full bg-warning/10 p-2 text-warning">
               <AlertTriangle className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-emerald-500 shadow-sm">
+        <Card className="border-l-4 border-l-success shadow-sm">
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Approved
               </p>
-              <h3 className="text-2xl font-bold text-navy">{approvedCount}</h3>
+              <h3 className="text-2xl font-bold text-foreground">{approvedCount}</h3>
             </div>
-            <div className="rounded-full bg-emerald-50 p-2 text-emerald-600">
+            <div className="rounded-full bg-success/10 p-2 text-success">
               <CheckCircle2 className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-l-4 border-l-rose-500 shadow-sm">
+        <Card className="border-l-4 border-l-destructive shadow-sm">
           <CardContent className="flex items-center justify-between p-4">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Rejected
               </p>
-              <h3 className="text-2xl font-bold text-navy">{rejectedCount}</h3>
+              <h3 className="text-2xl font-bold text-foreground">{rejectedCount}</h3>
             </div>
-            <div className="rounded-full bg-rose-50 p-2 text-rose-600">
+            <div className="rounded-full bg-destructive/10 p-2 text-destructive">
               <XCircle className="h-5 w-5" />
             </div>
           </CardContent>
@@ -352,14 +352,14 @@ export default function ApprovalsPage() {
 
       {/* Action Notification Banners */}
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
+        <div className="flex items-center justify-between rounded-md border border-success/30 bg-success/10 p-4 text-success">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+            <CheckCircle2 className="h-5 w-5 text-success" />
             <span className="text-sm font-medium">{actionSuccess}</span>
           </div>
           <button
             onClick={() => setActionSuccess(null)}
-            className="text-emerald-600 hover:text-emerald-800"
+            className="text-success hover:text-success"
           >
             <X className="h-4 w-4" />
           </button>
@@ -367,14 +367,14 @@ export default function ApprovalsPage() {
       )}
 
       {actionError && (
-        <div className="flex items-center justify-between rounded-md border border-rose-200 bg-rose-50 p-4 text-rose-800">
+        <div className="flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-rose-600" />
+            <AlertTriangle className="h-5 w-5 text-destructive" />
             <span className="text-sm font-medium">{actionError}</span>
           </div>
           <button
             onClick={() => setActionError(null)}
-            className="text-rose-600 hover:text-rose-800"
+            className="text-destructive hover:text-destructive"
           >
             <X className="h-4 w-4" />
           </button>
@@ -386,7 +386,7 @@ export default function ApprovalsPage() {
         {/* Left Pane: Filter Tabs & Approvals List */}
         <div className="space-y-4 lg:col-span-5">
           {/* Filter Status Selector */}
-          <div className="flex flex-wrap gap-1 rounded-lg border bg-slate-50/80 p-1 text-xs">
+          <div className="flex flex-wrap gap-1 rounded-lg border bg-muted/80 p-1 text-xs">
             {[
               { id: "all", label: "All" },
               { id: "pending", label: "Pending" },
@@ -399,8 +399,8 @@ export default function ApprovalsPage() {
                 onClick={() => setSelectedStatus(tab.id)}
                 className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
                   selectedStatus === tab.id
-                    ? "bg-white text-navy shadow-sm border border-slate-200"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-card text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {tab.label}
@@ -413,16 +413,16 @@ export default function ApprovalsPage() {
             {effectiveIsLoading ? (
               <div className="space-y-2.5 animate-pulse" aria-busy="true">
                 {Array.from({ length: 3 }).map((_, idx) => (
-                  <div key={idx} className="h-24 rounded-lg border border-slate-200 bg-slate-100" />
+                  <div key={idx} className="h-24 rounded-lg border border-border bg-muted" />
                 ))}
               </div>
             ) : isOfflineStandby ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-8 text-center">
-                <AlertTriangle className="mx-auto h-8 w-8 text-amber-500" />
-                <p className="mt-2 text-sm font-semibold text-navy">
+              <div className="rounded-lg border border-warning/30 bg-warning/10 p-8 text-center">
+                <AlertTriangle className="mx-auto h-8 w-8 text-warning" />
+                <p className="mt-2 text-sm font-semibold text-foreground">
                   Governance Inbox Unavailable (Standby)
                 </p>
-                <p className="mt-1 text-xs text-amber-900">
+                <p className="mt-1 text-xs text-warning">
                   Connect the FastAPI backend to load live approvals from PostgreSQL.
                 </p>
                 <Button
@@ -439,12 +439,12 @@ export default function ApprovalsPage() {
                 </Button>
               </div>
             ) : isHttpAuthOrApiError ? (
-              <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-8 text-center">
-                <ShieldAlert className="mx-auto h-8 w-8 text-rose-500" />
-                <p className="mt-2 text-sm font-semibold text-navy">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-8 text-center">
+                <ShieldAlert className="mx-auto h-8 w-8 text-destructive" />
+                <p className="mt-2 text-sm font-semibold text-foreground">
                   Authentication / Organization Required
                 </p>
-                <p className="mt-1 text-xs text-rose-900">{cleanErrorMessage}.</p>
+                <p className="mt-1 text-xs text-destructive">{cleanErrorMessage}.</p>
                 <Button
                   variant="outline"
                   size="sm"
@@ -460,11 +460,11 @@ export default function ApprovalsPage() {
               </div>
             ) : effectiveApprovals.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center">
-                <Clock className="mx-auto h-8 w-8 text-slate-300" />
-                <p className="mt-2 text-sm font-medium text-slate-600">
+                <Clock className="mx-auto h-8 w-8 text-muted-foreground/60" />
+                <p className="mt-2 text-sm font-medium text-muted-foreground">
                   No approval requests found
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-muted-foreground">
                   Requests matching this filter will appear here.
                 </p>
               </div>
@@ -483,14 +483,14 @@ export default function ApprovalsPage() {
                     }}
                     className={`cursor-pointer rounded-lg border p-4 transition-all ${
                       isSelected
-                        ? "border-royal-blue bg-royal-blue/5 shadow-sm"
-                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50"
+                        ? "border-primary bg-primary/5 shadow-sm"
+                        : "border-border bg-card hover:border-input hover:bg-muted/50"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         {getApprovalTypeBadge(item.approval_type)}
-                        <h4 className="mt-2 font-semibold text-navy text-sm">
+                        <h4 className="mt-2 font-semibold text-foreground text-sm">
                           {item.approval_type === "leave_request" &&
                             `${item.payload?.leave_type || "Leave"} (${item.payload?.days_count || 1} days)`}
                           {item.approval_type === "candidate_offer" &&
@@ -503,13 +503,13 @@ export default function ApprovalsPage() {
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         {getStatusBadge(item.status)}
-                        <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                           Rev {item.current_revision}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+                    <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                       <span>By: {item.requester_name || item.requester_email || "System"}</span>
                       <span>{formatPKT(item.created_at, false)}</span>
                     </div>
@@ -524,21 +524,21 @@ export default function ApprovalsPage() {
         <div className="lg:col-span-7">
           {activeApproval ? (
             <div className="space-y-4">
-              <Card className="border border-slate-200 shadow-sm">
-                <CardHeader className="border-b bg-slate-50/50 pb-4">
+              <Card className="border border-border shadow-sm">
+                <CardHeader className="border-b bg-muted/50 pb-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {getApprovalTypeBadge(activeApproval.approval_type)}
                       {getStatusBadge(activeApproval.status)}
-                      <Badge variant="outline" className="bg-white text-slate-700">
+                      <Badge variant="outline" className="bg-card text-muted-foreground">
                         Round {activeApproval.current_revision}
                       </Badge>
                     </div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-muted-foreground">
                       ID: <span className="font-mono">{activeApproval.id.slice(0, 8)}</span>
                     </div>
                   </div>
-                  <CardTitle className="mt-2 text-xl text-navy">
+                  <CardTitle className="mt-2 text-xl text-foreground">
                     {activeApproval.approval_type === "leave_request" && "Employee Leave Approval"}
                     {activeApproval.approval_type === "candidate_offer" &&
                       "Candidate Job Offer Approval"}
@@ -549,7 +549,7 @@ export default function ApprovalsPage() {
                   </CardTitle>
                   <CardDescription>
                     Submitted on {formatPKT(activeApproval.created_at)} by{" "}
-                    <span className="font-medium text-slate-700">
+                    <span className="font-medium text-muted-foreground">
                       {activeApproval.requester_name || activeApproval.requester_email}
                     </span>
                   </CardDescription>
@@ -558,14 +558,14 @@ export default function ApprovalsPage() {
                 <CardContent className="space-y-6 pt-5">
                   {/* Alert Banner if Changes Requested */}
                   {activeApproval.status === "changes_requested" && (
-                    <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-4 text-amber-900">
+                    <div className="rounded-lg border border-warning/30 bg-warning/10 p-4 text-warning">
                       <div className="flex items-start gap-3">
-                        <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                        <AlertTriangle className="h-5 w-5 text-warning mt-0.5 flex-shrink-0" />
                         <div className="space-y-2 flex-grow">
-                          <h4 className="font-semibold text-sm text-amber-900">
+                          <h4 className="font-semibold text-sm text-warning">
                             Corrections Requested by {activeApproval.decider_name || "Approver"}
                           </h4>
-                          <p className="text-xs text-amber-800 whitespace-pre-wrap bg-white/70 p-2.5 rounded border border-amber-200">
+                          <p className="text-xs text-warning whitespace-pre-wrap bg-card/80 p-2.5 rounded border border-warning/30">
                             {activeApproval.decision_reason ||
                               "Please review and revise the submitted information."}
                           </p>
@@ -576,7 +576,7 @@ export default function ApprovalsPage() {
                               <Link href={`/approvals/${activeApproval.id}/correct`}>
                                 <Button
                                   size="sm"
-                                  className="bg-royal-blue text-white hover:bg-navy flex items-center gap-1.5"
+                                  className="bg-primary text-primary-foreground hover:bg-primary-hover flex items-center gap-1.5"
                                 >
                                   <FileEdit className="h-4 w-4" />
                                   Edit & Resubmit Draft (Rev {activeApproval.current_revision + 1})
@@ -592,39 +592,39 @@ export default function ApprovalsPage() {
 
                   {/* Domain Payload Viewer */}
                   <div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
                       Current Request Details (Round {activeApproval.current_revision})
                     </h4>
-                    <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                    <div className="rounded-lg border border-border bg-muted/50 p-4 space-y-3">
                       {activeApproval.approval_type === "leave_request" && (
                         <div className="grid grid-cols-2 gap-4 text-sm">
                           <div>
-                            <span className="text-xs text-slate-500">Leave Type:</span>
-                            <p className="font-medium text-navy capitalize">
+                            <span className="text-xs text-muted-foreground">Leave Type:</span>
+                            <p className="font-medium text-foreground capitalize">
                               {activeApproval.payload?.leave_type}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Duration:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Duration:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.days_count} business days
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Start Date:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Start Date:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.start_date}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">End Date:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">End Date:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.end_date}
                             </p>
                           </div>
                           <div className="col-span-2">
-                            <span className="text-xs text-slate-500">Reason / Details:</span>
-                            <p className="font-medium text-navy mt-1">
+                            <span className="text-xs text-muted-foreground">Reason / Details:</span>
+                            <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.reason}
                             </p>
                           </div>
@@ -634,26 +634,26 @@ export default function ApprovalsPage() {
                       {activeApproval.approval_type === "candidate_offer" && (
                         <div className="grid grid-cols-2 gap-4 text-sm">
                           <div>
-                            <span className="text-xs text-slate-500">Candidate Name:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Candidate Name:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.candidate_name}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Target Position:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Target Position:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.position}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Candidate Email:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Candidate Email:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.candidate_email}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Offered Monthly Salary:</span>
-                            <p className="font-medium text-navy font-semibold text-royal-blue">
+                            <span className="text-xs text-muted-foreground">Offered Monthly Salary:</span>
+                            <p className="font-medium text-foreground font-semibold text-primary">
                               PKR{" "}
                               {Number(
                                 activeApproval.payload?.offered_salary_pkr || 0
@@ -661,10 +661,10 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">
+                            <span className="text-xs text-muted-foreground">
                               Anticipated Joining Date:
                             </span>
-                            <p className="font-medium text-navy">
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.start_date}
                             </p>
                           </div>
@@ -674,36 +674,36 @@ export default function ApprovalsPage() {
                       {activeApproval.approval_type === "payroll_override" && (
                         <div className="grid grid-cols-2 gap-4 text-sm">
                           <div>
-                            <span className="text-xs text-slate-500">Target Employee:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Target Employee:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.employee_name}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Employee ID:</span>
-                            <p className="font-medium text-navy font-mono">
+                            <span className="text-xs text-muted-foreground">Employee ID:</span>
+                            <p className="font-medium text-foreground font-mono">
                               {activeApproval.payload?.employee_id}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Discretionary Bonus:</span>
-                            <p className="font-medium text-emerald-600 font-semibold">
+                            <span className="text-xs text-muted-foreground">Discretionary Bonus:</span>
+                            <p className="font-medium text-success font-semibold">
                               + PKR{" "}
                               {Number(activeApproval.payload?.bonus_pkr || 0).toLocaleString()}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Deduction:</span>
-                            <p className="font-medium text-rose-600 font-semibold">
+                            <span className="text-xs text-muted-foreground">Deduction:</span>
+                            <p className="font-medium text-destructive font-semibold">
                               - PKR{" "}
                               {Number(activeApproval.payload?.deduction_pkr || 0).toLocaleString()}
                             </p>
                           </div>
                           <div className="col-span-2">
-                            <span className="text-xs text-slate-500">
+                            <span className="text-xs text-muted-foreground">
                               Calculated Net Adjustment:
                             </span>
-                            <p className="font-medium text-royal-blue font-bold">
+                            <p className="font-medium text-primary font-bold">
                               {Number(activeApproval.payload?.net_adjustment_pkr || 0) >= 0
                                 ? "+"
                                 : ""}
@@ -714,8 +714,8 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div className="col-span-2">
-                            <span className="text-xs text-slate-500">Audit Justification:</span>
-                            <p className="font-medium text-navy mt-1">
+                            <span className="text-xs text-muted-foreground">Audit Justification:</span>
+                            <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.justification}
                             </p>
                           </div>
@@ -725,20 +725,20 @@ export default function ApprovalsPage() {
                       {activeApproval.approval_type === "policy_exception" && (
                         <div className="space-y-3 text-sm">
                           <div>
-                            <span className="text-xs text-slate-500">Policy Name:</span>
-                            <p className="font-medium text-navy">
+                            <span className="text-xs text-muted-foreground">Policy Name:</span>
+                            <p className="font-medium text-foreground">
                               {activeApproval.payload?.policy_name}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Exception Description:</span>
-                            <p className="font-medium text-navy mt-1">
+                            <span className="text-xs text-muted-foreground">Exception Description:</span>
+                            <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.exception_description}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-slate-500">Impact Assessment:</span>
-                            <p className="font-medium text-navy mt-1">
+                            <span className="text-xs text-muted-foreground">Impact Assessment:</span>
+                            <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.impact_assessment}
                             </p>
                           </div>
@@ -749,7 +749,7 @@ export default function ApprovalsPage() {
 
                   {/* Revision & Decision History Timeline */}
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
                       <History className="h-3.5 w-3.5" />
                       Revision & Decision History ({activeApproval.revisions?.length || 1} Round
                       {activeApproval.revisions?.length === 1 ? "" : "s"})
@@ -772,35 +772,35 @@ export default function ApprovalsPage() {
                       ).map((rev: any) => (
                         <div
                           key={rev.id || rev.revision_number}
-                          className="rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-1.5 shadow-xs"
+                          className="rounded-lg border border-border bg-card p-3 text-xs space-y-1.5 shadow-xs"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-navy">Round {rev.revision_number}</span>
-                            <span className="text-slate-400">
+                            <span className="font-bold text-foreground">Round {rev.revision_number}</span>
+                            <span className="text-muted-foreground">
                               {formatPKT(rev.submitted_at || activeApproval.created_at)}
                             </span>
                           </div>
-                          <div className="text-slate-600">
+                          <div className="text-muted-foreground">
                             Submitted by:{" "}
-                            <span className="font-medium text-slate-800">
+                            <span className="font-medium text-foreground">
                               {rev.submitter_name || activeApproval.requester_name || "Requester"}
                             </span>
                           </div>
                           {rev.decision && (
-                            <div className="mt-2 rounded bg-slate-50 p-2 border border-slate-100">
+                            <div className="mt-2 rounded bg-muted p-2 border border-border">
                               <div className="flex items-center justify-between">
-                                <span className="font-semibold text-slate-700 capitalize">
+                                <span className="font-semibold text-muted-foreground capitalize">
                                   Outcome: {rev.decision.replace("_", " ")}
                                 </span>
-                                <span className="text-slate-400">
+                                <span className="text-muted-foreground">
                                   {rev.decided_at ? formatPKT(rev.decided_at) : ""}
                                 </span>
                               </div>
                               {rev.decider_name && (
-                                <p className="text-slate-500 mt-0.5">By: {rev.decider_name}</p>
+                                <p className="text-muted-foreground mt-0.5">By: {rev.decider_name}</p>
                               )}
                               {rev.decision_reason && (
-                                <p className="text-slate-700 mt-1 italic font-sans bg-white p-1.5 rounded border border-slate-200">
+                                <p className="text-muted-foreground mt-1 italic font-sans bg-card p-1.5 rounded border border-border">
                                   &ldquo;{rev.decision_reason}&rdquo;
                                 </p>
                               )}
@@ -813,12 +813,12 @@ export default function ApprovalsPage() {
 
                   {/* 3-Decision Approver Controls (Only shown for pending requests) */}
                   {activeApproval.status === "pending" && (
-                    <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4 shadow-sm">
+                    <div className="rounded-lg border border-border bg-card p-5 space-y-4 shadow-sm">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-semibold text-sm text-navy">
+                        <h4 className="font-semibold text-sm text-foreground">
                           Approver Governance Decision
                         </h4>
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs text-muted-foreground">
                           Required Role:{" "}
                           <Badge variant="outline" className="font-mono uppercase">
                             {activeApproval.approver_role}
@@ -838,8 +838,8 @@ export default function ApprovalsPage() {
                               }}
                               className={`flex items-center justify-center gap-1.5 ${
                                 decisionMode === "approve"
-                                  ? "bg-emerald-700 text-white"
-                                  : "bg-emerald-600 text-white hover:bg-emerald-700"
+                                  ? "bg-success text-success-foreground"
+                                  : "bg-success text-success-foreground hover:bg-success/90"
                               }`}
                             >
                               <Check className="h-4 w-4" />
@@ -854,8 +854,8 @@ export default function ApprovalsPage() {
                               }}
                               className={`flex items-center justify-center gap-1.5 ${
                                 decisionMode === "changes"
-                                  ? "bg-amber-600 text-white"
-                                  : "bg-amber-500 text-white hover:bg-amber-600"
+                                  ? "bg-warning text-warning-foreground"
+                                  : "bg-warning text-warning-foreground hover:bg-warning/90"
                               }`}
                             >
                               <MessageSquare className="h-4 w-4" />
@@ -870,8 +870,8 @@ export default function ApprovalsPage() {
                               }}
                               className={`flex items-center justify-center gap-1.5 ${
                                 decisionMode === "reject"
-                                  ? "bg-rose-700 text-white"
-                                  : "bg-rose-600 text-white hover:bg-rose-700"
+                                  ? "bg-destructive text-destructive-foreground"
+                                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
                               }`}
                             >
                               <X className="h-4 w-4" />
@@ -881,8 +881,8 @@ export default function ApprovalsPage() {
 
                           {/* Decision Form Prompt */}
                           {decisionMode && (
-                            <div className="rounded-md border p-4 bg-slate-50 space-y-3">
-                              <label className="text-xs font-semibold text-slate-700">
+                            <div className="rounded-md border p-4 bg-muted space-y-3">
+                              <label className="text-xs font-semibold text-muted-foreground">
                                 {decisionMode === "approve" && "Approval Remarks (Optional):"}
                                 {decisionMode === "changes" &&
                                   "Correction Instructions (Required):"}
@@ -900,7 +900,7 @@ export default function ApprovalsPage() {
                                       : "Explain why this request is being permanently rejected..."
                                 }
                                 rows={3}
-                                className="w-full rounded-md border border-slate-300 p-2.5 text-xs text-slate-900 focus:border-royal-blue focus:outline-none"
+                                className="w-full rounded-md border border-input p-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                               />
 
                               <div className="flex justify-end gap-2">
@@ -920,7 +920,7 @@ export default function ApprovalsPage() {
                                     size="sm"
                                     onClick={() => handleApprove(activeApproval.id)}
                                     disabled={approveMutation.isPending}
-                                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                    className="bg-success text-success-foreground hover:bg-success/90"
                                   >
                                     Confirm Approval
                                   </Button>
@@ -933,7 +933,7 @@ export default function ApprovalsPage() {
                                     disabled={
                                       requestChangesMutation.isPending || !decisionReason.trim()
                                     }
-                                    className="bg-amber-600 text-white hover:bg-amber-700"
+                                    className="bg-warning text-warning-foreground hover:bg-warning/90"
                                   >
                                     Submit Change Request
                                   </Button>
@@ -944,7 +944,7 @@ export default function ApprovalsPage() {
                                     size="sm"
                                     onClick={() => handleReject(activeApproval.id)}
                                     disabled={rejectMutation.isPending || !decisionReason.trim()}
-                                    className="bg-rose-600 text-white hover:bg-rose-700"
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                                   >
                                     Confirm Permanent Rejection
                                   </Button>
@@ -954,7 +954,7 @@ export default function ApprovalsPage() {
                           )}
                         </>
                       ) : (
-                        <div className="rounded border border-dashed border-slate-200 bg-slate-50/50 p-4 text-center text-xs text-slate-500">
+                        <div className="rounded border border-dashed border-border bg-muted/50 p-4 text-center text-xs text-muted-foreground">
                           {activeApproval.requester_id === currentUser?.user_id &&
                           currentUser?.role !== "owner"
                             ? "Anti-Self-Approval Rule: You submitted this request and cannot review your own submission."
@@ -967,7 +967,7 @@ export default function ApprovalsPage() {
               </Card>
             </div>
           ) : (
-            <div className="flex h-64 items-center justify-center rounded-lg border border-dashed p-8 text-center text-slate-500">
+            <div className="flex h-64 items-center justify-center rounded-lg border border-dashed p-8 text-center text-muted-foreground">
               Select an approval request from the left inbox to view details.
             </div>
           )}

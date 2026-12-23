@@ -34,42 +34,42 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardContent className="pt-4">
-            <span className="text-[11px] font-medium text-textSecondary">Total Requests</span>
-            <p className="mt-1 text-2xl font-extrabold text-[#102C54]">
+            <span className="text-[11px] font-medium text-muted-foreground">Total Requests</span>
+            <p className="mt-1 text-2xl font-extrabold text-foreground">
               {overview?.total_requests ?? 0}
             </p>
           </CardContent>
         </Card>
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardContent className="pt-4">
-            <span className="text-[11px] font-medium text-textSecondary">Approved</span>
-            <p className="mt-1 text-2xl font-extrabold text-emerald-700">
+            <span className="text-[11px] font-medium text-muted-foreground">Approved</span>
+            <p className="mt-1 text-2xl font-extrabold text-success">
               {overview?.approved_count ?? 0}
             </p>
           </CardContent>
         </Card>
-        <Card className="border border-amber-200 bg-amber-50/50 shadow-sm">
+        <Card className="border border-warning/30 bg-warning/10 shadow-sm">
           <CardContent className="pt-4">
-            <span className="text-[11px] font-medium text-amber-900">Pending HR Exceptions</span>
-            <p className="mt-1 text-2xl font-extrabold text-amber-800">
+            <span className="text-[11px] font-medium text-warning">Pending HR Exceptions</span>
+            <p className="mt-1 text-2xl font-extrabold text-warning">
               {overview?.pending_hr_exception_count ?? 0}
             </p>
           </CardContent>
         </Card>
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardContent className="pt-4">
-            <span className="text-[11px] font-medium text-textSecondary">Policy Violations</span>
-            <p className="mt-1 text-2xl font-extrabold text-[#2A5BDB]">{violationCount}</p>
+            <span className="text-[11px] font-medium text-muted-foreground">Policy Violations</span>
+            <p className="mt-1 text-2xl font-extrabold text-primary">{violationCount}</p>
           </CardContent>
         </Card>
       </div>
 
       {(overview?.pending_hr_exception_count ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-medium border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-medium border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+            <AlertTriangle className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
             <span>
               <strong>{overview?.pending_hr_exception_count} request(s)</strong> require a Stage 2
               HR Head exception decision (`leave.exception`) in Approvals Inbox.
@@ -77,7 +77,7 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
           </div>
           <Link
             href="/approvals"
-            className="inline-flex items-center gap-1 rounded-small bg-[#102C54] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2A5BDB]"
+            className="inline-flex items-center gap-1 rounded-small bg-sidebar px-3 py-1.5 text-xs font-semibold text-sidebar-foreground hover:bg-primary hover:text-primary-foreground"
           >
             Open Approvals Inbox
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -85,17 +85,17 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
         </div>
       )}
 
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-                <CardTitle className="text-base text-[#102C54]">
+                <BarChart3 className="h-4 w-4 text-primary" aria-hidden="true" />
+                <CardTitle className="text-base text-foreground">
                   Organization Leave Utilization &amp; Audit Log
                 </CardTitle>
               </div>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Tenant-wide leave requests, Stage 2 exception statuses, and policy check flags.
               </CardDescription>
             </div>
@@ -108,7 +108,7 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
                 id={filterId}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
               >
                 <option value="">All Statuses</option>
                 <option value="pending">Pending</option>
@@ -123,11 +123,11 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <p className="py-8 text-center text-xs text-textSecondary">
+            <p className="py-8 text-center text-xs text-muted-foreground">
               Loading organization leave overview...
             </p>
           ) : requests.length === 0 ? (
-            <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+            <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
               No leave requests match this status filter.
             </div>
           ) : (
@@ -135,51 +135,51 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
               tabIndex={0}
               role="region"
               aria-labelledby={captionId}
-              className="overflow-auto rounded-medium border border-appBorder"
+              className="overflow-auto rounded-medium border border-border"
             >
               <table className="w-full min-w-[740px] border-separate border-spacing-0 text-left text-xs">
                 <caption id={captionId} className="sr-only">
                   Organization leave utilization and policy exceptions
                 </caption>
-                <thead className="bg-[#F8F9FD] text-[11px] uppercase tracking-wide text-textSecondary">
+                <thead className="bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th
                       scope="col"
-                      className="border-b border-appBorder px-3.5 py-2.5 font-semibold"
+                      className="border-b border-border px-3.5 py-2.5 font-semibold"
                     >
                       Employee
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Leave Type &amp; Dates
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Policy Check
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Status
                     </th>
                     <th
                       scope="col"
-                      className="border-b border-appBorder px-3.5 py-2.5 font-semibold text-right"
+                      className="border-b border-border px-3.5 py-2.5 font-semibold text-right"
                     >
                       HR Gate
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-appBorder bg-white">
+                <tbody className="divide-y divide-border bg-card">
                   {requests.map((req) => (
-                    <tr key={req.id} className="hover:bg-[#F8F9FD]/60 align-top">
+                    <tr key={req.id} className="hover:bg-muted/60 align-top">
                       <th scope="row" className="px-3.5 py-3 font-normal text-left">
-                        <span className="font-bold text-[#102C54] block">{req.employee_name}</span>
-                        <span className="text-[11px] text-textSecondary">
+                        <span className="font-bold text-foreground block">{req.employee_name}</span>
+                        <span className="text-[11px] text-muted-foreground">
                           {req.department_name || "Unassigned"}
                         </span>
                       </th>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <span className="font-semibold text-[#102C54] block">
+                        <span className="font-semibold text-foreground block">
                           {req.leave_type_name} ({formatDays(req.working_days)}d)
                         </span>
-                        <span className="text-[11px] text-textSecondary">
+                        <span className="text-[11px] text-muted-foreground">
                           {req.start_date} &rarr; {req.end_date}
                         </span>
                       </td>
@@ -193,13 +193,13 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
                         {req.hr_exception_approval_id ? (
                           <Link
                             href="/approvals"
-                            className="inline-flex items-center gap-1 font-semibold text-[#2A5BDB] hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                           >
                             Review Exception
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
                           </Link>
                         ) : (
-                          <span className="text-textMuted">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </td>
                     </tr>

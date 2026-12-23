@@ -41,7 +41,7 @@ export default function ApprovalCorrectionPage() {
 
   if (!hydrated || isLoading) {
     return (
-      <div className="flex h-64 items-center justify-center p-8 text-sm text-slate-500">
+      <div className="flex h-64 items-center justify-center p-8 text-sm text-muted-foreground">
         Loading approval draft for correction...
       </div>
     );
@@ -50,7 +50,7 @@ export default function ApprovalCorrectionPage() {
   if (error || !approval) {
     return (
       <div className="space-y-4 p-8 text-center">
-        <p className="text-sm font-semibold text-rose-600">Failed to load approval request.</p>
+        <p className="text-sm font-semibold text-destructive">Failed to load approval request.</p>
         <Link href="/approvals">
           <Button variant="outline" size="sm">
             <ArrowLeft className="mr-1.5 h-4 w-4" /> Back to Approvals
@@ -121,33 +121,33 @@ export default function ApprovalCorrectionPage() {
       {/* Page Header */}
       <div>
         <div className="flex items-center gap-2 mb-1">
-          <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300">
+          <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
             Round {approval.current_revision + 1} Draft
           </Badge>
-          <span className="text-xs text-slate-500 font-mono">ID: {approval.id.slice(0, 8)}</span>
+          <span className="text-xs text-muted-foreground font-mono">ID: {approval.id.slice(0, 8)}</span>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-navy">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
           Correct & Resubmit Approval Request
         </h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-foreground">
           Amend the returned draft according to the reviewer&apos;s instructions and resubmit for
           renewed governance review.
         </p>
       </div>
 
       {/* Reviewer Feedback Callout */}
-      <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-5 shadow-xs">
+      <div className="rounded-lg border border-warning/30 bg-warning/10 p-5 shadow-xs">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 flex-shrink-0" />
+          <AlertTriangle className="h-5 w-5 text-warning mt-0.5 flex-shrink-0" />
           <div className="space-y-1.5 flex-grow">
-            <h4 className="font-semibold text-sm text-amber-950">
+            <h4 className="font-semibold text-sm text-warning">
               Reviewer Correction Instructions (from {approval.decider_name || "Approver"})
             </h4>
-            <div className="rounded-md border border-amber-200 bg-white p-3 text-xs text-amber-900 whitespace-pre-wrap font-sans">
+            <div className="rounded-md border border-warning/30 bg-card p-3 text-xs text-warning whitespace-pre-wrap font-sans">
               {approval.decision_reason ||
                 "Please review and revise the requested fields before resubmitting."}
             </div>
-            <p className="text-[11px] text-amber-700">
+            <p className="text-[11px] text-warning">
               Your resubmission will advance this request to{" "}
               <span className="font-semibold">Round {approval.current_revision + 1}</span> and
               notify the assigned approver ({approval.approver_role}).
@@ -158,17 +158,17 @@ export default function ApprovalCorrectionPage() {
 
       {/* Error Banner */}
       {formError && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
+        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-xs font-semibold text-destructive">
           {formError}
         </div>
       )}
 
       {/* Correction Form */}
       <form onSubmit={handleSubmit}>
-        <Card className="border border-slate-200 shadow-sm">
-          <CardHeader className="border-b bg-slate-50/50 pb-4">
-            <CardTitle className="text-base text-navy flex items-center gap-2">
-              <FileEdit className="h-4 w-4 text-royal-blue" />
+        <Card className="border border-border shadow-sm">
+          <CardHeader className="border-b bg-muted/50 pb-4">
+            <CardTitle className="text-base text-foreground flex items-center gap-2">
+              <FileEdit className="h-4 w-4 text-primary" />
               Edit Request Parameters
             </CardTitle>
             <CardDescription className="text-xs">
@@ -182,11 +182,11 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Leave Category</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Leave Category</label>
                     <select
                       value={formData.leave_type || "annual"}
                       onChange={(e) => setFormData({ ...formData, leave_type: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 bg-white p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input bg-card p-2 text-xs text-foreground"
                     >
                       <option value="annual">Annual Leave</option>
                       <option value="casual">Casual Leave</option>
@@ -198,7 +198,7 @@ export default function ApprovalCorrectionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Duration (Days)</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Duration (Days)</label>
                     <input
                       type="number"
                       step="0.5"
@@ -208,42 +208,42 @@ export default function ApprovalCorrectionPage() {
                       onChange={(e) =>
                         setFormData({ ...formData, days_count: parseFloat(e.target.value) || 1 })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Start Date</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Start Date</label>
                     <input
                       type="date"
                       value={formData.start_date || ""}
                       onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">End Date</label>
+                    <label className="text-xs font-semibold text-muted-foreground">End Date</label>
                     <input
                       type="date"
                       value={formData.end_date || ""}
                       onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-muted-foreground">
                     Reason / Justification
                   </label>
                   <textarea
                     rows={3}
                     value={formData.reason || ""}
                     onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     required
                   />
                 </div>
@@ -255,44 +255,44 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Candidate Name</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Candidate Name</label>
                     <input
                       type="text"
                       value={formData.candidate_name || ""}
                       onChange={(e) => setFormData({ ...formData, candidate_name: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Candidate Email</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Candidate Email</label>
                     <input
                       type="email"
                       value={formData.candidate_email || ""}
                       onChange={(e) =>
                         setFormData({ ...formData, candidate_email: e.target.value })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Proposed Position
                     </label>
                     <input
                       type="text"
                       value={formData.position || ""}
                       onChange={(e) => setFormData({ ...formData, position: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Offered Monthly Salary (PKR)
                     </label>
                     <input
@@ -305,20 +305,20 @@ export default function ApprovalCorrectionPage() {
                           offered_salary_pkr: parseInt(e.target.value, 10) || 0,
                         })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900 font-semibold"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground font-semibold"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Anticipated Joining Date
                     </label>
                     <input
                       type="date"
                       value={formData.start_date || ""}
                       onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
@@ -331,29 +331,29 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Employee Name</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Employee Name</label>
                     <input
                       type="text"
                       value={formData.employee_name || ""}
                       onChange={(e) => setFormData({ ...formData, employee_name: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">Employee ID</label>
+                    <label className="text-xs font-semibold text-muted-foreground">Employee ID</label>
                     <input
                       type="text"
                       value={formData.employee_id || ""}
                       onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900 font-mono"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground font-mono"
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Discretionary Bonus (PKR)
                     </label>
                     <input
@@ -363,12 +363,12 @@ export default function ApprovalCorrectionPage() {
                       onChange={(e) =>
                         setFormData({ ...formData, bonus_pkr: parseInt(e.target.value, 10) || 0 })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900 text-emerald-700 font-semibold"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground text-success font-semibold"
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-muted-foreground">
                       Payroll Deduction (PKR)
                     </label>
                     <input
@@ -381,39 +381,39 @@ export default function ApprovalCorrectionPage() {
                           deduction_pkr: parseInt(e.target.value, 10) || 0,
                         })
                       }
-                      className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900 text-rose-700 font-semibold"
+                      className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground text-destructive font-semibold"
                     />
                   </div>
                 </div>
 
                 {/* Real-time Recalculation Callout */}
-                <div className="rounded-md border border-royal-blue/20 bg-royal-blue/5 p-3 flex items-center justify-between">
+                <div className="rounded-md border border-primary/20 bg-primary/5 p-3 flex items-center justify-between">
                   <div>
-                    <span className="text-xs font-medium text-slate-600">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Deterministic Net Payroll Adjustment:
                     </span>
-                    <p className="text-sm font-bold text-navy">
+                    <p className="text-sm font-bold text-foreground">
                       {calculatedNetPayroll >= 0 ? "+" : ""}
                       PKR {calculatedNetPayroll.toLocaleString()}
                     </p>
                   </div>
                   <Badge
                     variant="outline"
-                    className="bg-white text-royal-blue border-royal-blue/30 text-xs"
+                    className="bg-card text-primary border-primary/30 text-xs"
                   >
                     Auto-Calculated
                   </Badge>
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-muted-foreground">
                     Audit Justification
                   </label>
                   <textarea
                     rows={3}
                     value={formData.justification || ""}
                     onChange={(e) => setFormData({ ...formData, justification: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     required
                   />
                 </div>
@@ -424,18 +424,18 @@ export default function ApprovalCorrectionPage() {
             {approval.approval_type === "policy_exception" && (
               <div className="space-y-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Policy Name</label>
+                  <label className="text-xs font-semibold text-muted-foreground">Policy Name</label>
                   <input
                     type="text"
                     value={formData.policy_name || ""}
                     onChange={(e) => setFormData({ ...formData, policy_name: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-muted-foreground">
                     Exception Description
                   </label>
                   <textarea
@@ -444,20 +444,20 @@ export default function ApprovalCorrectionPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, exception_description: e.target.value })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Impact Assessment</label>
+                  <label className="text-xs font-semibold text-muted-foreground">Impact Assessment</label>
                   <textarea
                     rows={3}
                     value={formData.impact_assessment || ""}
                     onChange={(e) =>
                       setFormData({ ...formData, impact_assessment: e.target.value })
                     }
-                    className="mt-1 w-full rounded-md border border-slate-300 p-2 text-xs text-slate-900"
+                    className="mt-1 w-full rounded-md border border-input p-2 text-xs text-foreground"
                     required
                   />
                 </div>
@@ -476,7 +476,7 @@ export default function ApprovalCorrectionPage() {
                 type="submit"
                 size="sm"
                 disabled={resubmitMutation.isPending}
-                className="bg-royal-blue text-white hover:bg-navy flex items-center gap-1.5"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover flex items-center gap-1.5"
               >
                 <Save className="h-4 w-4" />
                 {resubmitMutation.isPending

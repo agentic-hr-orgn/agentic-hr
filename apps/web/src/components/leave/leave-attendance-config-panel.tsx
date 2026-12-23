@@ -288,17 +288,17 @@ export function LeaveAttendanceConfigPanel({
       {(localError || wwError) && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{localError || wwError?.message}</span>
           </div>
           {localError && (
             <button
               type="button"
               onClick={() => setLocalError(null)}
-              className="font-bold text-rose-700 hover:text-rose-900 px-1"
+              className="font-bold text-destructive hover:text-destructive px-1"
               aria-label="Dismiss config error"
             >
               &times;
@@ -311,20 +311,20 @@ export function LeaveAttendanceConfigPanel({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 rounded-medium border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+          className="flex items-center gap-2 rounded-medium border border-success/30 bg-success/10 px-4 py-3 text-xs font-medium text-success"
         >
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+          <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
           <span>{localSuccess}</span>
         </div>
       )}
 
       {/* 1. Work-Week, Probation, Coverage & Check-In Rules */}
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-              <CardTitle className="text-base text-[#102C54]">
+              <CalendarClock className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="text-base text-foreground">
                 Work-Week, Probation &amp; Attendance Rules
               </CardTitle>
             </div>
@@ -332,14 +332,14 @@ export function LeaveAttendanceConfigPanel({
               {mode === "wizard" ? "Stage 6 — Live" : "Postgres Authoritative"}
             </Badge>
           </div>
-          <CardDescription className="text-xs text-textSecondary">
+          <CardDescription className="text-xs text-muted-foreground">
             Configure Weekend Schedule, employee self check-in toggle, probation window, team
             coverage guardrails, and escalation backup approver.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-xs">
           <div>
-            <p className="font-semibold text-[#102C54] mb-1.5">Weekend Schedule</p>
+            <p className="font-semibold text-foreground mb-1.5">Weekend Schedule</p>
             <div className="flex flex-wrap gap-1.5">
               {WEEKDAYS.map((day) => {
                 const active = weekendDays.includes(day);
@@ -352,8 +352,8 @@ export function LeaveAttendanceConfigPanel({
                     onClick={() => toggleWeekendDay(day)}
                     className={`rounded-small border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                       active
-                        ? "border-[#2A5BDB] bg-[#2A5BDB] text-white"
-                        : "border-appBorder bg-[#F8F9FD] text-[#102C54] hover:border-[#2A5BDB]"
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:border-primary"
                     } disabled:opacity-60`}
                   >
                     {day}
@@ -365,7 +365,7 @@ export function LeaveAttendanceConfigPanel({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label htmlFor={probationId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={probationId} className="block font-semibold text-foreground mb-1">
                 Probation (Months)
               </label>
               <input
@@ -376,12 +376,12 @@ export function LeaveAttendanceConfigPanel({
                 value={probationMonths}
                 onChange={(e) => setProbationMonths(Number(e.target.value) || 0)}
                 disabled={!canManage}
-                className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
               />
             </div>
 
             <div>
-              <label htmlFor={maxAbsentId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={maxAbsentId} className="block font-semibold text-foreground mb-1">
                 Max Team Absent (%)
               </label>
               <input
@@ -393,12 +393,12 @@ export function LeaveAttendanceConfigPanel({
                 value={maxTeamAbsentPct}
                 onChange={(e) => setMaxTeamAbsentPct(e.target.value)}
                 disabled={!canManage}
-                className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
               />
             </div>
 
             <div>
-              <label htmlFor={minPresentId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={minPresentId} className="block font-semibold text-foreground mb-1">
                 Min Team Present
               </label>
               <input
@@ -409,12 +409,12 @@ export function LeaveAttendanceConfigPanel({
                 value={minTeamPresent}
                 onChange={(e) => setMinTeamPresent(Number(e.target.value) || 0)}
                 disabled={!canManage}
-                className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
               />
             </div>
 
             <div>
-              <label htmlFor={backupApproverId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={backupApproverId} className="block font-semibold text-foreground mb-1">
                 Backup Approver
               </label>
               <select
@@ -422,7 +422,7 @@ export function LeaveAttendanceConfigPanel({
                 value={backupApproverUserId}
                 onChange={(e) => setBackupApproverUserId(e.target.value)}
                 disabled={!canManage}
-                className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
               >
                 <option value="">Auto (HR Head / Owner)</option>
                 {backupCandidates.map((emp) => (
@@ -434,12 +434,12 @@ export function LeaveAttendanceConfigPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-appBorder bg-[#F8F9FD] px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-border bg-background px-3 py-2.5">
             <div>
-              <span className="font-semibold text-[#102C54] block">
+              <span className="font-semibold text-foreground block">
                 Employee Self Check-In Enabled
               </span>
-              <span className="text-[11px] text-textSecondary">
+              <span className="text-[11px] text-muted-foreground">
                 Allows employees to mark daily `PRESENT` attendance via `/attendance` check-in
                 button.
               </span>
@@ -452,7 +452,7 @@ export function LeaveAttendanceConfigPanel({
               disabled={!canManage}
               onClick={() => setCheckInEnabled((prev) => !prev)}
               className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
-                checkInEnabled ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
+                checkInEnabled ? "bg-success text-success-foreground" : "bg-secondary text-muted-foreground"
               } disabled:opacity-60`}
             >
               {checkInEnabled ? "Enabled" : "Disabled"}
@@ -465,7 +465,7 @@ export function LeaveAttendanceConfigPanel({
               size="sm"
               disabled={updateWorkWeek.isPending || isOffline}
               onClick={() => void handleSaveWorkWeek()}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               {updateWorkWeek.isPending ? "Saving Rules..." : "Save Work-Week Rules"}
@@ -475,56 +475,56 @@ export function LeaveAttendanceConfigPanel({
       </Card>
 
       {/* 2. Leave Types Configuration */}
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
-          <CardTitle className="text-base text-[#102C54]">Leave Types &amp; Allowances</CardTitle>
-          <CardDescription className="text-xs text-textSecondary">
+          <CardTitle className="text-base text-foreground">Leave Types &amp; Allowances</CardTitle>
+          <CardDescription className="text-xs text-muted-foreground">
             Configure annual quotas, upfront/monthly accrual mode, carry-forward caps, notice days,
             probation rules, and half-day support.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-xs">
-          <div className="overflow-x-auto rounded-medium border border-appBorder">
+          <div className="overflow-x-auto rounded-medium border border-border">
             <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-              <thead className="bg-[#F8F9FD] text-[11px] uppercase text-textSecondary">
+              <thead className="bg-background text-[11px] uppercase text-muted-foreground">
                 <tr>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Leave Type
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Allowance
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Accrual
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Carry Fwd Cap
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Rules
                   </th>
                   {canManage && (
-                    <th scope="col" className="border-b border-appBorder px-3 py-2 text-right">
+                    <th scope="col" className="border-b border-border px-3 py-2 text-right">
                       Actions
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-appBorder bg-white">
+              <tbody className="divide-y divide-border bg-card">
                 {leaveTypes.map((lt) => (
-                  <tr key={lt.id} className="hover:bg-[#F8F9FD]/60">
+                  <tr key={lt.id} className="hover:bg-muted/60">
                     <th scope="row" className="px-3 py-2.5 font-normal text-left">
-                      <span className="font-bold text-[#102C54] block">{lt.name}</span>
-                      <span className="font-mono text-[10px] text-textSecondary">{lt.code}</span>
+                      <span className="font-bold text-foreground block">{lt.name}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">{lt.code}</span>
                     </th>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-semibold text-[#2A5BDB]">
+                    <td className="px-3 py-2.5 whitespace-nowrap font-semibold text-primary">
                       {formatDays(lt.annual_allowance_days)} days
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap capitalize">{lt.accrual_mode}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       {formatDays(lt.carry_forward_cap_days)} days
                     </td>
-                    <td className="px-3 py-2.5 text-[11px] text-textSecondary">
+                    <td className="px-3 py-2.5 text-[11px] text-muted-foreground">
                       Notice: {lt.min_notice_days}d &bull;{" "}
                       {lt.allow_during_probation ? "Probation OK" : "No Probation"} &bull;{" "}
                       {lt.allow_half_day ? "Half-Day OK" : "Full-Day Only"}
@@ -557,7 +557,7 @@ export function LeaveAttendanceConfigPanel({
                           disabled={deleteLeaveType.isPending || isOffline}
                           onClick={() => void handleDeleteLeaveType(lt)}
                           aria-label={`Delete leave type ${lt.name}`}
-                          className="text-rose-700 border-rose-200 hover:bg-rose-50 text-[11px] px-2 py-1 h-auto"
+                          className="text-destructive border-destructive/30 hover:bg-destructive/10 text-[11px] px-2 py-1 h-auto"
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />
                         </Button>
@@ -572,7 +572,7 @@ export function LeaveAttendanceConfigPanel({
           {canManage && (
             <form
               onSubmit={handleAddLeaveType}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-6 items-end rounded-small border border-appBorder bg-[#F8F9FD] p-3"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-6 items-end rounded-small border border-border bg-background p-3"
             >
               <div>
                 <label htmlFor={newLtCodeId} className="block text-[11px] font-semibold mb-1">
@@ -584,7 +584,7 @@ export function LeaveAttendanceConfigPanel({
                   value={newLtCode}
                   onChange={(e) => setNewLtCode(e.target.value)}
                   placeholder="bereavement"
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -597,7 +597,7 @@ export function LeaveAttendanceConfigPanel({
                   value={newLtName}
                   onChange={(e) => setNewLtName(e.target.value)}
                   placeholder="Bereavement Leave"
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
@@ -611,7 +611,7 @@ export function LeaveAttendanceConfigPanel({
                   max={365}
                   value={newLtDays}
                   onChange={(e) => setNewLtDays(e.target.value)}
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
@@ -622,7 +622,7 @@ export function LeaveAttendanceConfigPanel({
                       aria-label="Accrual mode"
                       value={newLtAccrual}
                       onChange={(e) => setNewLtAccrual(e.target.value as "upfront" | "monthly")}
-                      className="w-full rounded-small border border-slate-300 bg-white px-1.5 py-1.5 text-[11px]"
+                      className="w-full rounded-small border border-input bg-card px-1.5 py-1.5 text-[11px]"
                     >
                       <option value="upfront">Upfront</option>
                       <option value="monthly">Monthly</option>
@@ -634,7 +634,7 @@ export function LeaveAttendanceConfigPanel({
                       max={365}
                       value={newLtCarry}
                       onChange={(e) => setNewLtCarry(e.target.value)}
-                      className="w-16 rounded-small border border-slate-300 bg-white px-1.5 py-1.5 text-[11px]"
+                      className="w-16 rounded-small border border-input bg-card px-1.5 py-1.5 text-[11px]"
                     />
                   </div>
                 </label>
@@ -643,7 +643,7 @@ export function LeaveAttendanceConfigPanel({
                 type="submit"
                 size="sm"
                 disabled={createLeaveType.isPending || isOffline}
-                className="bg-[#102C54] text-white hover:bg-[#2A5BDB] inline-flex items-center gap-1"
+                className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Type
@@ -654,19 +654,19 @@ export function LeaveAttendanceConfigPanel({
       </Card>
 
       {/* 3. Public Holidays Table */}
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Public Holidays Calendar ({holidays.length})
               </CardTitle>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Pakistan gazetted holidays are seeded automatically; customize dates per tenant.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <label htmlFor={holidayYearId} className="font-semibold text-[#102C54]">
+              <label htmlFor={holidayYearId} className="font-semibold text-foreground">
                 Year:
               </label>
               <input
@@ -676,7 +676,7 @@ export function LeaveAttendanceConfigPanel({
                 max={2050}
                 value={holidayYear}
                 onChange={(e) => setHolidayYear(Number(e.target.value) || 2026)}
-                className="w-20 rounded-small border border-appBorder bg-[#F8F9FD] px-2 py-1 text-xs text-[#102C54]"
+                className="w-20 rounded-small border border-border bg-background px-2 py-1 text-xs text-foreground"
               />
             </div>
           </div>
@@ -685,7 +685,7 @@ export function LeaveAttendanceConfigPanel({
           {canManage && (
             <form
               onSubmit={handleAddHoliday}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-5 items-end rounded-small border border-appBorder bg-[#F8F9FD] p-3"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-5 items-end rounded-small border border-border bg-background p-3"
             >
               <div>
                 <label htmlFor={newHolidayDateId} className="block text-[11px] font-semibold mb-1">
@@ -696,7 +696,7 @@ export function LeaveAttendanceConfigPanel({
                   type="date"
                   value={newHolidayDate}
                   onChange={(e) => setNewHolidayDate(e.target.value)}
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -709,7 +709,7 @@ export function LeaveAttendanceConfigPanel({
                   value={newHolidayName}
                   onChange={(e) => setNewHolidayName(e.target.value)}
                   placeholder="e.g. Company Foundation Day"
-                  className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                 />
               </div>
               <label className="inline-flex items-center gap-1.5 pb-1.5 text-[11px] font-semibold cursor-pointer">
@@ -717,7 +717,7 @@ export function LeaveAttendanceConfigPanel({
                   type="checkbox"
                   checked={newHolidayOptional}
                   onChange={(e) => setNewHolidayOptional(e.target.checked)}
-                  className="accent-[#2A5BDB]"
+                  className="accent-primary"
                 />
                 Optional Holiday
               </label>
@@ -725,7 +725,7 @@ export function LeaveAttendanceConfigPanel({
                 type="submit"
                 size="sm"
                 disabled={createHoliday.isPending || isOffline}
-                className="bg-[#102C54] text-white hover:bg-[#2A5BDB] inline-flex items-center gap-1"
+                className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Holiday
@@ -733,43 +733,43 @@ export function LeaveAttendanceConfigPanel({
             </form>
           )}
 
-          <div className="overflow-x-auto rounded-medium border border-appBorder">
+          <div className="overflow-x-auto rounded-medium border border-border">
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="bg-[#F8F9FD] text-[11px] uppercase text-textSecondary">
+              <thead className="bg-background text-[11px] uppercase text-muted-foreground">
                 <tr>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Date
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Holiday
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2">
+                  <th scope="col" className="border-b border-border px-3 py-2">
                     Type
                   </th>
                   {canManage && (
-                    <th scope="col" className="border-b border-appBorder px-3 py-2 text-right">
+                    <th scope="col" className="border-b border-border px-3 py-2 text-right">
                       Actions
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-appBorder bg-white">
+              <tbody className="divide-y divide-border bg-card">
                 {holidays.length === 0 ? (
                   <tr>
                     <td
                       colSpan={canManage ? 4 : 3}
-                      className="px-3 py-4 text-center text-textSecondary"
+                      className="px-3 py-4 text-center text-muted-foreground"
                     >
                       No holidays found for {holidayYear}.
                     </td>
                   </tr>
                 ) : (
                   holidays.map((hol) => (
-                    <tr key={hol.id} className="hover:bg-[#F8F9FD]/60">
-                      <td className="px-3 py-2 font-mono whitespace-nowrap text-[#102C54]">
+                    <tr key={hol.id} className="hover:bg-muted/60">
+                      <td className="px-3 py-2 font-mono whitespace-nowrap text-foreground">
                         {hol.holiday_date}
                       </td>
-                      <th scope="row" className="px-3 py-2 font-semibold text-[#102C54] text-left">
+                      <th scope="row" className="px-3 py-2 font-semibold text-foreground text-left">
                         {editingHolidayId === hol.id ? (
                           <div className="flex items-center gap-1.5">
                             <input
@@ -777,13 +777,13 @@ export function LeaveAttendanceConfigPanel({
                               aria-label={`Edit holiday name for ${hol.holiday_date}`}
                               value={editHolidayName}
                               onChange={(e) => setEditHolidayName(e.target.value)}
-                              className="rounded-small border border-slate-300 px-2 py-1 text-xs"
+                              className="rounded-small border border-input px-2 py-1 text-xs"
                             />
                             <Button
                               type="button"
                               size="sm"
                               onClick={() => void handleSaveHolidayEdit(hol.id)}
-                              className="bg-[#2A5BDB] text-white text-[11px] px-2 py-1 h-auto"
+                              className="bg-primary text-primary-foreground text-[11px] px-2 py-1 h-auto"
                             >
                               Save
                             </Button>
@@ -821,7 +821,7 @@ export function LeaveAttendanceConfigPanel({
                             disabled={deleteHoliday.isPending || isOffline}
                             onClick={() => void handleDeleteHoliday(hol.id, hol.name)}
                             aria-label={`Delete holiday ${hol.name}`}
-                            className="text-rose-700 border-rose-200 hover:bg-rose-50 text-[11px] px-2 py-1 h-auto"
+                            className="text-destructive border-destructive/30 hover:bg-destructive/10 text-[11px] px-2 py-1 h-auto"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </Button>

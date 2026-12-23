@@ -1,9 +1,7 @@
 /**
  * @agentic-hr/ui
- * Shared design system tokens, CSS utilities, and React components.
+ * Shared design system CSS tokens (`./src/styles/theme.css`) and class-merging utility (`cn`).
+ * React UI primitives live solely in `apps/web/src/components/ui/`.
  */
 
-export * from "./components/button";
-export * from "./components/card";
-export * from "./components/badge";
 export * from "./lib/utils";

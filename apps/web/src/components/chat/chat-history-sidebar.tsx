@@ -47,12 +47,12 @@ export function ChatHistorySidebar({
   return (
     <aside
       aria-label="Chat history"
-      className="flex flex-col rounded-medium border border-appBorder bg-white shadow-sm overflow-hidden"
+      className="flex flex-col rounded-medium border border-border bg-card shadow-sm overflow-hidden"
     >
-      <div className="border-b border-appBorder p-3.5 space-y-3 bg-[#F8F9FD]">
+      <div className="border-b border-border p-3.5 space-y-3 bg-background">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[#102C54] flex items-center gap-1.5">
-            <MessagesSquare className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+            <MessagesSquare className="h-4 w-4 text-primary" aria-hidden="true" />
             Conversations
           </h2>
           <Button
@@ -63,7 +63,7 @@ export function ChatHistorySidebar({
               onCreateSession();
             }}
             disabled={isCreating || isOffline}
-            className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs h-8 px-2.5 inline-flex items-center gap-1"
+            className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs h-8 px-2.5 inline-flex items-center gap-1"
           >
             <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />+ New Chat
           </Button>
@@ -71,7 +71,7 @@ export function ChatHistorySidebar({
 
         <div role="search" className="relative">
           <Search
-            className="h-3.5 w-3.5 text-textMuted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -81,19 +81,19 @@ export function ChatHistorySidebar({
             placeholder="Search conversations..."
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-            className="w-full rounded-small border border-appBorder bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#102C54] placeholder:text-textMuted focus:border-[#2A5BDB] focus:outline-none"
+            className="w-full rounded-small border border-border bg-card pl-8 pr-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
           />
         </div>
       </div>
 
-      <div className="flex-1 divide-y divide-appBorder/60 max-h-[540px] overflow-y-auto p-2 space-y-1">
+      <div className="flex-1 divide-y divide-border/60 max-h-[540px] overflow-y-auto p-2 space-y-1">
         {isLoading ? (
           <div className="space-y-2 p-2" aria-busy="true">
-            <div className="h-12 rounded-small bg-slate-100 animate-pulse" />
-            <div className="h-12 rounded-small bg-slate-100 animate-pulse" />
+            <div className="h-12 rounded-small bg-muted animate-pulse" />
+            <div className="h-12 rounded-small bg-muted animate-pulse" />
           </div>
         ) : sortedSessions.length === 0 ? (
-          <div className="px-3 py-8 text-center text-xs text-textSecondary">
+          <div className="px-3 py-8 text-center text-xs text-muted-foreground">
             {sessions.length === 0
               ? "No conversations yet. Click + New Chat or ask a policy question below."
               : "No matching conversations."}
@@ -110,8 +110,8 @@ export function ChatHistorySidebar({
                 key={session.id}
                 className={`rounded-small border p-2.5 transition-colors ${
                   isActive
-                    ? "border-[#2A5BDB] bg-blue-50/70"
-                    : "border-transparent hover:border-appBorder hover:bg-[#F8F9FD]"
+                    ? "border-primary bg-info/10"
+                    : "border-transparent hover:border-border hover:bg-muted"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -127,12 +127,12 @@ export function ChatHistorySidebar({
                     <p
                       dir="auto"
                       className={`text-xs font-semibold truncate ${
-                        isActive ? "text-[#2A5BDB]" : "text-[#102C54]"
+                        isActive ? "text-primary" : "text-foreground"
                       }`}
                     >
                       {session.title || "New conversation"}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-textSecondary">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                       <span>{formatPKT(timestamp)}</span>
                       <Badge variant="outline" className="text-[9px] uppercase px-1 py-0">
                         {session.language}
@@ -146,7 +146,7 @@ export function ChatHistorySidebar({
                       onClick={() => setConfirmDeleteId(session.id)}
                       disabled={isDeleting || isOffline}
                       aria-label={`Delete conversation ${session.title}`}
-                      className="rounded-small p-1 text-textMuted hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+                      className="rounded-small p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -154,8 +154,8 @@ export function ChatHistorySidebar({
                 </div>
 
                 {isConfirming && (
-                  <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-appBorder/60 pt-2">
-                    <span className="text-[10px] text-rose-800 mr-auto font-medium">
+                  <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
+                    <span className="text-[10px] text-destructive mr-auto font-medium">
                       Delete chat?
                     </span>
                     <Button
@@ -176,7 +176,7 @@ export function ChatHistorySidebar({
                         setConfirmDeleteId(null);
                         onDeleteSession(session.id);
                       }}
-                      className="h-6 px-2 text-[10px] bg-rose-600 text-white hover:bg-rose-700"
+                      className="h-6 px-2 text-[10px] bg-destructive text-destructive-foreground hover:bg-destructive/90"
                     >
                       {isDeleting ? "Deleting..." : "Confirm"}
                     </Button>

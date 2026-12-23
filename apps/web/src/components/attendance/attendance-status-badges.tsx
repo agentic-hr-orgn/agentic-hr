@@ -64,7 +64,7 @@ export function AttendanceStatusBadge({ status }: { status: string | null | unde
   }
   if (norm === "ABSENT") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-rose-50 text-rose-700 border-rose-200">
+      <Badge variant="outline" className="text-[11px] bg-destructive/10 text-destructive border-destructive/30">
         Absent
       </Badge>
     );
@@ -73,7 +73,7 @@ export function AttendanceStatusBadge({ status }: { status: string | null | unde
     return (
       <Badge
         variant="outline"
-        className="text-[11px] bg-indigo-50 text-indigo-800 border-indigo-200"
+        className="text-[11px] bg-info/10 text-info border-info/30"
       >
         On Leave
       </Badge>
@@ -88,13 +88,13 @@ export function AttendanceStatusBadge({ status }: { status: string | null | unde
   }
   if (norm === "WEEKEND") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-slate-100 text-slate-600 border-slate-200">
+      <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground border-border">
         Weekend
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="text-[11px] text-textMuted border-appBorder">
+    <Badge variant="outline" className="text-[11px] text-muted-foreground border-border">
       Unmarked
     </Badge>
   );

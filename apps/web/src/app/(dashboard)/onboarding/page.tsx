@@ -86,25 +86,25 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Header & Breadcrumbs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-[#2A5BDB] flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-[#102C54] font-semibold">Onboarding Wizard</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Onboarding Wizard</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102C54]">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Workspace Onboarding Wizard
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             Complete the 5-step guided setup to connect Google Workspace, upload policies, import
             employees, and launch your tenant workspace.
           </p>
@@ -136,10 +136,10 @@ export default function OnboardingPage() {
       {liveHttpError && !isOffline && (
         <div
           role="alert"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 shadow-sm"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive shadow-sm"
         >
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <ShieldAlert className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{liveHttpError}</span>
           </div>
           <button
@@ -148,7 +148,7 @@ export default function OnboardingPage() {
               setStepSaveError(null);
               refetchState();
             }}
-            className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            className="inline-flex items-center gap-1 rounded border border-destructive/30 bg-card px-2.5 py-1 text-xs font-semibold text-destructive hover:bg-destructive/15"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             Retry
@@ -160,16 +160,16 @@ export default function OnboardingPage() {
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center justify-between rounded-medium border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800"
+          className="flex items-center justify-between rounded-medium border border-success/30 bg-success/10 px-4 py-2.5 text-xs font-medium text-success"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
             <span>{stepSaveSuccess}</span>
           </div>
           <button
             type="button"
             onClick={() => setStepSaveSuccess(null)}
-            className="font-bold text-emerald-700 hover:text-emerald-900 px-1"
+            className="font-bold text-success hover:text-success px-1"
             aria-label="Dismiss message"
           >
             &times;
@@ -189,7 +189,7 @@ export default function OnboardingPage() {
       {effectiveStateLoading && !effectiveOnboardingState ? (
         <div
           aria-busy="true"
-          className="h-64 animate-pulse rounded-medium border border-appBorder bg-white p-6"
+          className="h-64 animate-pulse rounded-medium border border-border bg-card p-6"
         />
       ) : (
         <>

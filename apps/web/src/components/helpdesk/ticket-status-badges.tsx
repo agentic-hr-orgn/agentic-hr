@@ -125,7 +125,7 @@ export function TicketStatusBadge({ status }: { status: TicketStatus }) {
 export function TicketPriorityBadge({ priority }: { priority: TicketPriority }) {
   if (priority === "urgent") {
     return (
-      <Badge variant="outline" className="border-rose-300 bg-rose-50 text-rose-800">
+      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
         {PRIORITY_LABELS[priority]}
       </Badge>
     );
@@ -136,7 +136,7 @@ export function TicketPriorityBadge({ priority }: { priority: TicketPriority }) 
 
 export function TicketCategoryBadge({ category }: { category: TicketCategory }) {
   return (
-    <Badge variant="outline" className="bg-white text-[#102C54]">
+    <Badge variant="outline" className="bg-card text-foreground">
       {CATEGORY_LABELS[category] ?? category}
     </Badge>
   );
@@ -158,7 +158,7 @@ export function TicketSlaBadge({
 
   if (isTicketSlaBreached(ticket, nowMs)) {
     return (
-      <Badge variant="outline" className="border-rose-300 bg-rose-50 text-rose-800 font-semibold">
+      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive font-semibold">
         SLA Breached
       </Badge>
     );

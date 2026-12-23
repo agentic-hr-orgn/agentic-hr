@@ -197,17 +197,17 @@ export function Step3CompanyStructure({
       {(errorMessage || liveDeptError) && (
         <div
           role="alert"
-          className="flex items-center justify-between rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{errorMessage || liveDeptError}</span>
           </div>
           {errorMessage && (
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="font-bold text-rose-700 hover:text-rose-900 px-1"
+              className="font-bold text-destructive hover:text-destructive px-1"
               aria-label="Dismiss error"
             >
               &times;
@@ -220,26 +220,26 @@ export function Step3CompanyStructure({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 rounded-medium border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+          className="flex items-center gap-2 rounded-medium border border-success/30 bg-success/10 px-4 py-3 text-xs font-medium text-success"
         >
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+          <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
           <span>{successMessage}</span>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Business Type & Departments Manager */}
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-[#2A5BDB]/10">
-                <Building2 className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-primary/10">
+                <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base text-[#102C54]">
+                <CardTitle className="text-base text-foreground">
                   Step 3 — Company Structure &amp; Departments
                 </CardTitle>
-                <CardDescription className="text-xs text-textSecondary">
+                <CardDescription className="text-xs text-muted-foreground">
                   Configure your business profile and department taxonomy before bulk import.
                 </CardDescription>
               </div>
@@ -249,7 +249,7 @@ export function Step3CompanyStructure({
             <div className="space-y-1.5">
               <label
                 htmlFor={businessSelectId}
-                className="block text-xs font-semibold text-textPrimary"
+                className="block text-xs font-semibold text-foreground"
               >
                 Business Type
               </label>
@@ -259,7 +259,7 @@ export function Step3CompanyStructure({
                 value={businessType}
                 onChange={(e) => setBusinessType(e.target.value)}
                 disabled={!canManage}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               >
                 {BUSINESS_TYPES.map((bt) => (
                   <option key={bt} value={bt}>
@@ -271,16 +271,16 @@ export function Step3CompanyStructure({
 
             <form
               onSubmit={handleAddDepartment}
-              className="space-y-3 border-t border-appBorder pt-4"
+              className="space-y-3 border-t border-border pt-4"
             >
-              <p className="text-xs font-bold uppercase tracking-wider text-[#102C54]">
+              <p className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Add Department
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="sm:col-span-2 space-y-1">
                   <label
                     htmlFor={deptNameInputId}
-                    className="block text-[11px] font-semibold text-textSecondary"
+                    className="block text-[11px] font-semibold text-muted-foreground"
                   >
                     Department Name
                   </label>
@@ -292,13 +292,13 @@ export function Step3CompanyStructure({
                     onChange={(e) => setDeptName(e.target.value)}
                     placeholder="e.g. Engineering"
                     disabled={!canManage || createDepartment.isPending}
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-1.5 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card px-3 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
                 <div className="space-y-1">
                   <label
                     htmlFor={deptCodeInputId}
-                    className="block text-[11px] font-semibold text-textSecondary"
+                    className="block text-[11px] font-semibold text-muted-foreground"
                   >
                     Code (Optional)
                   </label>
@@ -311,7 +311,7 @@ export function Step3CompanyStructure({
                     onChange={(e) => setDeptCode(e.target.value)}
                     placeholder="ENG"
                     disabled={!canManage || createDepartment.isPending}
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-1.5 text-xs uppercase text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card px-3 py-1.5 text-xs uppercase text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
               </div>
@@ -319,21 +319,21 @@ export function Step3CompanyStructure({
                 type="submit"
                 size="sm"
                 disabled={!canManage || createDepartment.isPending}
-                className="bg-[#102C54] text-white hover:bg-[#2A5BDB] inline-flex items-center gap-1.5"
+                className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1.5"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 {createDepartment.isPending ? "Adding..." : "Add Department"}
               </Button>
             </form>
 
-            <div className="space-y-2 border-t border-appBorder pt-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#102C54]">
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Configured Departments ({departments.length})
               </p>
               {isLoading ? (
-                <div className="h-16 animate-pulse rounded-small bg-slate-100" aria-busy="true" />
+                <div className="h-16 animate-pulse rounded-small bg-muted" aria-busy="true" />
               ) : departments.length === 0 ? (
-                <p className="rounded-small border border-dashed border-appBorder bg-[#F8F9FD] p-3 text-xs text-textSecondary">
+                <p className="rounded-small border border-dashed border-border bg-background p-3 text-xs text-muted-foreground">
                   No departments configured yet. Add at least 1 department before launching.
                 </p>
               ) : (
@@ -341,10 +341,10 @@ export function Step3CompanyStructure({
                   {departments.map((dept) => (
                     <li
                       key={dept.id}
-                      className="flex items-center justify-between gap-2 rounded-small border border-appBorder bg-[#F8F9FD] px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-small border border-border bg-background px-3 py-2 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-semibold text-[#102C54] truncate">{dept.name}</span>
+                        <span className="font-semibold text-foreground truncate">{dept.name}</span>
                         {dept.code && (
                           <Badge variant="outline" className="font-mono text-[10px]">
                             {dept.code}
@@ -352,7 +352,7 @@ export function Step3CompanyStructure({
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[11px] text-textSecondary">
+                        <span className="text-[11px] text-muted-foreground">
                           {dept.employee_count} employees
                         </span>
                         {canManage && (
@@ -361,7 +361,7 @@ export function Step3CompanyStructure({
                             onClick={() => void handleDeleteDepartment(dept.id, dept.name)}
                             disabled={deleteDepartment.isPending}
                             aria-label={`Remove department ${dept.name}`}
-                            className="rounded p-1 text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                            className="rounded p-1 text-destructive hover:bg-destructive/15 disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -376,15 +376,15 @@ export function Step3CompanyStructure({
         </Card>
 
         {/* Roles & Permissions Matrix */}
-        <Card className="border border-appBorder bg-white shadow-sm">
+        <Card className="border border-border bg-card shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-              <CardTitle className="text-base text-[#102C54]">
+              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="text-base text-foreground">
                 Roles &amp; Permissions Matrix (ADR 002)
               </CardTitle>
             </div>
-            <CardDescription className="text-xs text-textSecondary">
+            <CardDescription className="text-xs text-muted-foreground">
               Encrypted PII (CNIC &amp; bank IBAN) is strictly restricted to Owner, HR Head, Payroll
               Admin, and employee self-view.
             </CardDescription>
@@ -394,13 +394,13 @@ export function Step3CompanyStructure({
               tabIndex={0}
               role="region"
               aria-labelledby={matrixCaptionId}
-              className="overflow-x-auto rounded-small border border-appBorder"
+              className="overflow-x-auto rounded-small border border-border"
             >
               <table className="w-full border-collapse text-left text-[11px]">
                 <caption id={matrixCaptionId} className="sr-only">
                   Agentic HR role-based access and PII boundaries matrix
                 </caption>
-                <thead className="bg-[#102C54] text-white">
+                <thead className="bg-sidebar text-sidebar-foreground">
                   <tr>
                     <th scope="col" className="px-2.5 py-2 font-semibold">
                       Role
@@ -416,15 +416,15 @@ export function Step3CompanyStructure({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-appBorder bg-white">
+                <tbody className="divide-y divide-border bg-card">
                   {ROLES_MATRIX.map((row) => (
-                    <tr key={row.role} className="hover:bg-[#F8F9FD]">
-                      <th scope="row" className="px-2.5 py-2 font-bold text-[#102C54]">
+                    <tr key={row.role} className="hover:bg-muted">
+                      <th scope="row" className="px-2.5 py-2 font-bold text-foreground">
                         {row.role}
                       </th>
-                      <td className="px-2.5 py-2 text-textSecondary">{row.directory}</td>
-                      <td className="px-2.5 py-2 font-medium text-[#2A5BDB]">{row.pii}</td>
-                      <td className="px-2.5 py-2 text-textSecondary">{row.approvals}</td>
+                      <td className="px-2.5 py-2 text-muted-foreground">{row.directory}</td>
+                      <td className="px-2.5 py-2 font-medium text-primary">{row.pii}</td>
+                      <td className="px-2.5 py-2 text-muted-foreground">{row.approvals}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -451,7 +451,7 @@ export function Step3CompanyStructure({
           type="button"
           onClick={handleContinue}
           disabled={isSavingStep || !canManage}
-          className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-2"
+          className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-2"
         >
           {isSavingStep ? "Saving Step 3..." : "Save & Continue to Employee Import"}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />

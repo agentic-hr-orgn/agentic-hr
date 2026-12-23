@@ -366,13 +366,13 @@ export default function PolicyChatPage() {
   };
 
   return (
-    <div className="space-y-5 bg-[#F8F9FD] pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-appBorder pb-4">
+    <div className="space-y-5 bg-background pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-2.5">
-          <BookOpenCheck className="h-5 w-5 text-[#2A5BDB]" aria-hidden="true" />
+          <BookOpenCheck className="h-5 w-5 text-primary" aria-hidden="true" />
           <div>
-            <h1 className="text-xl font-bold text-[#102C54]">Policy Brain Chat</h1>
-            <p className="text-xs text-textSecondary">
+            <h1 className="text-xl font-bold text-foreground">Policy Brain Chat</h1>
+            <p className="text-xs text-muted-foreground">
               Grounded bilingual policy answers with verified clause citations &amp; safe tool
               lookups
             </p>
@@ -398,10 +398,10 @@ export default function PolicyChatPage() {
       {liveHttpError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{liveHttpError}</span>
           </div>
           {actionError && (
@@ -409,7 +409,7 @@ export default function PolicyChatPage() {
               type="button"
               onClick={() => setActionError(null)}
               aria-label="Dismiss error"
-              className="px-1 font-bold text-rose-700 hover:text-rose-900"
+              className="px-1 font-bold text-destructive hover:text-destructive"
             >
               &times;
             </button>
@@ -418,8 +418,8 @@ export default function PolicyChatPage() {
       )}
 
       {!hydrated ? (
-        <Card className="border border-appBorder bg-white">
-          <CardContent className="py-12 text-center text-xs text-textSecondary">
+        <Card className="border border-border bg-card">
+          <CardContent className="py-12 text-center text-xs text-muted-foreground">
             Initializing authenticated Policy Brain workspace...
           </CardContent>
         </Card>
@@ -437,11 +437,11 @@ export default function PolicyChatPage() {
             onDeleteSession={(id) => void handleDeleteSession(id)}
           />
 
-          <Card className="border border-appBorder bg-white shadow-sm flex flex-col overflow-hidden">
-            <CardHeader className="border-b border-appBorder bg-white py-3.5 px-4">
+          <Card className="border border-border bg-card shadow-sm flex flex-col overflow-hidden">
+            <CardHeader className="border-b border-border bg-card py-3.5 px-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <CardTitle className="text-sm text-[#102C54] truncate">
+                  <CardTitle className="text-sm text-foreground truncate">
                     {activeSession?.title || "Ask Policy Brain"}
                   </CardTitle>
                   <CardDescription className="text-[11px]">
@@ -460,21 +460,21 @@ export default function PolicyChatPage() {
             <CardContent className="p-0 flex flex-col">
               <div
                 aria-label="Conversation messages"
-                className="min-h-[380px] max-h-[540px] overflow-y-auto p-4 space-y-4 bg-[#F8F9FD]/60"
+                className="min-h-[380px] max-h-[540px] overflow-y-auto p-4 space-y-4 bg-background/60"
               >
                 {activeSessionId && isMessagesLoading ? (
-                  <p className="text-center text-xs text-textSecondary py-10">
+                  <p className="text-center text-xs text-muted-foreground py-10">
                     Loading conversation history...
                   </p>
                 ) : displayMessages.length === 0 ? (
                   <div className="mx-auto max-w-md py-12 text-center space-y-2.5">
-                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-[#2A5BDB]">
+                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-info/10 text-primary">
                       <Bot className="h-5 w-5" aria-hidden="true" />
                     </div>
-                    <h2 className="text-sm font-bold text-[#102C54]">
+                    <h2 className="text-sm font-bold text-foreground">
                       Ask any company policy, leave, or HR question
                     </h2>
-                    <p className="text-xs text-textSecondary">
+                    <p className="text-xs text-muted-foreground">
                       Supports English, اردو, and Roman Urdu. Pick a starter prompt below or type
                       your own question.
                     </p>

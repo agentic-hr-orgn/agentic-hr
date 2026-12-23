@@ -240,25 +240,25 @@ export default function PoliciesPage() {
   const activeTabMeta = visibleTabs.find((t) => t.id === resolvedActiveTab) ?? visibleTabs[0];
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-[#2A5BDB] flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-[#102C54] font-semibold">Policies</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Policies</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102C54]">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Corporate Policy Brain (Bilingual RAG)
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             Manage versioned HR handbooks, repair low-confidence OCR pages, submit drafts for
             publish approval, and test bilingual English &amp; Urdu retrieval.
           </p>
@@ -286,17 +286,17 @@ export default function PoliciesPage() {
       {displayedError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{displayedError}</span>
           </div>
           {actionError && (
             <button
               type="button"
               onClick={() => setActionError(null)}
-              className="font-bold text-rose-700 hover:text-rose-900 px-1"
+              className="font-bold text-destructive hover:text-destructive px-1"
               aria-label="Dismiss policy error"
             >
               &times;
@@ -306,7 +306,7 @@ export default function PoliciesPage() {
       )}
 
       {/* Single-Row Accessible Workspace Tablist */}
-      <div className="border-b border-appBorder bg-white rounded-t-medium px-2">
+      <div className="border-b border-border bg-card rounded-t-medium px-2">
         <div
           role="tablist"
           aria-label="Policy Brain workspace sections"
@@ -327,15 +327,15 @@ export default function PoliciesPage() {
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, index)}
-                className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-[#2A5BDB] ${
+                className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-ring ${
                   isSelected
-                    ? "border-[#2A5BDB] text-[#102C54] font-bold"
-                    : "border-transparent text-textSecondary font-medium hover:text-[#102C54]"
+                    ? "border-primary text-foreground font-bold"
+                    : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.id === "review" && effectiveReviewQueue.length > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                  <span className="inline-flex items-center justify-center rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-bold text-warning">
                     {effectiveReviewQueue.length}
                   </span>
                 )}
@@ -349,12 +349,12 @@ export default function PoliciesPage() {
       <div role="tabpanel" aria-labelledby={activeTabMeta.domId} className="space-y-6">
         {resolvedActiveTab === "library" && (
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            <Card className="xl:col-span-2 border border-appBorder bg-white shadow-sm">
+            <Card className="xl:col-span-2 border border-border bg-card shadow-sm">
               <CardHeader className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-                    <CardTitle className="text-base text-[#102C54]">
+                    <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <CardTitle className="text-base text-foreground">
                       Corporate Policy Library ({effectivePolicies.length})
                     </CardTitle>
                   </div>
@@ -373,7 +373,7 @@ export default function PoliciesPage() {
                     <div>
                       <label
                         htmlFor={filterTypeId}
-                        className="block text-[11px] font-semibold text-textSecondary mb-1"
+                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
                       >
                         Type
                       </label>
@@ -381,7 +381,7 @@ export default function PoliciesPage() {
                         id={filterTypeId}
                         value={docTypeFilter}
                         onChange={(e) => setDocTypeFilter(e.target.value)}
-                        className="w-full rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         <option value="">All Types</option>
                         <option value="company_policy">Company Policy</option>
@@ -393,7 +393,7 @@ export default function PoliciesPage() {
                     <div>
                       <label
                         htmlFor={filterVisibilityId}
-                        className="block text-[11px] font-semibold text-textSecondary mb-1"
+                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
                       >
                         Visibility
                       </label>
@@ -401,7 +401,7 @@ export default function PoliciesPage() {
                         id={filterVisibilityId}
                         value={visibilityFilter}
                         onChange={(e) => setVisibilityFilter(e.target.value)}
-                        className="w-full rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         <option value="">All Visibilities</option>
                         <option value="all">All Employees</option>
@@ -413,7 +413,7 @@ export default function PoliciesPage() {
                     <div>
                       <label
                         htmlFor={filterStatusId}
-                        className="block text-[11px] font-semibold text-textSecondary mb-1"
+                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
                       >
                         Lifecycle Status
                       </label>
@@ -421,7 +421,7 @@ export default function PoliciesPage() {
                         id={filterStatusId}
                         value={lifecycleFilter}
                         onChange={(e) => setLifecycleFilter(e.target.value)}
-                        className="w-full rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         <option value="">All Lifecycle States</option>
                         <option value="draft">Draft</option>
@@ -433,7 +433,7 @@ export default function PoliciesPage() {
                     </div>
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-[#102C54]">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-foreground">
                     <label
                       htmlFor={filterReviewId}
                       className="inline-flex items-center gap-1.5 cursor-pointer font-medium"
@@ -443,7 +443,7 @@ export default function PoliciesPage() {
                         type="checkbox"
                         checked={needsReviewOnly}
                         onChange={(e) => setNeedsReviewOnly(e.target.checked)}
-                        className="rounded border-appBorder accent-[#2A5BDB]"
+                        className="rounded border-border accent-primary"
                       />
                       Needs review / failed only
                     </label>
@@ -456,7 +456,7 @@ export default function PoliciesPage() {
                         type="checkbox"
                         checked={includeArchived}
                         onChange={(e) => setIncludeArchived(e.target.checked)}
-                        className="rounded border-appBorder accent-[#2A5BDB]"
+                        className="rounded border-border accent-primary"
                       />
                       Show archived versions
                     </label>
@@ -466,15 +466,15 @@ export default function PoliciesPage() {
 
               <CardContent>
                 {effectivePoliciesLoading ? (
-                  <p className="py-8 text-center text-xs text-textSecondary">
+                  <p className="py-8 text-center text-xs text-muted-foreground">
                     Loading corporate policy library...
                   </p>
                 ) : effectivePolicies.length === 0 ? (
-                  <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center space-y-1">
-                    <p className="text-xs font-semibold text-[#102C54]">
+                  <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center space-y-1">
+                    <p className="text-xs font-semibold text-foreground">
                       No corporate policies match the current filters.
                     </p>
-                    <p className="text-[11px] text-textSecondary">
+                    <p className="text-[11px] text-muted-foreground">
                       Upload a PDF, DOCX, or TXT handbook to parse, index in pgvector, and review.
                     </p>
                   </div>
@@ -483,59 +483,59 @@ export default function PoliciesPage() {
                     tabIndex={0}
                     role="region"
                     aria-labelledby={tableCaptionId}
-                    className="overflow-auto max-h-[540px] max-w-full rounded-medium border border-appBorder focus-visible:outline-2 focus-visible:outline-[#2A5BDB]"
+                    className="overflow-auto max-h-[540px] max-w-full rounded-medium border border-border focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-xs">
                       <caption id={tableCaptionId} className="sr-only">
                         Corporate Policy Library
                       </caption>
-                      <thead className="sticky top-0 z-10 bg-[#F8F9FD] text-[11px] uppercase tracking-wide text-textSecondary">
+                      <thead className="sticky top-0 z-10 bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                         <tr>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3.5 py-2.5 font-semibold"
+                            className="border-b border-border px-3.5 py-2.5 font-semibold"
                           >
                             Policy Document
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3 py-2.5 font-semibold"
+                            className="border-b border-border px-3 py-2.5 font-semibold"
                           >
                             Version
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3 py-2.5 font-semibold"
+                            className="border-b border-border px-3 py-2.5 font-semibold"
                           >
                             Type
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3 py-2.5 font-semibold"
+                            className="border-b border-border px-3 py-2.5 font-semibold"
                           >
                             Visibility
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3 py-2.5 font-semibold"
+                            className="border-b border-border px-3 py-2.5 font-semibold"
                           >
                             Status
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3 py-2.5 font-semibold"
+                            className="border-b border-border px-3 py-2.5 font-semibold"
                           >
                             Effective
                           </th>
                           <th
                             scope="col"
-                            className="border-b border-appBorder px-3.5 py-2.5 font-semibold text-right"
+                            className="border-b border-border px-3.5 py-2.5 font-semibold text-right"
                           >
                             Actions
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-appBorder bg-white">
+                      <tbody className="divide-y divide-border bg-card">
                         {effectivePolicies.map((policy) => {
                           const lifecycle = (policy.lifecycle_status || "draft").toLowerCase();
                           const canSubmitPublish =
@@ -550,42 +550,42 @@ export default function PoliciesPage() {
                             : 0;
 
                           return (
-                            <tr key={policy.id} className="hover:bg-[#F8F9FD]/60 align-top">
+                            <tr key={policy.id} className="hover:bg-muted/60 align-top">
                               <th
                                 scope="row"
-                                className="border-b border-appBorder px-3.5 py-3 font-normal text-left min-w-[210px]"
+                                className="border-b border-border px-3.5 py-3 font-normal text-left min-w-[210px]"
                               >
                                 <div className="space-y-0.5">
                                   <Link
                                     href={`/policies/${policy.id}/preview`}
-                                    className="font-bold text-[#102C54] hover:text-[#2A5BDB] hover:underline block"
+                                    className="font-bold text-foreground hover:text-primary hover:underline block"
                                   >
                                     {policy.title}
                                   </Link>
-                                  <p className="text-[11px] text-textSecondary truncate max-w-[230px]">
+                                  <p className="text-[11px] text-muted-foreground truncate max-w-[230px]">
                                     {policy.file_name} • {formatBytes(policy.size_bytes)}
                                   </p>
-                                  <p className="text-[10px] text-textMuted">
+                                  <p className="text-[10px] text-muted-foreground">
                                     Uploaded {formatPKT(policy.created_at)}
                                   </p>
                                 </div>
                               </th>
 
-                              <td className="border-b border-appBorder px-3 py-3 whitespace-nowrap">
+                              <td className="border-b border-border px-3 py-3 whitespace-nowrap">
                                 <Badge variant="outline" className="font-mono text-[11px]">
                                   v{policy.version ?? 1}
                                 </Badge>
                               </td>
 
-                              <td className="border-b border-appBorder px-3 py-3 whitespace-nowrap text-[#102C54] font-medium">
+                              <td className="border-b border-border px-3 py-3 whitespace-nowrap text-foreground font-medium">
                                 {formatDocType(policy.doc_type)}
                               </td>
 
-                              <td className="border-b border-appBorder px-3 py-3 whitespace-nowrap">
+                              <td className="border-b border-border px-3 py-3 whitespace-nowrap">
                                 <VisibilityBadge visibility={policy.visibility} />
                               </td>
 
-                              <td className="border-b border-appBorder px-3 py-3">
+                              <td className="border-b border-border px-3 py-3">
                                 <div className="flex flex-col items-start gap-1.5">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <IngestionStatusBadge
@@ -596,33 +596,33 @@ export default function PoliciesPage() {
                                     <LifecycleStatusBadge status={lifecycle} />
                                   </div>
                                   {lowCount > 0 && (
-                                    <span className="inline-flex items-center rounded-small border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                    <span className="inline-flex items-center rounded-small border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">
                                       {lowCount} low-confidence page(s)
                                     </span>
                                   )}
                                   {policy.has_prompt_injection_warning && (
-                                    <span className="inline-flex items-center gap-1 rounded-small border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                    <span className="inline-flex items-center gap-1 rounded-small border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning">
                                       <ShieldAlert className="h-3 w-3" aria-hidden="true" />
                                       Injection warning
                                     </span>
                                   )}
                                   {policy.error_message && (
-                                    <span className="inline-flex items-center rounded-small border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-800 max-w-[220px]">
+                                    <span className="inline-flex items-center rounded-small border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium text-destructive max-w-[220px]">
                                       {policy.error_message}
                                     </span>
                                   )}
                                 </div>
                               </td>
 
-                              <td className="border-b border-appBorder px-3 py-3 whitespace-nowrap text-[11px] text-textSecondary">
+                              <td className="border-b border-border px-3 py-3 whitespace-nowrap text-[11px] text-muted-foreground">
                                 {policy.effective_date || "—"}
                               </td>
 
-                              <td className="border-b border-appBorder px-3.5 py-3 text-right">
+                              <td className="border-b border-border px-3.5 py-3 text-right">
                                 <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                   <Link
                                     href={`/policies/${policy.id}/preview`}
-                                    className="inline-flex items-center gap-1 rounded-small border border-appBorder bg-white px-2.5 py-1 text-[11px] font-semibold text-[#102C54] hover:border-[#2A5BDB] hover:text-[#2A5BDB] transition-colors whitespace-nowrap"
+                                    className="inline-flex items-center gap-1 rounded-small border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
                                   >
                                     Preview &amp; Edit
                                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -638,7 +638,7 @@ export default function PoliciesPage() {
                                         isOffline
                                       }
                                       onClick={() => void handlePublish(policy)}
-                                      className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-[11px] px-2.5 py-1 h-auto inline-flex items-center gap-1 whitespace-nowrap"
+                                      className="bg-primary text-primary-foreground hover:bg-primary-hover text-[11px] px-2.5 py-1 h-auto inline-flex items-center gap-1 whitespace-nowrap"
                                     >
                                       <Send className="h-3 w-3" aria-hidden="true" />
                                       {pendingPublishId === policy.id
@@ -683,7 +683,7 @@ export default function PoliciesPage() {
                                       }
                                       onClick={() => void handleArchive(policy.id, policy.title)}
                                       aria-label={`Archive policy ${policy.title}`}
-                                      className="text-rose-700 border-rose-200 hover:bg-rose-50 text-[11px] px-2.5 py-1 h-auto inline-flex items-center gap-1 whitespace-nowrap"
+                                      className="text-destructive border-destructive/30 hover:bg-destructive/10 text-[11px] px-2.5 py-1 h-auto inline-flex items-center gap-1 whitespace-nowrap"
                                     >
                                       <Archive className="h-3 w-3" aria-hidden="true" />
                                       Archive
@@ -727,15 +727,15 @@ export default function PoliciesPage() {
 
       {/* Vector Store Architecture Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="md:col-span-2 border border-appBorder bg-white">
+        <Card className="md:col-span-2 border border-border bg-card">
           <CardHeader>
             <div className="flex items-center justify-between mb-1">
-              <div className="h-8 w-8 rounded-medium bg-[#2A5BDB]/10 flex items-center justify-center text-[#2A5BDB]">
+              <div className="h-8 w-8 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
                 <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
               </div>
               <Badge variant="primary">Agent 4: Policy Brain</Badge>
             </div>
-            <CardTitle className="text-sm font-bold text-[#102C54]">
+            <CardTitle className="text-sm font-bold text-foreground">
               Bilingual Policy Foundation (ADR 008)
             </CardTitle>
             <CardDescription className="text-xs">
@@ -743,10 +743,10 @@ export default function PoliciesPage() {
               approval governance.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-textSecondary">
-            <div className="p-3 bg-appBg rounded-small border border-appBorder space-y-1">
-              <span className="font-semibold text-[#102C54] flex items-center gap-1.5">
-                <Languages className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-muted-foreground">
+            <div className="p-3 bg-background rounded-small border border-border space-y-1">
+              <span className="font-semibold text-foreground flex items-center gap-1.5">
+                <Languages className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 English &amp; Urdu Script Normalization
               </span>
               <p>
@@ -754,9 +754,9 @@ export default function PoliciesPage() {
                 multilingual policy embeddings.
               </p>
             </div>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder space-y-1">
-              <span className="font-semibold text-[#102C54] flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+            <div className="p-3 bg-background rounded-small border border-border space-y-1">
+              <span className="font-semibold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 Untrusted Document Defense
               </span>
               <p>
@@ -767,27 +767,27 @@ export default function PoliciesPage() {
           </CardContent>
         </Card>
 
-        <Card className="border border-appBorder bg-white">
+        <Card className="border border-border bg-card">
           <CardHeader>
-            <CardTitle className="text-sm font-bold text-[#102C54]">
+            <CardTitle className="text-sm font-bold text-foreground">
               Retrieval Index Status
             </CardTitle>
             <CardDescription className="text-xs">Stage 5 Active Engine</CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-2.5">
-            <div className="border-b border-appBorder pb-2">
-              <span className="text-textMuted block">Vector Index</span>
-              <span className="font-semibold text-[#102C54]">
+          <CardContent className="text-xs text-muted-foreground space-y-2.5">
+            <div className="border-b border-border pb-2">
+              <span className="text-muted-foreground block">Vector Index</span>
+              <span className="font-semibold text-foreground">
                 pgvector HNSW (768D cosine, ef_search=100)
               </span>
             </div>
-            <div className="border-b border-appBorder pb-2">
-              <span className="text-textMuted block">Fusion Strategy</span>
-              <span className="font-semibold text-[#102C54]">
+            <div className="border-b border-border pb-2">
+              <span className="text-muted-foreground block">Fusion Strategy</span>
+              <span className="font-semibold text-foreground">
                 Reciprocal Rank Fusion (Vector + FTS simple + Trigram)
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-emerald-700 font-semibold pt-0.5">
+            <div className="flex items-center gap-1.5 text-success font-semibold pt-0.5">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Cited Q&amp;A arrives in Stage 7</span>
             </div>

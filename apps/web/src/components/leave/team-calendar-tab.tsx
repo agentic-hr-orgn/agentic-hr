@@ -103,17 +103,17 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
   }
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-              <CardTitle className="text-base text-[#102C54]">
+              <CalendarDays className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="text-base text-foreground">
                 Team Leave Calendar &mdash; {bounds.label}
               </CardTitle>
             </div>
-            <CardDescription className="text-xs text-textSecondary">
+            <CardDescription className="text-xs text-muted-foreground">
               Displays approved &amp; pending team leaves overlaid on tenant weekends and Pakistan
               public holidays.
             </CardDescription>
@@ -128,7 +128,7 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
-            <span className="min-w-[110px] text-center text-xs font-bold text-[#102C54]">
+            <span className="min-w-[110px] text-center text-xs font-bold text-foreground">
               {bounds.label}
             </span>
             <Button
@@ -144,7 +144,7 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-textSecondary">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
           <Badge variant="success">Approved Leave</Badge>
           <Badge variant="warning">Pending Leave</Badge>
           <Badge variant="primary">Public Holiday</Badge>
@@ -152,7 +152,7 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
         </div>
 
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             Loading team leave calendar...
           </p>
         ) : (
@@ -161,7 +161,7 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
               {WEEKDAY_HEADERS.map((wd) => (
                 <div
                   key={wd}
-                  className="rounded-small bg-[#102C54] px-2 py-1.5 text-center text-[11px] font-bold text-white"
+                  className="rounded-small bg-sidebar px-2 py-1.5 text-center text-[11px] font-bold text-sidebar-foreground"
                 >
                   {wd}
                 </div>
@@ -171,7 +171,7 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
                   return (
                     <div
                       key={`empty-${idx}`}
-                      className="min-h-[90px] rounded-small border border-dashed border-slate-200 bg-slate-50/50"
+                      className="min-h-[90px] rounded-small border border-dashed border-border bg-muted/50"
                     />
                   );
                 }
@@ -186,22 +186,22 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
                     key={cell.iso}
                     className={`min-h-[90px] rounded-small border p-1.5 space-y-1 ${
                       holiday
-                        ? "border-blue-200 bg-blue-50/60"
+                        ? "border-info/30 bg-info/10"
                         : isWeekend
-                          ? "border-slate-200 bg-slate-100/70"
-                          : "border-appBorder bg-white"
+                          ? "border-border bg-muted/70"
+                          : "border-border bg-card"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-[#102C54]">{cell.day}</span>
+                      <span className="text-[11px] font-bold text-foreground">{cell.day}</span>
                       {isWeekend && (
-                        <span className="text-[9px] font-semibold uppercase text-textMuted">
+                        <span className="text-[9px] font-semibold uppercase text-muted-foreground">
                           Wknd
                         </span>
                       )}
                     </div>
                     {holiday && (
-                      <div className="rounded bg-[#2A5BDB] px-1.5 py-0.5 text-[10px] font-semibold text-white truncate">
+                      <div className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground truncate">
                         {holiday.name}
                       </div>
                     )}
@@ -212,8 +212,8 @@ export function TeamCalendarTab({ workWeek, isOffline }: TeamCalendarTabProps) {
                           key={`${lv.request_id}-${cell.iso}`}
                           className={`rounded px-1.5 py-0.5 text-[10px] font-medium truncate ${
                             isApp
-                              ? "bg-emerald-100 text-emerald-900 border border-emerald-200"
-                              : "bg-amber-100 text-amber-950 border border-amber-200"
+                              ? "bg-success/15 text-success border border-success/30"
+                              : "bg-warning/15 text-warning border border-warning/30"
                           }`}
                           title={`${lv.employee_name} — ${lv.leave_type_name} (${lv.status})`}
                         >

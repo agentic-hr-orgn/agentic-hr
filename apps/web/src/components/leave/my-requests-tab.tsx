@@ -48,25 +48,25 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
   };
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-          <CardTitle className="text-base text-[#102C54]">
+          <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
+          <CardTitle className="text-base text-foreground">
             My Leave Requests ({requests.length})
           </CardTitle>
         </div>
-        <CardDescription className="text-xs text-textSecondary">
+        <CardDescription className="text-xs text-muted-foreground">
           Track pending approvals, policy exception gates, and cancel upcoming or approved leaves.
         </CardDescription>
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             Loading your leave requests...
           </p>
         ) : requests.length === 0 ? (
-          <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+          <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
             You have not submitted any leave requests yet.
           </div>
         ) : (
@@ -74,35 +74,35 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
             tabIndex={0}
             role="region"
             aria-labelledby={captionId}
-            className="overflow-auto rounded-medium border border-appBorder"
+            className="overflow-auto rounded-medium border border-border"
           >
             <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
               <caption id={captionId} className="sr-only">
                 My submitted leave requests
               </caption>
-              <thead className="bg-[#F8F9FD] text-[11px] uppercase tracking-wide text-textSecondary">
+              <thead className="bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th scope="col" className="border-b border-appBorder px-3.5 py-2.5 font-semibold">
+                  <th scope="col" className="border-b border-border px-3.5 py-2.5 font-semibold">
                     Leave Type
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                  <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                     Dates &amp; Days
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                  <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                     Policy Check
                   </th>
-                  <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                  <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="border-b border-appBorder px-3.5 py-2.5 font-semibold text-right"
+                    className="border-b border-border px-3.5 py-2.5 font-semibold text-right"
                   >
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-appBorder bg-white">
+              <tbody className="divide-y divide-border bg-card">
                 {requests.map((req) => {
                   const st = req.status.toLowerCase();
                   const isCancellable =
@@ -112,20 +112,20 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                   );
 
                   return (
-                    <tr key={req.id} className="hover:bg-[#F8F9FD]/60 align-top">
+                    <tr key={req.id} className="hover:bg-muted/60 align-top">
                       <th scope="row" className="px-3.5 py-3 font-normal text-left">
-                        <span className="font-bold text-[#102C54] block">
+                        <span className="font-bold text-foreground block">
                           {req.leave_type_name}
                         </span>
-                        <span className="text-[11px] text-textSecondary block mt-0.5 max-w-[240px]">
+                        <span className="text-[11px] text-muted-foreground block mt-0.5 max-w-[240px]">
                           {req.reason}
                         </span>
                       </th>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <span className="font-semibold text-[#102C54] block">
+                        <span className="font-semibold text-foreground block">
                           {req.start_date} &rarr; {req.end_date}
                         </span>
-                        <span className="text-[11px] text-[#2A5BDB] font-medium">
+                        <span className="text-[11px] text-primary font-medium">
                           {formatDays(req.working_days)} day(s)
                           {req.is_half_day ? ` (${req.half_day_period || "half day"})` : ""}
                         </span>
@@ -136,7 +136,7 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                           {violationChips.map((chip, idx) => (
                             <span
                               key={`${chip.rule}-${idx}`}
-                              className="block rounded-small border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-950"
+                              className="block rounded-small border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning"
                             >
                               {chip.message}
                             </span>
@@ -147,7 +147,7 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                         <div className="space-y-1">
                           <LeaveStatusBadge status={req.status} />
                           {req.decision_note && (
-                            <p className="text-[10px] text-textSecondary max-w-[180px] truncate">
+                            <p className="text-[10px] text-muted-foreground max-w-[180px] truncate">
                               Note: {req.decision_note}
                             </p>
                           )}
@@ -163,7 +163,7 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                               cancelMutation.isPending || pendingCancelId === req.id || isOffline
                             }
                             onClick={() => void handleCancel(req)}
-                            className="text-rose-700 border-rose-200 hover:bg-rose-50 text-[11px] inline-flex items-center gap-1"
+                            className="text-destructive border-destructive/30 hover:bg-destructive/10 text-[11px] inline-flex items-center gap-1"
                           >
                             <CalendarX2 className="h-3.5 w-3.5" aria-hidden="true" />
                             {pendingCancelId === req.id
@@ -173,7 +173,7 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                                 : "Cancel Request"}
                           </Button>
                         ) : (
-                          <span className="text-[11px] text-textMuted">—</span>
+                          <span className="text-[11px] text-muted-foreground">—</span>
                         )}
                       </td>
                     </tr>

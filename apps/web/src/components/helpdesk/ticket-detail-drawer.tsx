@@ -211,7 +211,7 @@ function TicketDetailBody({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs font-bold text-[#2A5BDB]">{ticket.ticket_number}</span>
+        <span className="font-mono text-xs font-bold text-primary">{ticket.ticket_number}</span>
         <TicketStatusBadge status={ticket.status} />
         <TicketPriorityBadge priority={ticket.priority} />
         <TicketCategoryBadge category={ticket.category} />
@@ -219,44 +219,44 @@ function TicketDetailBody({
       </div>
 
       <div>
-        <h3 dir="auto" className="text-sm font-bold text-[#102C54]">
+        <h3 dir="auto" className="text-sm font-bold text-foreground">
           {ticket.subject}
         </h3>
         <p
           dir="auto"
-          className="mt-1.5 rounded-small border border-appBorder bg-[#F8F9FD] px-3 py-2.5 text-xs text-[#102C54] leading-relaxed whitespace-pre-wrap"
+          className="mt-1.5 rounded-small border border-border bg-background px-3 py-2.5 text-xs text-foreground leading-relaxed whitespace-pre-wrap"
         >
           {ticket.description}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-textSecondary rounded-small border border-appBorder bg-white p-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-muted-foreground rounded-small border border-border bg-card p-3">
         <div className="flex items-center gap-1.5">
-          <Clock className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+          <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           <span>
-            SLA Due: <strong className="text-[#102C54]">{formatPKT(ticket.sla_due_at)}</strong>
+            SLA Due: <strong className="text-foreground">{formatPKT(ticket.sla_due_at)}</strong>
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <UserCheck className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+          <UserCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           <span>
-            Assignee: <strong className="text-[#102C54]">{assigneeLabel}</strong>
+            Assignee: <strong className="text-foreground">{assigneeLabel}</strong>
           </span>
         </div>
         <div>
-          Source: <strong className="text-[#102C54]">{ticket.source}</strong>
+          Source: <strong className="text-foreground">{ticket.source}</strong>
         </div>
         <div>
-          Created: <strong className="text-[#102C54]">{formatPKT(ticket.created_at)}</strong>
+          Created: <strong className="text-foreground">{formatPKT(ticket.created_at)}</strong>
         </div>
       </div>
 
       {actionError && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+          className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span>{actionError}</span>
         </div>
       )}
@@ -264,14 +264,14 @@ function TicketDetailBody({
       {canHandleTickets && (
         <form
           onSubmit={handleSaveStaffControls}
-          className="rounded-small border border-[#2A5BDB]/30 bg-blue-50/40 p-3 space-y-2.5"
+          className="rounded-small border border-primary/30 bg-info/10 p-3 space-y-2.5"
         >
-          <p className="text-xs font-bold text-[#102C54]">Helpdesk Staff Controls</p>
+          <p className="text-xs font-bold text-foreground">Helpdesk Staff Controls</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label
                 htmlFor={statusSelectId}
-                className="block text-[11px] font-semibold text-[#102C54] mb-1"
+                className="block text-[11px] font-semibold text-foreground mb-1"
               >
                 Status
               </label>
@@ -280,7 +280,7 @@ function TicketDetailBody({
                 value={staffStatus}
                 onChange={(e) => setStaffStatus(e.target.value as TicketStatus)}
                 disabled={isOffline}
-                className="w-full rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
               >
                 {TICKET_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -293,7 +293,7 @@ function TicketDetailBody({
             <div>
               <label
                 htmlFor={prioritySelectId}
-                className="block text-[11px] font-semibold text-[#102C54] mb-1"
+                className="block text-[11px] font-semibold text-foreground mb-1"
               >
                 Priority
               </label>
@@ -302,7 +302,7 @@ function TicketDetailBody({
                 value={staffPriority}
                 onChange={(e) => setStaffPriority(e.target.value as TicketPriority)}
                 disabled={isOffline}
-                className="w-full rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
               >
                 {TICKET_PRIORITIES.map((pri) => (
                   <option key={pri} value={pri}>
@@ -315,7 +315,7 @@ function TicketDetailBody({
             <div>
               <label
                 htmlFor={assigneeSelectId}
-                className="block text-[11px] font-semibold text-[#102C54] mb-1"
+                className="block text-[11px] font-semibold text-foreground mb-1"
               >
                 Assignee
               </label>
@@ -324,7 +324,7 @@ function TicketDetailBody({
                 value={staffAssignee}
                 onChange={(e) => setStaffAssignee(e.target.value)}
                 disabled={isOffline}
-                className="w-full rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
               >
                 <option value="">Unassigned</option>
                 {staffOptions.map((emp) => (
@@ -341,7 +341,7 @@ function TicketDetailBody({
               type="submit"
               size="sm"
               disabled={updateTicket.isPending || isOffline}
-              className="h-7 px-3 text-xs bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1"
+              className="h-7 px-3 text-xs bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1"
             >
               <Save className="h-3 w-3" aria-hidden="true" />
               {updateTicket.isPending ? "Updating..." : "Save Changes"}
@@ -352,13 +352,13 @@ function TicketDetailBody({
 
       {/* Conversation Thread */}
       <div className="space-y-2">
-        <p className="text-xs font-bold text-[#102C54] flex items-center gap-1.5">
-          <MessageSquare className="h-3.5 w-3.5 text-[#2A5BDB]" aria-hidden="true" />
+        <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+          <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           Ticket Thread ({visibleMessages.length})
         </p>
 
         {visibleMessages.length === 0 ? (
-          <p className="rounded-small border border-appBorder bg-[#F8F9FD] px-3 py-4 text-center text-xs text-textSecondary">
+          <p className="rounded-small border border-border bg-background px-3 py-4 text-center text-xs text-muted-foreground">
             No replies yet.
           </p>
         ) : (
@@ -367,10 +367,10 @@ function TicketDetailBody({
               <div
                 key={msg.id}
                 className={`rounded-small border p-3 space-y-1 text-xs ${
-                  msg.is_internal ? "border-amber-300 bg-amber-50/70" : "border-appBorder bg-white"
+                  msg.is_internal ? "border-warning/30 bg-warning/10" : "border-border bg-card"
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-textSecondary">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
                   <div className="flex items-center gap-1.5">
                     {msg.is_internal && (
                       <Badge
@@ -384,7 +384,7 @@ function TicketDetailBody({
                     <span>{formatPKT(msg.created_at)}</span>
                   </div>
                 </div>
-                <p dir="auto" className="text-[#102C54] whitespace-pre-wrap leading-relaxed">
+                <p dir="auto" className="text-foreground whitespace-pre-wrap leading-relaxed">
                   {msg.body}
                 </p>
               </div>
@@ -408,21 +408,21 @@ function TicketDetailBody({
             value={replyBody}
             onChange={(e) => setReplyBody(e.target.value)}
             disabled={isOffline}
-            className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+            className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {canHandleTickets ? (
               <label
                 htmlFor={internalNoteCheckId}
-                className="inline-flex items-center gap-2 text-xs text-[#102C54] cursor-pointer"
+                className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer"
               >
                 <input
                   id={internalNoteCheckId}
                   type="checkbox"
                   checked={isInternalNote}
                   onChange={(e) => setIsInternalNote(e.target.checked)}
-                  className="rounded border-appBorder accent-amber-600"
+                  className="rounded border-border accent-warning"
                 />
                 Internal Note (Staff Only)
               </label>
@@ -434,7 +434,7 @@ function TicketDetailBody({
               type="submit"
               size="sm"
               disabled={addMessage.isPending || isOffline || !replyBody.trim()}
-              className="h-8 px-3 text-xs bg-[#102C54] text-white hover:bg-[#2A5BDB] inline-flex items-center gap-1"
+              className="h-8 px-3 text-xs bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
             >
               <Send className="h-3 w-3" aria-hidden="true" />
               {addMessage.isPending
@@ -449,9 +449,9 @@ function TicketDetailBody({
 
       {/* Requester CSAT Close Rating & Window-Enforced Reopen */}
       {isResolvedOrClosed && isRequester && (
-        <div className="space-y-3 border-t border-appBorder pt-3">
+        <div className="space-y-3 border-t border-border pt-3">
           {ticket.satisfaction_rating ? (
-            <div className="rounded-small border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-xs text-emerald-950">
+            <div className="rounded-small border border-success/30 bg-success/10 px-3 py-2.5 text-xs text-success">
               <p className="font-semibold">
                 Satisfaction Rating Recorded: {ticket.satisfaction_rating} / 5
               </p>
@@ -464,9 +464,9 @@ function TicketDetailBody({
           ) : (
             <form
               onSubmit={handleRateSubmit}
-              className="rounded-small border border-appBorder bg-[#F8F9FD] p-3 space-y-2.5"
+              className="rounded-small border border-border bg-background p-3 space-y-2.5"
             >
-              <p className="text-xs font-bold text-[#102C54]">Rate Support Experience (1–5)</p>
+              <p className="text-xs font-bold text-foreground">Rate Support Experience (1–5)</p>
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
@@ -477,14 +477,14 @@ function TicketDetailBody({
                     onClick={() => setSelectedRating(star)}
                     className={`rounded-small p-1.5 transition-colors ${
                       star <= selectedRating
-                        ? "text-amber-500 bg-amber-50 border border-amber-200"
-                        : "text-slate-300 bg-white border border-appBorder"
+                        ? "text-warning bg-warning/10 border border-warning/30"
+                        : "text-muted-foreground/60 bg-card border border-border"
                     }`}
                   >
                     <Star className="h-4 w-4 fill-current" aria-hidden="true" />
                   </button>
                 ))}
-                <span className="ml-2 text-xs font-semibold text-[#102C54]">
+                <span className="ml-2 text-xs font-semibold text-foreground">
                   {selectedRating} / 5
                 </span>
               </div>
@@ -496,13 +496,13 @@ function TicketDetailBody({
                 value={ratingComment}
                 onChange={(e) => setRatingComment(e.target.value)}
                 disabled={isOffline}
-                className="w-full rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
               />
               <Button
                 type="submit"
                 size="sm"
                 disabled={rateTicket.isPending || isOffline}
-                className="h-7 px-3 text-xs bg-[#2A5BDB] text-white hover:bg-[#102C54]"
+                className="h-7 px-3 text-xs bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {rateTicket.isPending ? "Submitting..." : "Submit Rating"}
               </Button>
@@ -511,19 +511,19 @@ function TicketDetailBody({
 
           <form
             onSubmit={handleReopenSubmit}
-            className="rounded-small border border-appBorder bg-white p-3 space-y-2"
+            className="rounded-small border border-border bg-card p-3 space-y-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#102C54]">Need More Help?</p>
+              <p className="text-xs font-bold text-foreground">Need More Help?</p>
               {ticket.reopen_until && (
-                <span className="text-[11px] text-textSecondary">
+                <span className="text-[11px] text-muted-foreground">
                   Reopen window ends: {formatPKT(ticket.reopen_until)}
                 </span>
               )}
             </div>
 
             {isReopenExpired ? (
-              <p className="text-[11px] text-amber-800">
+              <p className="text-[11px] text-warning">
                 The reopen window for this ticket has expired. Please open a new ticket instead.
               </p>
             ) : (
@@ -539,7 +539,7 @@ function TicketDetailBody({
                   value={reopenReason}
                   onChange={(e) => setReopenReason(e.target.value)}
                   disabled={isOffline}
-                  className="flex-1 rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                  className="flex-1 rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                 />
                 <Button
                   type="submit"
@@ -583,9 +583,9 @@ export function TicketDetailDrawer({
 
   if (!ticketId) {
     return (
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
-          <CardTitle className="text-sm text-[#102C54]">Ticket Detail</CardTitle>
+          <CardTitle className="text-sm text-foreground">Ticket Detail</CardTitle>
           <CardDescription className="text-xs">
             Select any ticket from the list to view SLA timers, thread replies, and actions.
           </CardDescription>
@@ -595,11 +595,11 @@ export function TicketDetailDrawer({
   }
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
-      <CardHeader className="border-b border-appBorder pb-3">
+    <Card className="border border-border bg-card shadow-sm">
+      <CardHeader className="border-b border-border pb-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <CardTitle className="text-sm text-[#102C54]">Ticket Inspection</CardTitle>
+            <CardTitle className="text-sm text-foreground">Ticket Inspection</CardTitle>
             <CardDescription className="text-[11px]">
               Real-time SLA status, replies, and resolution controls.
             </CardDescription>
@@ -609,7 +609,7 @@ export function TicketDetailDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close ticket detail"
-              className="rounded-small p-1 text-textSecondary hover:bg-slate-100 hover:text-[#102C54]"
+              className="rounded-small p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -619,17 +619,17 @@ export function TicketDetailDrawer({
 
       <CardContent className="pt-4">
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">Loading ticket details...</p>
+          <p className="py-8 text-center text-xs text-muted-foreground">Loading ticket details...</p>
         ) : error && !isOfflineError(error) ? (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+            className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span>{error.message}</span>
           </div>
         ) : !ticket ? (
-          <p className="py-8 text-center text-xs text-textSecondary">Ticket not found.</p>
+          <p className="py-8 text-center text-xs text-muted-foreground">Ticket not found.</p>
         ) : (
           <TicketDetailBody
             key={`${ticket.id}:${ticket.updated_at}`}

@@ -19,23 +19,23 @@ export default function CandidatesPage() {
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-primary flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-textPrimary font-semibold">Candidates</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Candidates</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-textPrimary">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Candidate Pipeline & Screening
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             DocuVerify multi-page OCR extraction and Screener 0-100 rubric-based candidate
             evaluations.
           </p>
@@ -61,14 +61,14 @@ export default function CandidatesPage() {
               Docling OCR parser for native PDFs and scanned CVs.
             </CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-3">
+          <CardContent className="text-xs text-muted-foreground space-y-3">
             <p>
               Extracts structured candidate profiles from CVs, diplomas, and identity documents.
               Handles low-quality mobile scans, table extractions, and multilingual Urdu/English
               resumes.
             </p>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder space-y-1">
-              <span className="font-semibold text-textPrimary block">Stage 2 Milestone:</span>
+            <div className="p-3 bg-background rounded-small border border-border space-y-1">
+              <span className="font-semibold text-foreground block">Stage 2 Milestone:</span>
               <span>
                 Upload pipeline with Google Drive least-privilege connector (drive.file scope).
               </span>
@@ -89,13 +89,13 @@ export default function CandidatesPage() {
               Auditable rubric scoring against custom job requirements.
             </CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-3">
+          <CardContent className="text-xs text-muted-foreground space-y-3">
             <p>
               Scores candidate qualifications against defined weighted criteria. Outputs detailed
               reasoning logs, strengths, concerns, and recommended interview topics.
             </p>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder space-y-1">
-              <span className="font-semibold text-textPrimary block">
+            <div className="p-3 bg-background rounded-small border border-border space-y-1">
+              <span className="font-semibold text-foreground block">
                 LLM Proposes, Code Decides:
               </span>
               <span>
@@ -107,14 +107,14 @@ export default function CandidatesPage() {
       </div>
 
       {/* Mock Upload / Candidate Pipeline Area */}
-      <Card className="border-dashed border-2 border-appBorder p-8 text-center bg-surface">
+      <Card className="border-dashed border-2 border-border p-8 text-center bg-card">
         <div className="max-w-md mx-auto space-y-4">
           <div className="h-12 w-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
             <UploadCloud className="h-6 w-6" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-textPrimary">CV Ingestion Sandbox</h3>
-            <p className="text-xs text-textSecondary mt-1">
+            <h3 className="text-base font-bold text-foreground">CV Ingestion Sandbox</h3>
+            <p className="text-xs text-muted-foreground mt-1">
               The candidate upload and automated screening pipeline will be connected in Stage 2.
               Synthetic CVs from Acme Tech Solutions (10 test CVs) are ready for end-to-end
               evaluation.
@@ -134,8 +134,8 @@ export default function CandidatesPage() {
       </Card>
 
       {/* Privacy & Synthetic Data Notice */}
-      <div className="flex items-start gap-3 p-4 rounded-medium bg-amber-500/10 border border-amber-500/30 text-xs text-amber-900">
-        <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+      <div className="flex items-start gap-3 p-4 rounded-medium bg-warning/10 border border-warning/30 text-xs text-warning">
+        <ShieldAlert className="h-4 w-4 text-warning mt-0.5 shrink-0" />
         <div>
           <span className="font-semibold block">Privacy & Security Boundary (ADR 003):</span>
           <span>

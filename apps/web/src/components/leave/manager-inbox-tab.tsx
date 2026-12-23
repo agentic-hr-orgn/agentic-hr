@@ -52,26 +52,26 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
   };
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Inbox className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-          <CardTitle className="text-base text-[#102C54]">
+          <Inbox className="h-4 w-4 text-primary" aria-hidden="true" />
+          <CardTitle className="text-base text-foreground">
             Manager Approval Inbox ({requests.length})
           </CardTitle>
         </div>
-        <CardDescription className="text-xs text-textSecondary">
+        <CardDescription className="text-xs text-muted-foreground">
           Review pending team leave requests, inspect highlighted policy violations or coverage
           warnings, and approve or reject with an audit note.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             Loading manager approval inbox...
           </p>
         ) : requests.length === 0 ? (
-          <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+          <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
             No pending leave requests in your inbox.
           </div>
         ) : (
@@ -88,39 +88,39 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                   key={req.id}
                   className={`rounded-medium border p-4 space-y-3 ${
                     violations.length > 0
-                      ? "border-amber-300 bg-amber-50/40"
-                      : "border-appBorder bg-[#F8F9FD]"
+                      ? "border-warning/30 bg-warning/10"
+                      : "border-border bg-background"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[#102C54]">
+                        <span className="text-sm font-bold text-foreground">
                           {req.employee_name}
                         </span>
                         {req.department_name && (
-                          <span className="rounded bg-white border border-appBorder px-2 py-0.5 text-[11px] font-medium text-textSecondary">
+                          <span className="rounded bg-card border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                             {req.department_name}
                           </span>
                         )}
                         <LeaveStatusBadge status={req.status} />
                         <PolicyCheckBadge status={req.policy_check_status} />
                       </div>
-                      <p className="text-xs text-[#102C54] font-semibold">
+                      <p className="text-xs text-foreground font-semibold">
                         {req.leave_type_name} &bull; {req.start_date} to {req.end_date} (
                         {formatDays(req.working_days)} working day(s))
                       </p>
-                      <p className="text-xs text-textSecondary">{req.reason}</p>
+                      <p className="text-xs text-muted-foreground">{req.reason}</p>
                     </div>
                   </div>
 
                   {violations.length > 0 && (
-                    <div className="rounded-small border border-amber-200 bg-amber-50 p-2.5 space-y-1">
-                      <p className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
-                        <AlertTriangle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                    <div className="rounded-small border border-warning/30 bg-warning/10 p-2.5 space-y-1">
+                      <p className="text-[11px] font-bold text-warning flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
                         Highlighted Policy Violations (Requires HR Exception):
                       </p>
-                      <ul className="space-y-1 text-[11px] text-amber-950 list-disc pl-5">
+                      <ul className="space-y-1 text-[11px] text-warning list-disc pl-5">
                         {violations.map((v, i) => (
                           <li key={`${v.rule}-${i}`}>
                             <span className="font-semibold">{v.code}:</span> {v.message}
@@ -143,7 +143,7 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                       }
                       placeholder="Optional approval / rejection note..."
                       disabled={decideMutation.isPending || isOffline}
-                      className="flex-1 rounded-small border border-slate-300 bg-white px-3 py-1.5 text-xs text-[#102C54]"
+                      className="flex-1 rounded-small border border-input bg-card px-3 py-1.5 text-xs text-foreground"
                     />
                     <div className="flex items-center gap-2">
                       <Button
@@ -151,7 +151,7 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                         size="sm"
                         disabled={decideMutation.isPending || isOffline}
                         onClick={() => void handleDecision(req, "approved")}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs inline-flex items-center gap-1"
+                        className="bg-success hover:bg-success/90 text-success-foreground text-xs inline-flex items-center gap-1"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         {isBusy ? "Saving..." : "Approve"}
@@ -162,7 +162,7 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                         variant="outline"
                         disabled={decideMutation.isPending || isOffline}
                         onClick={() => void handleDecision(req, "rejected")}
-                        className="text-rose-700 border-rose-200 hover:bg-rose-50 text-xs inline-flex items-center gap-1"
+                        className="text-destructive border-destructive/30 hover:bg-destructive/10 text-xs inline-flex items-center gap-1"
                       >
                         <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         Reject

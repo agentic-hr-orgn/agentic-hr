@@ -85,23 +85,23 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/50 p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-lg rounded-medium border border-appBorder bg-white shadow-xl overflow-hidden"
+        className="w-full max-w-lg rounded-medium border border-border bg-card shadow-xl overflow-hidden"
       >
-        <div className="flex items-center justify-between border-b border-appBorder bg-[#F8F9FD] px-5 py-3.5">
-          <h2 id={titleId} className="text-sm font-bold text-[#102C54] flex items-center gap-2">
-            <PlusCircle className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+        <div className="flex items-center justify-between border-b border-border bg-background px-5 py-3.5">
+          <h2 id={titleId} className="text-sm font-bold text-foreground flex items-center gap-2">
+            <PlusCircle className="h-4 w-4 text-primary" aria-hidden="true" />
             Create Support Ticket
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-small p-1 text-textSecondary hover:bg-slate-200 hover:text-[#102C54]"
+            className="rounded-small p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -111,9 +111,9 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+              className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
-              <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
           )}
@@ -122,7 +122,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
             <div>
               <label
                 htmlFor={categoryId}
-                className="block text-xs font-semibold text-[#102C54] mb-1"
+                className="block text-xs font-semibold text-foreground mb-1"
               >
                 Category
               </label>
@@ -130,7 +130,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
                 id={categoryId}
                 value={category}
                 onChange={(e) => setCategory(e.target.value as TicketCategory)}
-                className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground"
               >
                 {TICKET_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -143,7 +143,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
             <div>
               <label
                 htmlFor={priorityId}
-                className="block text-xs font-semibold text-[#102C54] mb-1"
+                className="block text-xs font-semibold text-foreground mb-1"
               >
                 Priority
               </label>
@@ -151,7 +151,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
                 id={priorityId}
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground"
               >
                 {TICKET_PRIORITIES.map((pri) => (
                   <option key={pri} value={pri}>
@@ -163,7 +163,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
           </div>
 
           <div>
-            <label htmlFor={subjectId} className="block text-xs font-semibold text-[#102C54] mb-1">
+            <label htmlFor={subjectId} className="block text-xs font-semibold text-foreground mb-1">
               Subject
             </label>
             <input
@@ -173,12 +173,12 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
               placeholder="Brief summary of your issue..."
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor={descId} className="block text-xs font-semibold text-[#102C54] mb-1">
+            <label htmlFor={descId} className="block text-xs font-semibold text-foreground mb-1">
               Description
             </label>
             <textarea
@@ -188,11 +188,11 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
               placeholder="Provide full context so our HR/IT team can resolve this quickly..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-appBorder pt-3">
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
             <Button type="button" variant="outline" size="sm" onClick={onClose} className="text-xs">
               Cancel
             </Button>
@@ -200,7 +200,7 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
               type="submit"
               size="sm"
               disabled={createTicket.isPending || isOffline}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs"
             >
               {createTicket.isPending ? "Submitting..." : "Submit Ticket"}
             </Button>

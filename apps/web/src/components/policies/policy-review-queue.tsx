@@ -34,12 +34,12 @@ export function PolicyReviewQueue({
   const liveError = error && !isOfflineError(error) ? error.message : null;
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-            <CardTitle className="text-base text-[#102C54]">
+            <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
+            <CardTitle className="text-base text-foreground">
               OCR &amp; Ingestion Review Queue ({items.length})
             </CardTitle>
           </div>
@@ -56,25 +56,25 @@ export function PolicyReviewQueue({
         {liveError && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+            className="flex items-center gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
           >
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{liveError}</span>
           </div>
         )}
 
         {isLoading ? (
           <div className="space-y-2 animate-pulse" aria-busy="true">
-            <div className="h-16 rounded-small bg-slate-100" />
-            <div className="h-16 rounded-small bg-slate-100" />
+            <div className="h-16 rounded-small bg-muted" />
+            <div className="h-16 rounded-small bg-muted" />
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center space-y-1.5">
-            <CheckCircle2 className="h-7 w-7 text-emerald-600 mx-auto" aria-hidden="true" />
-            <p className="text-xs font-semibold text-[#102C54]">
+          <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center space-y-1.5">
+            <CheckCircle2 className="h-7 w-7 text-success mx-auto" aria-hidden="true" />
+            <p className="text-xs font-semibold text-foreground">
               No low-confidence OCR or failed ingestion items in the queue.
             </p>
-            <p className="text-[11px] text-textSecondary">
+            <p className="text-[11px] text-muted-foreground">
               All non-archived policy documents passed extraction quality checks.
             </p>
           </div>
@@ -90,12 +90,12 @@ export function PolicyReviewQueue({
               return (
                 <li
                   key={doc.id}
-                  className="rounded-medium border border-amber-200 bg-[#F8F9FD] p-4 space-y-3"
+                  className="rounded-medium border border-warning/30 bg-background p-4 space-y-3"
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-[#102C54]">{doc.title}</span>
+                        <span className="text-xs font-bold text-foreground">{doc.title}</span>
                         <Badge variant="outline" className="text-[10px] font-mono">
                           v{doc.version ?? 1}
                         </Badge>
@@ -109,7 +109,7 @@ export function PolicyReviewQueue({
                         />
                         <LifecycleStatusBadge status={doc.lifecycle_status} />
                       </div>
-                      <p className="text-[11px] text-textSecondary">
+                      <p className="text-[11px] text-muted-foreground">
                         {doc.file_name} • {item.low_confidence_count} low-confidence page(s)
                       </p>
                     </div>
@@ -131,7 +131,7 @@ export function PolicyReviewQueue({
                       </Button>
                       <Link
                         href={`/policies/${doc.id}/preview`}
-                        className="inline-flex items-center gap-1.5 rounded-small bg-[#2A5BDB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#102C54] transition-colors"
+                        className="inline-flex items-center gap-1.5 rounded-small bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition-colors"
                       >
                         Inspect &amp; Fix
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -141,7 +141,7 @@ export function PolicyReviewQueue({
 
                   {lowPages.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-amber-900">
+                      <span className="text-[11px] font-semibold text-warning">
                         Affected Pages:
                       </span>
                       {lowPages.map((entry, idx) => {
@@ -154,7 +154,7 @@ export function PolicyReviewQueue({
                         return (
                           <span
                             key={`${doc.id}-page-${pageNum}`}
-                            className="inline-flex items-center rounded-small border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900"
+                            className="inline-flex items-center rounded-small border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning"
                           >
                             Page {pageNum} ({quality})
                           </span>
@@ -164,7 +164,7 @@ export function PolicyReviewQueue({
                   )}
 
                   {doc.error_message && (
-                    <p className="rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-900">
+                    <p className="rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] font-medium text-destructive">
                       Error: {doc.error_message}
                     </p>
                   )}

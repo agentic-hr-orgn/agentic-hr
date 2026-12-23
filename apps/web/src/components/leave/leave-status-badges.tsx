@@ -66,21 +66,21 @@ export function LeaveStatusBadge({ status }: { status: string | null | undefined
   }
   if (norm === "rejected") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-rose-50 text-rose-700 border-rose-200">
+      <Badge variant="outline" className="text-[11px] bg-destructive/10 text-destructive border-destructive/30">
         Rejected
       </Badge>
     );
   }
   if (norm === "cancelled") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-slate-50 text-slate-600 border-slate-200">
+      <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground border-border">
         Cancelled
       </Badge>
     );
   }
   if (norm === "expired") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-amber-50 text-amber-800 border-amber-200">
+      <Badge variant="outline" className="text-[11px] bg-warning/10 text-warning border-warning/30">
         Expired
       </Badge>
     );
@@ -103,7 +103,7 @@ export function PolicyCheckBadge({ status }: { status: string | null | undefined
   }
   if (norm === "BLOCKED") {
     return (
-      <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200">
+      <Badge variant="outline" className="text-[10px] bg-destructive/10 text-destructive border-destructive/30">
         Blocked
       </Badge>
     );
