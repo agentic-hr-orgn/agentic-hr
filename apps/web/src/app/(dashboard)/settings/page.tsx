@@ -176,23 +176,23 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6" data-hydrated={isHydrated}>
       {/* Top Navigation & Breadcrumbs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-primary flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-textPrimary font-semibold">Settings</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Settings</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-textPrimary">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Platform Settings & Connectors
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             Multi-tenant context isolation, Google Workspace least-privilege connectors, and token
             vault.
           </p>
@@ -218,16 +218,16 @@ export default function SettingsPage() {
       {hydratedErrorMessage && (
         <div
           role="alert"
-          className="p-3 bg-rose-50 border border-rose-200 rounded-medium text-rose-800 text-xs flex items-center justify-between shadow-sm"
+          className="p-3 bg-destructive/10 border border-destructive/30 rounded-medium text-destructive text-xs flex items-center justify-between shadow-sm"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
+            <XCircle className="h-4 w-4 text-destructive flex-shrink-0" />
             <span className="font-medium">{hydratedErrorMessage}</span>
           </div>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="text-rose-700 hover:text-rose-900 font-bold px-1"
+            className="text-destructive hover:text-destructive font-bold px-1"
             aria-label="Dismiss error"
           >
             &times;
@@ -240,16 +240,16 @@ export default function SettingsPage() {
         <div
           role="status"
           aria-live="polite"
-          className="p-3 bg-emerald-50 border border-emerald-200 rounded-medium text-emerald-800 text-xs flex items-center justify-between shadow-sm"
+          className="p-3 bg-success/10 border border-success/30 rounded-medium text-success text-xs flex items-center justify-between shadow-sm"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0" />
             <span className="font-medium">{hydratedBannerMessage}</span>
           </div>
           <button
             type="button"
             onClick={() => setBannerMessage(null)}
-            className="text-emerald-700 hover:text-emerald-900 font-bold px-1"
+            className="text-success hover:text-success font-bold px-1"
             aria-label="Dismiss banner"
           >
             &times;
@@ -261,10 +261,10 @@ export default function SettingsPage() {
       {isNeedsReconnect && (
         <div
           role="alert"
-          className="p-4 bg-amber-50 border border-amber-200 rounded-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 text-xs shadow-sm"
+          className="p-4 bg-warning/10 border border-warning/30 rounded-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-warning text-xs shadow-sm"
         >
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0" />
+            <AlertTriangle className="h-4 w-4 text-warning flex-shrink-0" />
             <span>
               <strong>Authentication Expired (401 / invalid_grant):</strong> Automated outbound
               email jobs are paused. Please re-authorize the Google Workspace connector.
@@ -275,7 +275,7 @@ export default function SettingsPage() {
               type="button"
               onClick={handleReconnect}
               disabled={googleAuthorize.isPending || reconnectConnector.isPending}
-              className="px-3 py-1.5 bg-[#2A5BDB] text-white rounded text-xs font-semibold hover:bg-blue-700 transition flex items-center gap-1.5 flex-shrink-0"
+              className="px-3 py-1.5 bg-primary text-primary-foreground rounded text-xs font-semibold hover:bg-primary-hover transition flex items-center gap-1.5 flex-shrink-0"
             >
               <RefreshCw
                 className={`h-3 w-3 ${googleAuthorize.isPending || reconnectConnector.isPending ? "animate-spin" : ""}`}
@@ -286,7 +286,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <div className="border-b border-appBorder bg-white rounded-t-medium px-2">
+      <div className="border-b border-border bg-card rounded-t-medium px-2">
         <div role="tablist" aria-label="Settings sections" className="flex gap-1 overflow-x-auto">
           {settingsTabs.map((tab, idx) => {
             const selected = activeTab === tab.id;
@@ -305,8 +305,8 @@ export default function SettingsPage() {
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 className={`px-4 py-3 text-xs border-b-[3px] whitespace-nowrap transition-colors ${
                   selected
-                    ? "border-[#2A5BDB] text-[#102C54] font-bold"
-                    : "border-transparent text-textSecondary font-medium hover:text-[#102C54]"
+                    ? "border-primary text-foreground font-bold"
+                    : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                 }`}
               >
                 {tab.label}
@@ -331,17 +331,17 @@ export default function SettingsPage() {
           className="grid grid-cols-1 md:grid-cols-2 gap-6"
         >
           {/* Google Workspace Integration & Read-Only Mode Switch */}
-          <Card className="border border-appBorder shadow-sm bg-white">
+          <Card className="border border-border shadow-sm bg-card">
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <Mail className="h-5 w-5 text-[#2A5BDB]" />
+                  <Mail className="h-5 w-5 text-primary" />
                 </div>
                 <div className="flex items-center gap-2">
                   {isReadOnly && (
                     <Badge
                       variant="outline"
-                      className="border-blue-400 text-[#2A5BDB] bg-blue-50 font-medium"
+                      className="border-info text-primary bg-info/10 font-medium"
                     >
                       Read-Only Active
                     </Badge>
@@ -349,7 +349,7 @@ export default function SettingsPage() {
                   {status === "connected" && (
                     <Badge
                       variant="success"
-                      className="bg-emerald-50 text-emerald-700 border-emerald-200 font-medium"
+                      className="bg-success/10 text-success border-success/30 font-medium"
                     >
                       Connected
                     </Badge>
@@ -357,7 +357,7 @@ export default function SettingsPage() {
                   {status === "needs_reconnect" && (
                     <Badge
                       variant="warning"
-                      className="bg-amber-50 text-amber-800 border-amber-200 font-medium"
+                      className="bg-warning/10 text-warning border-warning/30 font-medium"
                     >
                       Needs Reconnect
                     </Badge>
@@ -365,7 +365,7 @@ export default function SettingsPage() {
                   {status === "revoked" && (
                     <Badge
                       variant="outline"
-                      className="border-red-400 text-red-700 bg-red-50 font-medium"
+                      className="border-destructive text-destructive bg-destructive/10 font-medium"
                     >
                       Revoked
                     </Badge>
@@ -373,47 +373,47 @@ export default function SettingsPage() {
                   {status === "expired" && (
                     <Badge
                       variant="warning"
-                      className="bg-amber-50 text-amber-700 border-amber-200 font-medium"
+                      className="bg-warning/10 text-warning border-warning/30 font-medium"
                     >
                       Expired
                     </Badge>
                   )}
                 </div>
               </div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Google Workspace Connector (ADR 006)
               </CardTitle>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Least-privilege OAuth credentials stored in AES-256-GCM encrypted vault.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary space-y-4">
+            <CardContent className="text-xs text-muted-foreground space-y-4">
               {hydratedConnectorsLoading ? (
                 <div className="space-y-3 animate-pulse" aria-busy="true">
-                  <div className="h-10 rounded-small bg-slate-100" />
-                  <div className="h-16 rounded-medium bg-slate-100" />
-                  <div className="h-10 rounded-small bg-slate-100" />
+                  <div className="h-10 rounded-small bg-muted" />
+                  <div className="h-16 rounded-medium bg-muted" />
+                  <div className="h-10 rounded-small bg-muted" />
                 </div>
               ) : (
                 <>
                   {/* Account & Provider */}
-                  <div className="border-b border-appBorder pb-3">
-                    <span className="text-textMuted block text-[11px]">
+                  <div className="border-b border-border pb-3">
+                    <span className="text-muted-foreground block text-[11px]">
                       Connected Account Email
                     </span>
-                    <span className="font-semibold text-textPrimary font-mono">
+                    <span className="font-semibold text-foreground font-mono">
                       {activeConnector.account_email}
                     </span>
                   </div>
 
                   {/* Read-Only Switch */}
-                  <div className="p-3 bg-[#F8F9FD] rounded-medium border border-appBorder">
+                  <div className="p-3 bg-background rounded-medium border border-border">
                     <div className="flex items-center justify-between">
                       <div>
-                        <span className="font-semibold text-textPrimary block">
+                        <span className="font-semibold text-foreground block">
                           Client-Enforced Read-Only Mode
                         </span>
-                        <span className="text-[11px] text-textMuted">
+                        <span className="text-[11px] text-muted-foreground">
                           Blocks all outbound write operations (send email) with HTTP 403.
                         </span>
                       </div>
@@ -433,21 +433,21 @@ export default function SettingsPage() {
                         }
                       >
                         {isReadOnly ? (
-                          <ToggleRight className="h-7 w-7 text-[#2A5BDB]" />
+                          <ToggleRight className="h-7 w-7 text-primary" />
                         ) : (
-                          <ToggleLeft className="h-7 w-7 text-gray-400" />
+                          <ToggleLeft className="h-7 w-7 text-muted-foreground" />
                         )}
                       </button>
                     </div>
-                    <div className="mt-2 pt-2 border-t border-appBorder/60">
+                    <div className="mt-2 pt-2 border-t border-border/60">
                       {isReadOnly ? (
-                        <span className="text-[11px] text-[#2A5BDB] font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#2A5BDB]" />
+                        <span className="text-[11px] text-primary font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
                           Read-Only Mode is active. All outbound write operations are blocked.
                         </span>
                       ) : (
-                        <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        <span className="text-[11px] text-success font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                           Write operations enabled (outbound send active).
                         </span>
                       )}
@@ -455,33 +455,33 @@ export default function SettingsPage() {
                   </div>
 
                   {/* Scopes Whitelist */}
-                  <div className="border-b border-appBorder pb-3">
-                    <span className="text-textMuted block text-[11px] mb-1.5">
+                  <div className="border-b border-border pb-3">
+                    <span className="text-muted-foreground block text-[11px] mb-1.5">
                       Permitted Least-Privilege Scopes
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600" /> gmail.send
+                      <span className="px-2 py-0.5 rounded bg-success/10 border border-success/30 text-success text-[11px] font-mono flex items-center gap-1">
+                        <CheckCircle2 className="h-3 w-3 text-success" /> gmail.send
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600" /> drive.file
+                      <span className="px-2 py-0.5 rounded bg-success/10 border border-success/30 text-success text-[11px] font-mono flex items-center gap-1">
+                        <CheckCircle2 className="h-3 w-3 text-success" /> drive.file
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600" /> calendar.events
+                      <span className="px-2 py-0.5 rounded bg-success/10 border border-success/30 text-success text-[11px] font-mono flex items-center gap-1">
+                        <CheckCircle2 className="h-3 w-3 text-success" /> calendar.events
                       </span>
                     </div>
                   </div>
 
                   {/* Prohibited Scopes Notice */}
-                  <div className="border-b border-appBorder pb-3">
-                    <span className="text-textMuted block text-[11px] mb-1">
+                  <div className="border-b border-border pb-3">
+                    <span className="text-muted-foreground block text-[11px] mb-1">
                       Strictly Prohibited Inbox Scopes
                     </span>
-                    <div className="flex items-center gap-1.5 text-red-600 font-mono text-[11px]">
+                    <div className="flex items-center gap-1.5 text-destructive font-mono text-[11px]">
                       <XCircle className="h-3.5 w-3.5 flex-shrink-0" />
                       <span>gmail.readonly, gmail.modify, mail.google.com</span>
                     </div>
-                    <span className="text-[11px] text-textMuted block mt-1">
+                    <span className="text-[11px] text-muted-foreground block mt-1">
                       Bounce handling is executed synchronously via send error capture & webhooks,
                       never inbox reading.
                     </span>
@@ -493,11 +493,11 @@ export default function SettingsPage() {
                       type="button"
                       onClick={handleRefreshToken}
                       disabled={!canManage || refreshConnector.isPending}
-                      className="px-3 py-1.5 bg-[#F8F9FD] border border-appBorder text-textPrimary hover:bg-slate-100 rounded text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-3 py-1.5 bg-background border border-border text-foreground hover:bg-muted rounded text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                       title="Refresh OAuth access token using stored encrypted refresh token"
                     >
                       <RefreshCw
-                        className={`h-3.5 w-3.5 text-textSecondary ${refreshConnector.isPending ? "animate-spin" : ""}`}
+                        className={`h-3.5 w-3.5 text-muted-foreground ${refreshConnector.isPending ? "animate-spin" : ""}`}
                       />
                       {refreshConnector.isPending ? "Refreshing..." : "Refresh Token"}
                     </button>
@@ -506,7 +506,7 @@ export default function SettingsPage() {
                       type="button"
                       onClick={handleReconnect}
                       disabled={!canManage || reconnectConnector.isPending}
-                      className="px-3 py-1.5 bg-[#2A5BDB] hover:bg-blue-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-primary-foreground rounded text-xs font-semibold transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${reconnectConnector.isPending ? "animate-spin" : ""}`}
@@ -519,7 +519,7 @@ export default function SettingsPage() {
                         type="button"
                         onClick={handleRevoke}
                         disabled={!canManage || revokeConnector.isPending}
-                        className="px-3 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 rounded text-xs font-medium transition flex items-center gap-1.5 ml-auto disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-3 py-1.5 bg-destructive/10 hover:bg-destructive/15 border border-destructive/30 text-destructive rounded text-xs font-medium transition flex items-center gap-1.5 ml-auto disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Disconnect and revoke connector credential"
                       >
                         <PowerOff className="h-3.5 w-3.5" />
@@ -529,8 +529,8 @@ export default function SettingsPage() {
                   </div>
 
                   {!canManage && (
-                    <p className="text-[11px] text-textMuted italic flex items-center gap-1">
-                      <Lock className="h-3 w-3 text-textMuted" />
+                    <p className="text-[11px] text-muted-foreground italic flex items-center gap-1">
+                      <Lock className="h-3 w-3 text-muted-foreground" />
                       Read-only mode switch and connector operations require Owner or Manager role.
                     </p>
                   )}
@@ -540,43 +540,43 @@ export default function SettingsPage() {
           </Card>
 
           {/* Tenant Configuration & Security Boundary */}
-          <Card className="border border-appBorder shadow-sm bg-white">
+          <Card className="border border-border shadow-sm bg-card">
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <ShieldCheck className="h-5 w-5 text-[#2A5BDB]" />
+                  <ShieldCheck className="h-5 w-5 text-primary" />
                 </div>
                 <Badge variant="primary">Postgres RLS (ADR 002)</Badge>
               </div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Tenant Context & Vault Security
               </CardTitle>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Cryptographic envelope encryption and fail-closed database boundary.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary space-y-3">
-              <div className="border-b border-appBorder pb-2">
-                <span className="text-textMuted block">Active Tenant Scope</span>
-                <span className="font-semibold text-textPrimary font-mono">
+            <CardContent className="text-xs text-muted-foreground space-y-3">
+              <div className="border-b border-border pb-2">
+                <span className="text-muted-foreground block">Active Tenant Scope</span>
+                <span className="font-semibold text-foreground font-mono">
                   {hydratedUser?.tenant_id || "Standby (connect FastAPI to resolve tenant UUID)"}
                 </span>
               </div>
-              <div className="border-b border-appBorder pb-2">
-                <span className="text-textMuted block">OAuth Vault Cryptography</span>
-                <span className="font-semibold text-textPrimary">
+              <div className="border-b border-border pb-2">
+                <span className="text-muted-foreground block">OAuth Vault Cryptography</span>
+                <span className="font-semibold text-foreground">
                   AES-256-GCM Envelope Encryption (per-record DEK, master KEK wrapping)
                 </span>
               </div>
-              <div className="border-b border-appBorder pb-2">
-                <span className="text-textMuted block">Database Row-Level Security</span>
-                <span className="font-semibold text-textPrimary font-mono text-[11px]">
+              <div className="border-b border-border pb-2">
+                <span className="text-muted-foreground block">Database Row-Level Security</span>
+                <span className="font-semibold text-foreground font-mono text-[11px]">
                   FORCE ROW LEVEL SECURITY + security_invoker views (Migration 0013)
                 </span>
               </div>
               <div>
-                <span className="text-textMuted block">Rate Limiting & Idempotency</span>
-                <span className="text-textPrimary">
+                <span className="text-muted-foreground block">Rate Limiting & Idempotency</span>
+                <span className="text-foreground">
                   Redis sliding-window + atomic PostgreSQL IdempotencyGate.
                 </span>
               </div>
@@ -584,66 +584,66 @@ export default function SettingsPage() {
           </Card>
 
           {/* AI Model Routing Matrix (ADR 007 Four-Tier Governance) */}
-          <Card className="md:col-span-2 border border-appBorder shadow-sm bg-white">
+          <Card className="md:col-span-2 border border-border shadow-sm bg-card">
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <Cpu className="h-5 w-5 text-[#2A5BDB]" />
+                  <Cpu className="h-5 w-5 text-primary" />
                 </div>
                 <Badge variant="primary">ADR 007: 4-Tier Routing</Badge>
               </div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 AI Model Routing Matrix (ADR 003 & ADR 007)
               </CardTitle>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Environment-configured 4-tier gateway. Real (non-synthetic) PII is strictly
                 restricted to the fail-closed Private route.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                <div className="p-3 bg-[#F8F9FD] rounded-small border border-appBorder">
-                  <span className="text-textMuted block font-mono uppercase text-[10px]">
+                <div className="p-3 bg-background rounded-small border border-border">
+                  <span className="text-muted-foreground block font-mono uppercase text-[10px]">
                     cheap tier
                   </span>
-                  <span className="font-bold text-[#102C54] text-sm block mt-0.5">
+                  <span className="font-bold text-foreground text-sm block mt-0.5">
                     High-Throughput Extraction
                   </span>
-                  <span className="text-[11px] text-textSecondary block mt-1">
+                  <span className="text-[11px] text-muted-foreground block mt-1">
                     DocuVerify OCR structuring & bulk candidate screening (synthetic or
                     zero-retention).
                   </span>
                 </div>
-                <div className="p-3 bg-[#F8F9FD] rounded-small border border-appBorder">
-                  <span className="text-textMuted block font-mono uppercase text-[10px]">
+                <div className="p-3 bg-background rounded-small border border-border">
+                  <span className="text-muted-foreground block font-mono uppercase text-[10px]">
                     strong tier
                   </span>
-                  <span className="font-bold text-[#102C54] text-sm block mt-0.5">
+                  <span className="font-bold text-foreground text-sm block mt-0.5">
                     Policy RAG & Synthesis
                   </span>
-                  <span className="text-[11px] text-textSecondary block mt-1">
+                  <span className="text-[11px] text-muted-foreground block mt-1">
                     Bilingual English/Urdu Policy Brain & multi-constraint rubric analysis.
                   </span>
                 </div>
-                <div className="p-3 bg-[#F8F9FD] rounded-small border border-appBorder">
-                  <span className="text-textMuted block font-mono uppercase text-[10px]">
+                <div className="p-3 bg-background rounded-small border border-border">
+                  <span className="text-muted-foreground block font-mono uppercase text-[10px]">
                     reasoning tier
                   </span>
-                  <span className="font-bold text-[#102C54] text-sm block mt-0.5">
+                  <span className="font-bold text-foreground text-sm block mt-0.5">
                     Deep Compliance Critique
                   </span>
-                  <span className="text-[11px] text-textSecondary block mt-1">
+                  <span className="text-[11px] text-muted-foreground block mt-1">
                     Complex statutory edge cases, contract audit, and multi-step rubric review.
                   </span>
                 </div>
-                <div className="p-3 bg-[#102C54]/5 rounded-small border border-[#2A5BDB]/30">
-                  <span className="text-[#2A5BDB] block font-mono uppercase text-[10px] font-bold">
+                <div className="p-3 bg-muted rounded-small border border-primary/30">
+                  <span className="text-primary block font-mono uppercase text-[10px] font-bold">
                     private tier (fail-closed)
                   </span>
-                  <span className="font-bold text-[#102C54] text-sm block mt-0.5">
+                  <span className="font-bold text-foreground text-sm block mt-0.5">
                     Real PII Only (VPC / Private)
                   </span>
-                  <span className="text-[11px] text-textSecondary block mt-1">
+                  <span className="text-[11px] text-muted-foreground block mt-1">
                     Mandatory for real CNICs, IBANs, and salaries. Never falls back to public APIs.
                   </span>
                 </div>

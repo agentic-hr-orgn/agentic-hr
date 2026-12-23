@@ -42,21 +42,18 @@ export function ToastProvider() {
             role={isError ? "alert" : "status"}
             className={`pointer-events-auto flex items-start gap-2.5 rounded-medium border px-3.5 py-3 shadow-lg text-xs transition-all ${
               isError
-                ? "border-rose-300 bg-rose-50 text-rose-900"
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
                 : isSuccess
-                  ? "border-emerald-300 bg-white text-[#102C54]"
-                  : "border-[#2A5BDB]/30 bg-white text-[#102C54]"
+                  ? "border-success/30 bg-card text-foreground"
+                  : "border-primary/30 bg-card text-foreground"
             }`}
           >
             {isError ? (
-              <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <XCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
             ) : isSuccess ? (
-              <CheckCircle2
-                className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
+              <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
             ) : (
-              <Info className="h-4 w-4 text-[#2A5BDB] shrink-0 mt-0.5" aria-hidden="true" />
+              <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
             )}
             <div className="min-w-0 flex-1">
               <p className="font-bold leading-snug">{toast.title}</p>
@@ -67,7 +64,7 @@ export function ToastProvider() {
                 <Link
                   href={toast.actionHref}
                   onClick={() => dismissToast(toast.id)}
-                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#2A5BDB] underline underline-offset-2 hover:text-[#102C54]"
+                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-primary underline underline-offset-2 hover:text-foreground"
                 >
                   {toast.actionLabel}
                 </Link>
@@ -77,7 +74,7 @@ export function ToastProvider() {
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded p-0.5 opacity-70 hover:opacity-100"
+              className="rounded p-0.5 opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

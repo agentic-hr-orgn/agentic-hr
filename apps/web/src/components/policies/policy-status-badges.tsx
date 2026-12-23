@@ -105,7 +105,7 @@ export function IngestionStatusBadge({
 
   if (normalized === "failed") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-[11px] font-semibold text-destructive whitespace-nowrap">
         <XCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
         Failed
       </span>
@@ -130,10 +130,10 @@ export function IngestionStatusBadge({
             value={pct}
             max={100}
             aria-label={`Ingestion progress ${pct}%`}
-            className="h-1.5 w-20 overflow-hidden rounded-full accent-[#2A5BDB]"
+            className="h-1.5 w-20 overflow-hidden rounded-full accent-primary"
           />
           {progressStage && (
-            <span className="text-[10px] text-textSecondary truncate max-w-[90px]">
+            <span className="text-[10px] text-muted-foreground truncate max-w-[90px]">
               {progressStage}
             </span>
           )}
@@ -182,7 +182,7 @@ export function LifecycleStatusBadge({ status }: { status: string | null | undef
 
   if (normalized === "archived") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
         <Archive className="h-3 w-3 shrink-0" aria-hidden="true" />
         Archived
       </span>
@@ -206,10 +206,10 @@ export function VisibilityBadge({ visibility }: { visibility: string | null | un
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
         normalized === "hr_only"
-          ? "border-amber-200 bg-amber-50 text-amber-800"
+          ? "border-warning/30 bg-warning/10 text-warning"
           : normalized === "managers"
-            ? "border-[#2A5BDB]/20 bg-[#2A5BDB]/5 text-[#2A5BDB]"
-            : "border-appBorder bg-[#F8F9FD] text-textSecondary"
+            ? "border-primary/20 bg-primary/5 text-primary"
+            : "border-border bg-background text-muted-foreground"
       }`}
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />

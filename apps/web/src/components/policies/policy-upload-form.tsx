@@ -124,11 +124,11 @@ export function PolicyUploadForm({
   };
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <UploadCloud className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-          <CardTitle id={headingId} className="text-sm font-bold text-[#102C54]">
+          <UploadCloud className="h-4 w-4 text-primary" aria-hidden="true" />
+          <CardTitle id={headingId} className="text-sm font-bold text-foreground">
             Upload Policy Document
           </CardTitle>
         </div>
@@ -148,11 +148,11 @@ export function PolicyUploadForm({
               <div
                 id={errorId}
                 role="alert"
-                className="flex items-start justify-between gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+                className="flex items-start justify-between gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
               >
                 <div className="flex items-start gap-1.5">
                   <XCircle
-                    className="h-3.5 w-3.5 text-rose-600 shrink-0 mt-0.5"
+                    className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span className="font-medium">{formError}</span>
@@ -161,7 +161,7 @@ export function PolicyUploadForm({
                   type="button"
                   onClick={() => setFormError(null)}
                   aria-label="Dismiss upload validation error"
-                  className="font-bold text-rose-700 hover:text-rose-900"
+                  className="font-bold text-destructive hover:text-destructive"
                 >
                   &times;
                 </button>
@@ -169,7 +169,7 @@ export function PolicyUploadForm({
             )}
 
             <div>
-              <label htmlFor={titleId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={titleId} className="block font-semibold text-foreground mb-1">
                 Policy Title (Optional)
               </label>
               <input
@@ -179,13 +179,13 @@ export function PolicyUploadForm({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., 2026 Leave & Attendance Handbook"
-                className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor={docTypeId} className="block font-semibold text-[#102C54] mb-1">
+                <label htmlFor={docTypeId} className="block font-semibold text-foreground mb-1">
                   Document Type
                 </label>
                 <select
@@ -193,7 +193,7 @@ export function PolicyUploadForm({
                   name="doc_type"
                   value={docType}
                   onChange={(e) => setDocType(e.target.value)}
-                  className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="company_policy">Company Policy</option>
                   <option value="labour_law">Labour Law</option>
@@ -202,7 +202,7 @@ export function PolicyUploadForm({
               </div>
 
               <div>
-                <label htmlFor={visibilityId} className="block font-semibold text-[#102C54] mb-1">
+                <label htmlFor={visibilityId} className="block font-semibold text-foreground mb-1">
                   Visibility
                 </label>
                 <select
@@ -210,7 +210,7 @@ export function PolicyUploadForm({
                   name="visibility"
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value)}
-                  className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="all">All Employees</option>
                   <option value="managers">Managers+</option>
@@ -221,7 +221,7 @@ export function PolicyUploadForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor={languageId} className="block font-semibold text-[#102C54] mb-1">
+                <label htmlFor={languageId} className="block font-semibold text-foreground mb-1">
                   Language
                 </label>
                 <select
@@ -229,7 +229,7 @@ export function PolicyUploadForm({
                   name="language"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 >
                   <option value="auto">Auto-detect (EN / UR)</option>
                   <option value="en">English (en)</option>
@@ -241,7 +241,7 @@ export function PolicyUploadForm({
               <div>
                 <label
                   htmlFor={effectiveDateId}
-                  className="block font-semibold text-[#102C54] mb-1"
+                  className="block font-semibold text-foreground mb-1"
                 >
                   Effective Date (Optional)
                 </label>
@@ -251,13 +251,13 @@ export function PolicyUploadForm({
                   type="date"
                   value={effectiveDate}
                   onChange={(e) => setEffectiveDate(e.target.value)}
-                  className="w-full rounded-small border border-appBorder bg-white px-2.5 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor={sourceId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={sourceId} className="block font-semibold text-foreground mb-1">
                 Source
               </label>
               <input
@@ -267,7 +267,7 @@ export function PolicyUploadForm({
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
                 placeholder="upload"
-                className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
@@ -284,11 +284,11 @@ export function PolicyUploadForm({
               }}
               className={`rounded-medium border-2 border-dashed p-3.5 transition-colors ${
                 isDragActive
-                  ? "border-[#2A5BDB] bg-[#2A5BDB]/5"
-                  : "border-slate-300 bg-[#F8F9FD] hover:border-[#2A5BDB]/60"
+                  ? "border-primary bg-primary/5"
+                  : "border-input bg-background hover:border-primary/60"
               }`}
             >
-              <label htmlFor={fileId} className="block font-semibold text-[#102C54] mb-1.5">
+              <label htmlFor={fileId} className="block font-semibold text-foreground mb-1.5">
                 Document File <span aria-hidden="true">*</span>
               </label>
               <input
@@ -301,10 +301,10 @@ export function PolicyUploadForm({
                 aria-invalid={formError ? "true" : undefined}
                 aria-describedby={formError ? errorId : undefined}
                 onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                className="w-full text-xs text-textSecondary file:mr-3 file:rounded-small file:border-0 file:bg-[#2A5BDB]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#2A5BDB] hover:file:bg-[#2A5BDB]/20"
+                className="w-full text-xs text-muted-foreground file:mr-3 file:rounded-small file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary hover:file:bg-primary/20"
               />
               {selectedFile && (
-                <p className="mt-1.5 text-[11px] font-medium text-[#102C54] truncate">
+                <p className="mt-1.5 text-[11px] font-medium text-foreground truncate">
                   Selected: {selectedFile.name}
                 </p>
               )}
@@ -313,14 +313,14 @@ export function PolicyUploadForm({
             <Button
               type="submit"
               disabled={uploadPolicy.isPending || isOffline}
-              className="w-full bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center justify-center gap-1.5"
+              className="w-full bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center justify-center gap-1.5"
             >
               <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
               {uploadPolicy.isPending ? "Uploading Policy..." : "Upload Policy"}
             </Button>
           </form>
         ) : (
-          <p className="text-xs text-textSecondary">
+          <p className="text-xs text-muted-foreground">
             Uploading, editing, or publishing corporate policy documents requires Owner or HR Head
             privileges.
           </p>

@@ -54,7 +54,7 @@ export function ChatComposer({
   };
 
   return (
-    <div className="border-t border-appBorder bg-[#F8F9FD] p-3.5 space-y-2.5">
+    <div className="border-t border-border bg-background p-3.5 space-y-2.5">
       <div className="flex flex-wrap gap-1.5">
         {STARTER_PROMPTS.map((item) => (
           <button
@@ -62,7 +62,7 @@ export function ChatComposer({
             type="button"
             disabled={isStreaming || isOffline}
             onClick={() => onChange(item.prompt)}
-            className="rounded-full border border-appBorder bg-white px-2.5 py-1 text-[11px] font-medium text-[#102C54] hover:border-[#2A5BDB] hover:text-[#2A5BDB] transition-colors disabled:opacity-50"
+            className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
           >
             {item.label}
           </button>
@@ -85,7 +85,7 @@ export function ChatComposer({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={isOffline}
-          className="flex-1 resize-none rounded-medium border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] placeholder:text-textMuted focus:border-[#2A5BDB] focus:outline-none disabled:bg-slate-50"
+          className="flex-1 resize-none rounded-medium border border-border bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none disabled:bg-muted"
         />
 
         {isStreaming ? (
@@ -93,7 +93,7 @@ export function ChatComposer({
             type="button"
             onClick={onAbort}
             variant="outline"
-            className="h-10 px-4 text-xs border-rose-300 text-rose-700 hover:bg-rose-50 inline-flex items-center gap-1.5 shrink-0"
+            className="h-10 px-4 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 inline-flex items-center gap-1.5 shrink-0"
           >
             <Square className="h-3.5 w-3.5" aria-hidden="true" />
             Stop
@@ -102,7 +102,7 @@ export function ChatComposer({
           <Button
             type="submit"
             disabled={!canSend}
-            className="h-10 px-4 text-xs bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5 shrink-0"
+            className="h-10 px-4 text-xs bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 shrink-0"
           >
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Send

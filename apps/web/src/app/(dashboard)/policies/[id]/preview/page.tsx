@@ -253,19 +253,19 @@ function PolicyPreviewContent() {
   ]);
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Top Breadcrumb */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-appBorder pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-2 text-xs">
           <Link
             href="/policies"
-            className="text-textSecondary hover:text-[#2A5BDB] inline-flex items-center gap-1 font-semibold transition-colors"
+            className="text-muted-foreground hover:text-primary inline-flex items-center gap-1 font-semibold transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back to Policy Library
           </Link>
-          <span className="text-textMuted">/</span>
-          <span className="font-semibold text-[#102C54]">Preview &amp; Fix</span>
+          <span className="text-muted-foreground">/</span>
+          <span className="font-semibold text-foreground">Preview &amp; Fix</span>
         </div>
         <Badge variant="outline">Stage 5 Policy Inspection</Badge>
       </div>
@@ -284,10 +284,10 @@ function PolicyPreviewContent() {
       {displayedError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{displayedError}</span>
           </div>
           {actionError && (
@@ -295,7 +295,7 @@ function PolicyPreviewContent() {
               type="button"
               onClick={() => setActionError(null)}
               aria-label="Dismiss error"
-              className="font-bold text-rose-700 hover:text-rose-900 px-1"
+              className="font-bold text-destructive hover:text-destructive px-1"
             >
               &times;
             </button>
@@ -307,13 +307,13 @@ function PolicyPreviewContent() {
         <div
           role="region"
           aria-label="Cited policy source highlight"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-medium border border-[#2A5BDB]/40 bg-blue-50/70 px-4 py-3 text-xs text-[#102C54]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-medium border border-primary/40 bg-info/10 px-4 py-3 text-xs text-foreground"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <BookmarkCheck className="h-4 w-4 text-[#2A5BDB] shrink-0" aria-hidden="true" />
+            <BookmarkCheck className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="font-semibold text-[#102C54]">Cited Policy Source Highlighted</p>
-              <p className="text-[11px] text-textSecondary truncate">
+              <p className="font-semibold text-foreground">Cited Policy Source Highlighted</p>
+              <p className="text-[11px] text-muted-foreground truncate">
                 {citedPageNumber !== null ? `Page ${citedPageNumber}` : "Matched passage"}
                 {citedChunk?.section_path ? ` • ${citedChunk.section_path}` : ""}
               </p>
@@ -325,7 +325,7 @@ function PolicyPreviewContent() {
               variant="outline"
               size="sm"
               onClick={() => scrollToCitedSource()}
-              className="text-xs border-[#2A5BDB] text-[#2A5BDB] hover:bg-blue-100/60"
+              className="text-xs border-primary text-primary hover:bg-info/15"
             >
               Jump to Cited Source
             </Button>
@@ -333,7 +333,7 @@ function PolicyPreviewContent() {
               type="button"
               onClick={() => setCitationBannerDismissed(true)}
               aria-label="Dismiss cited source banner"
-              className="px-1.5 text-sm font-bold text-[#102C54] hover:text-[#2A5BDB]"
+              className="px-1.5 text-sm font-bold text-foreground hover:text-primary"
             >
               &times;
             </button>
@@ -342,15 +342,15 @@ function PolicyPreviewContent() {
       )}
 
       {!hydrated || isLoading ? (
-        <Card className="border border-appBorder bg-white">
-          <CardContent className="py-12 text-center text-xs text-textSecondary">
+        <Card className="border border-border bg-card">
+          <CardContent className="py-12 text-center text-xs text-muted-foreground">
             Loading extracted policy pages and chunks...
           </CardContent>
         </Card>
       ) : !doc ? (
-        <Card className="border border-appBorder bg-white">
+        <Card className="border border-border bg-card">
           <CardContent className="py-10 text-center space-y-3">
-            <p className="text-xs font-semibold text-[#102C54]">
+            <p className="text-xs font-semibold text-foreground">
               Policy document preview is unavailable.
             </p>
             <Link href="/policies">
@@ -363,13 +363,13 @@ function PolicyPreviewContent() {
       ) : (
         <>
           {/* Document Header & Publish Gate */}
-          <Card className="border border-appBorder bg-white shadow-sm">
+          <Card className="border border-border bg-card shadow-sm">
             <CardHeader>
               <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <FileText className="h-5 w-5 text-[#2A5BDB]" aria-hidden="true" />
-                    <h1 className="text-xl font-bold text-[#102C54]">{doc.title}</h1>
+                    <FileText className="h-5 w-5 text-primary" aria-hidden="true" />
+                    <h1 className="text-xl font-bold text-foreground">{doc.title}</h1>
                     <Badge variant="outline" className="font-mono text-xs">
                       v{doc.version ?? 1}
                     </Badge>
@@ -384,13 +384,13 @@ function PolicyPreviewContent() {
                     />
                     <LifecycleStatusBadge status={lifecycle} />
                     {doc.has_prompt_injection_warning && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-[11px] font-semibold text-warning">
                         <ShieldAlert className="h-3 w-3" aria-hidden="true" />
                         Prompt-Injection Warning
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-textSecondary">
+                  <p className="text-xs text-muted-foreground">
                     {doc.file_name} • {formatBytes(doc.size_bytes)} • Pages: {doc.page_count} •
                     Source: <span className="font-mono">{doc.source}</span> • Effective Date:{" "}
                     {doc.effective_date || "Immediate"} • Updated {formatPKT(doc.updated_at)}
@@ -423,7 +423,7 @@ function PolicyPreviewContent() {
                         type="button"
                         disabled={!canPublish || publishPolicy.isPending}
                         onClick={() => void handlePublish()}
-                        className="bg-[#2A5BDB] text-white hover:bg-[#102C54] disabled:bg-slate-300 text-xs inline-flex items-center gap-1.5"
+                        className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:bg-primary/40 text-xs inline-flex items-center gap-1.5"
                       >
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         {publishPolicy.isPending
@@ -433,13 +433,13 @@ function PolicyPreviewContent() {
                     </div>
 
                     {!canPublish && (
-                      <p className="text-[11px] text-textSecondary max-w-sm lg:text-right">
+                      <p className="text-[11px] text-muted-foreground max-w-sm lg:text-right">
                         {lifecycle === "review" ? (
                           <>
                             Pending Stage 2 approval.{" "}
                             <Link
                               href="/approvals"
-                              className="text-[#2A5BDB] font-semibold underline"
+                              className="text-primary font-semibold underline"
                             >
                               Open Approvals Inbox
                             </Link>
@@ -460,8 +460,8 @@ function PolicyPreviewContent() {
 
             {!isDraft && (
               <CardContent className="pt-0">
-                <div className="flex items-center gap-2 rounded-small border border-appBorder bg-[#F8F9FD] px-3.5 py-2.5 text-xs text-[#102C54]">
-                  <Info className="h-4 w-4 text-[#2A5BDB] shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-2 rounded-small border border-border bg-background px-3.5 py-2.5 text-xs text-foreground">
+                  <Info className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
                   <span>
                     Published, in-review, superseded, and archived versions are immutable. Upload a
                     new file with the same title to create an editable draft v
@@ -473,9 +473,9 @@ function PolicyPreviewContent() {
           </Card>
 
           {/* Pages & OCR Review Panel */}
-          <Card className="border border-appBorder bg-white shadow-sm">
+          <Card className="border border-border bg-card shadow-sm">
             <CardHeader>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Extracted Pages &amp; OCR Review ({pages.length})
               </CardTitle>
               <CardDescription className="text-xs">
@@ -485,7 +485,7 @@ function PolicyPreviewContent() {
             </CardHeader>
             <CardContent className="space-y-4">
               {pages.length === 0 ? (
-                <p className="text-xs text-textSecondary">
+                <p className="text-xs text-muted-foreground">
                   No extracted pages recorded yet for this document.
                 </p>
               ) : (
@@ -500,21 +500,21 @@ function PolicyPreviewContent() {
                       id={`policy-page-${page.page_number}`}
                       className={`rounded-medium border p-4 space-y-3 transition-colors ${
                         isCitedPage
-                          ? "border-[#2A5BDB] ring-2 ring-[#2A5BDB]/30 bg-blue-50/40"
+                          ? "border-primary ring-2 ring-ring/30 bg-info/10"
                           : isLowQuality
-                            ? "border-amber-300 bg-amber-50/40"
-                            : "border-appBorder bg-[#F8F9FD]"
+                            ? "border-warning/30 bg-warning/10"
+                            : "border-border bg-background"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-[#102C54]">
+                          <span className="text-xs font-bold text-foreground">
                             Page {page.page_number}
                           </span>
                           {isCitedPage && (
                             <Badge
                               variant="outline"
-                              className="text-[10px] border-[#2A5BDB] text-[#2A5BDB] bg-white"
+                              className="text-[10px] border-primary text-primary bg-card"
                             >
                               Cited Page
                             </Badge>
@@ -529,12 +529,12 @@ function PolicyPreviewContent() {
                             Quality: {Math.round(page.quality_score * 100)}%
                           </Badge>
                           {isLowQuality ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-950">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/15 px-2.5 py-0.5 text-[10px] font-bold text-warning">
                               <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                               Needs OCR / Manual Fix
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-success">
                               <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                               {page.ocr_applied ? "OCR Applied" : "Clean Extraction"}
                             </span>
@@ -557,7 +557,7 @@ function PolicyPreviewContent() {
                       </div>
 
                       {page.error_message && (
-                        <p className="text-[11px] font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-small px-2.5 py-1.5">
+                        <p className="text-[11px] font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded-small px-2.5 py-1.5">
                           {page.error_message}
                         </p>
                       )}
@@ -565,12 +565,12 @@ function PolicyPreviewContent() {
                       {isEditingThisPage ? (
                         <form
                           onSubmit={(e) => void handleSavePageFix(e, page.page_number)}
-                          className="space-y-3 bg-white p-3 rounded-small border border-appBorder"
+                          className="space-y-3 bg-card p-3 rounded-small border border-border"
                         >
                           <div>
                             <label
                               htmlFor={pageTextInputId}
-                              className="block text-xs font-semibold text-[#102C54] mb-1"
+                              className="block text-xs font-semibold text-foreground mb-1"
                             >
                               Repaired Text for Page {page.page_number}
                             </label>
@@ -581,7 +581,7 @@ function PolicyPreviewContent() {
                               rows={6}
                               value={pageDraftText}
                               onChange={(e) => setPageDraftText(e.target.value)}
-                              className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
                             />
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -589,7 +589,7 @@ function PolicyPreviewContent() {
                               type="submit"
                               size="sm"
                               disabled={fixPage.isPending || isOffline}
-                              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1"
+                              className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1"
                             >
                               <Save className="h-3.5 w-3.5" aria-hidden="true" />
                               {fixPage.isPending
@@ -610,7 +610,7 @@ function PolicyPreviewContent() {
                       ) : (
                         <p
                           dir="auto"
-                          className="rounded-small bg-white border border-appBorder px-3 py-2.5 text-xs leading-relaxed text-[#102C54] whitespace-pre-wrap"
+                          className="rounded-small bg-card border border-border px-3 py-2.5 text-xs leading-relaxed text-foreground whitespace-pre-wrap"
                         >
                           {page.cleaned_text ||
                             "(Empty page text — click Fix Page Text to supply text)"}
@@ -624,9 +624,9 @@ function PolicyPreviewContent() {
           </Card>
 
           {/* Parsed Sections & Chunks Panel */}
-          <Card className="border border-appBorder bg-white shadow-sm">
+          <Card className="border border-border bg-card shadow-sm">
             <CardHeader>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Parsed Sections &amp; Indexed Chunks ({chunks.length})
               </CardTitle>
               <CardDescription className="text-xs">
@@ -636,7 +636,7 @@ function PolicyPreviewContent() {
             </CardHeader>
             <CardContent className="space-y-4">
               {chunks.length === 0 ? (
-                <p className="text-xs text-textSecondary">
+                <p className="text-xs text-muted-foreground">
                   No indexed chunks available yet for this document.
                 </p>
               ) : (
@@ -649,20 +649,20 @@ function PolicyPreviewContent() {
                       id={`policy-chunk-${chunk.id}`}
                       className={`rounded-medium border p-4 space-y-2.5 transition-colors ${
                         isCitedChunk
-                          ? "border-[#2A5BDB] ring-2 ring-[#2A5BDB]/30 bg-blue-50/40"
-                          : "border-appBorder bg-[#F8F9FD]"
+                          ? "border-primary ring-2 ring-ring/30 bg-info/10"
+                          : "border-border bg-background"
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-[#102C54]">
+                            <span className="text-xs font-bold text-foreground">
                               Chunk #{chunk.chunk_index + 1}
                             </span>
                             {isCitedChunk && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] border-[#2A5BDB] text-[#2A5BDB] bg-white"
+                                className="text-[10px] border-primary text-primary bg-card"
                               >
                                 Cited Source
                               </Badge>
@@ -678,7 +678,7 @@ function PolicyPreviewContent() {
                             </Badge>
                             <VisibilityBadge visibility={chunk.visibility} />
                           </div>
-                          <p className="text-[11px] font-semibold text-[#2A5BDB]">
+                          <p className="text-[11px] font-semibold text-primary">
                             {chunk.section_path}
                           </p>
                         </div>
@@ -699,8 +699,8 @@ function PolicyPreviewContent() {
                       </div>
 
                       {chunk.has_injection_flag && (
-                        <div className="inline-flex items-center gap-1.5 rounded-small border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
-                          <ShieldAlert className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                        <div className="inline-flex items-center gap-1.5 rounded-small border border-warning/30 bg-warning/10 px-2.5 py-1 text-[11px] font-semibold text-warning">
+                          <ShieldAlert className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
                           Prompt-Injection Flagged (Untrusted Text)
                         </div>
                       )}
@@ -708,12 +708,12 @@ function PolicyPreviewContent() {
                       {isEditingThisChunk ? (
                         <form
                           onSubmit={(e) => void handleSaveChunkEdit(e, chunk.id)}
-                          className="space-y-3 bg-white p-3 rounded-small border border-appBorder"
+                          className="space-y-3 bg-card p-3 rounded-small border border-border"
                         >
                           <div>
                             <label
                               htmlFor={sectionInputId}
-                              className="block text-xs font-semibold text-[#102C54] mb-1"
+                              className="block text-xs font-semibold text-foreground mb-1"
                             >
                               Section Path
                             </label>
@@ -723,14 +723,14 @@ function PolicyPreviewContent() {
                               type="text"
                               value={chunkDraftSection}
                               onChange={(e) => setChunkDraftSection(e.target.value)}
-                              className="w-full rounded-small border border-appBorder bg-white px-3 py-1.5 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                              className="w-full rounded-small border border-border bg-card px-3 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
                             />
                           </div>
 
                           <div>
                             <label
                               htmlFor={chunkTextInputId}
-                              className="block text-xs font-semibold text-[#102C54] mb-1"
+                              className="block text-xs font-semibold text-foreground mb-1"
                             >
                               Chunk Text
                             </label>
@@ -741,20 +741,20 @@ function PolicyPreviewContent() {
                               rows={5}
                               value={chunkDraftText}
                               onChange={(e) => setChunkDraftText(e.target.value)}
-                              className="w-full rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+                              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
                             />
                           </div>
 
                           <label
                             htmlFor={markReviewedId}
-                            className="inline-flex items-center gap-2 text-xs text-[#102C54] cursor-pointer"
+                            className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer"
                           >
                             <input
                               id={markReviewedId}
                               type="checkbox"
                               checked={chunkMarkReviewed}
                               onChange={(e) => setChunkMarkReviewed(e.target.checked)}
-                              className="rounded border-appBorder accent-[#2A5BDB]"
+                              className="rounded border-border accent-primary"
                             />
                             Clear prompt-injection warning and mark chunk reviewed
                           </label>
@@ -764,7 +764,7 @@ function PolicyPreviewContent() {
                               type="submit"
                               size="sm"
                               disabled={fixChunk.isPending || isOffline}
-                              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1"
+                              className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1"
                             >
                               <Save className="h-3.5 w-3.5" aria-hidden="true" />
                               {fixChunk.isPending ? "Saving Chunk..." : "Save Chunk"}
@@ -783,7 +783,7 @@ function PolicyPreviewContent() {
                       ) : (
                         <p
                           dir="auto"
-                          className="rounded-small bg-white border border-appBorder px-3 py-2.5 text-xs leading-relaxed text-[#102C54] whitespace-pre-wrap"
+                          className="rounded-small bg-card border border-border px-3 py-2.5 text-xs leading-relaxed text-foreground whitespace-pre-wrap"
                         >
                           {chunk.text}
                         </p>
@@ -804,9 +804,9 @@ export default function PolicyPreviewPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-6 bg-[#F8F9FD] pb-10">
-          <Card className="border border-appBorder bg-white">
-            <CardContent className="py-12 text-center text-xs text-textSecondary">
+        <div className="space-y-6 bg-background pb-10">
+          <Card className="border border-border bg-card">
+            <CardContent className="py-12 text-center text-xs text-muted-foreground">
               Loading extracted policy pages and chunks...
             </CardContent>
           </Card>

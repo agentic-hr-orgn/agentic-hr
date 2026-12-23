@@ -124,16 +124,16 @@ export function Step4EmployeeImport({
       {errorMessage && (
         <div
           role="alert"
-          className="flex items-center justify-between rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{errorMessage}</span>
           </div>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="font-bold text-rose-700 hover:text-rose-900 px-1"
+            className="font-bold text-destructive hover:text-destructive px-1"
             aria-label="Dismiss error"
           >
             &times;
@@ -145,10 +145,10 @@ export function Step4EmployeeImport({
         <div
           role="status"
           aria-live="polite"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-medium border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-medium border border-success/30 bg-success/10 px-4 py-3 text-xs font-semibold text-success"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
             <span>
               Committed {commitResult.committed_count} employees to PostgreSQL with encrypted PII
               and queued {commitResult.sheets_queued} Google Sheets sync updates.
@@ -157,18 +157,18 @@ export function Step4EmployeeImport({
         </div>
       )}
 
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-[#2A5BDB]/10">
-                <FileSpreadsheet className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-primary/10">
+                <FileSpreadsheet className="h-4 w-4 text-primary" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base text-[#102C54]">
+                <CardTitle className="text-base text-foreground">
                   Step 4 — Bulk Add Employees via Excel (.xlsx)
                 </CardTitle>
-                <CardDescription className="text-xs text-textSecondary">
+                <CardDescription className="text-xs text-muted-foreground">
                   Download your department-aware Excel template, upload filled rows for
                   deterministic validation, and commit with AES-256-GCM PII encryption.
                 </CardDescription>
@@ -180,7 +180,7 @@ export function Step4EmployeeImport({
               size="sm"
               onClick={() => void handleDownloadTemplate()}
               disabled={downloadTemplate.isPending || !canManage}
-              className="border-[#2A5BDB]/30 text-[#2A5BDB] hover:bg-[#F8F9FD] inline-flex items-center gap-1.5"
+              className="border-primary/30 text-primary hover:bg-muted inline-flex items-center gap-1.5"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {downloadTemplate.isPending ? "Generating..." : "Download Excel Template (.xlsx)"}
@@ -203,24 +203,24 @@ export function Step4EmployeeImport({
             }}
             className={`rounded-medium border-2 border-dashed p-6 text-center transition-colors ${
               isDragActive
-                ? "border-[#2A5BDB] bg-[#2A5BDB]/5"
-                : "border-slate-300 bg-[#F8F9FD] hover:border-[#2A5BDB]/60"
+                ? "border-primary bg-primary/5"
+                : "border-input bg-background hover:border-primary/60"
             }`}
           >
-            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-[#2A5BDB]" aria-hidden="true" />
-            <p className="text-sm font-semibold text-[#102C54]">
+            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden="true" />
+            <p className="text-sm font-semibold text-foreground">
               Upload Filled Employee Workbook (.xlsx)
             </p>
-            <p className="mt-1 text-xs text-textSecondary">
+            <p className="mt-1 text-xs text-muted-foreground">
               Every row is validated before committing. Max 500 rows / 5MB per batch.
             </p>
             <div className="mt-4">
               <label
                 htmlFor={fileInputId}
-                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-white transition-colors ${
+                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors ${
                   canManage && !validateImport.isPending
-                    ? "cursor-pointer bg-[#2A5BDB] hover:bg-[#102C54]"
-                    : "cursor-not-allowed bg-slate-400"
+                    ? "cursor-pointer bg-primary hover:bg-primary-hover"
+                    : "cursor-not-allowed bg-primary/50"
                 }`}
               >
                 <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
@@ -243,39 +243,39 @@ export function Step4EmployeeImport({
           {validationResult && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-small border border-appBorder bg-[#F8F9FD] p-3.5">
-                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-textSecondary">
+                <div className="rounded-small border border-border bg-background p-3.5">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Total Rows
                   </span>
-                  <span className="mt-1 block text-2xl font-bold text-[#102C54]">
+                  <span className="mt-1 block text-2xl font-bold text-foreground">
                     {validationResult.total_rows}
                   </span>
                 </div>
-                <div className="rounded-small border border-emerald-200 bg-emerald-50/70 p-3.5">
-                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                <div className="rounded-small border border-success/30 bg-success/10 p-3.5">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-success">
                     Valid
                   </span>
-                  <span className="mt-1 block text-2xl font-bold text-emerald-800">
+                  <span className="mt-1 block text-2xl font-bold text-success">
                     {validationResult.valid_count}
                   </span>
                 </div>
                 <div
                   className={`rounded-small border p-3.5 ${
                     validationResult.invalid_count > 0
-                      ? "border-rose-200 bg-rose-50"
-                      : "border-appBorder bg-[#F8F9FD]"
+                      ? "border-destructive/30 bg-destructive/10"
+                      : "border-border bg-background"
                   }`}
                 >
                   <span
                     className={`block text-[11px] font-semibold uppercase tracking-wider ${
-                      validationResult.invalid_count > 0 ? "text-rose-700" : "text-textSecondary"
+                      validationResult.invalid_count > 0 ? "text-destructive" : "text-muted-foreground"
                     }`}
                   >
                     Errors
                   </span>
                   <span
                     className={`mt-1 block text-2xl font-bold ${
-                      validationResult.invalid_count > 0 ? "text-rose-800" : "text-[#102C54]"
+                      validationResult.invalid_count > 0 ? "text-destructive" : "text-foreground"
                     }`}
                   >
                     {validationResult.invalid_count}
@@ -284,10 +284,10 @@ export function Step4EmployeeImport({
               </div>
 
               {/* Action Bar for Error Report vs Clean Commit */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-appBorder bg-[#F8F9FD] p-3">
-                <div className="text-xs text-textSecondary">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">
                   Batch:{" "}
-                  <span className="font-mono font-semibold text-textPrimary">
+                  <span className="font-mono font-semibold text-foreground">
                     {validationResult.file_name}
                   </span>
                 </div>
@@ -299,7 +299,7 @@ export function Step4EmployeeImport({
                       size="sm"
                       onClick={() => void handleDownloadErrors()}
                       disabled={downloadErrorReport.isPending}
-                      className="border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 inline-flex items-center gap-1.5"
+                      className="border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15 inline-flex items-center gap-1.5"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       {downloadErrorReport.isPending
@@ -313,7 +313,7 @@ export function Step4EmployeeImport({
                     size="sm"
                     onClick={() => void handleCommitBatch()}
                     disabled={!canCommitBatch}
-                    className="bg-[#2A5BDB] text-white hover:bg-[#102C54] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {commitImport.isPending
                       ? "Committing Employees..."
@@ -329,13 +329,13 @@ export function Step4EmployeeImport({
                 tabIndex={0}
                 role="region"
                 aria-labelledby={tableCaptionId}
-                className="max-h-96 overflow-auto rounded-small border border-appBorder"
+                className="max-h-96 overflow-auto rounded-small border border-border"
               >
                 <table className="w-full border-collapse text-left text-xs">
                   <caption id={tableCaptionId} className="sr-only">
                     Validated employee Excel import preview with masked sensitive identifiers
                   </caption>
-                  <thead className="sticky top-0 bg-[#102C54] text-white">
+                  <thead className="sticky top-0 bg-sidebar text-sidebar-foreground">
                     <tr>
                       <th scope="col" className="px-3 py-2 font-semibold">
                         Row
@@ -360,34 +360,34 @@ export function Step4EmployeeImport({
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-appBorder bg-white">
+                  <tbody className="divide-y divide-border bg-card">
                     {validationResult.preview_rows.map((row) => (
                       <tr
                         key={row.row_number}
-                        className={row.is_valid ? "hover:bg-[#F8F9FD]" : "bg-rose-50/40"}
+                        className={row.is_valid ? "hover:bg-muted" : "bg-destructive/10"}
                       >
                         <th
                           scope="row"
-                          className="px-3 py-2 font-mono font-semibold text-[#102C54]"
+                          className="px-3 py-2 font-mono font-semibold text-foreground"
                         >
                           {row.row_number}
                         </th>
                         <td className="px-3 py-2">
-                          <span className="block font-semibold text-textPrimary">
+                          <span className="block font-semibold text-foreground">
                             {row.full_name || "—"}
                           </span>
-                          <span className="block text-[11px] text-textSecondary">{row.email}</span>
+                          <span className="block text-[11px] text-muted-foreground">{row.email}</span>
                         </td>
-                        <td className="px-3 py-2 text-textSecondary">
+                        <td className="px-3 py-2 text-muted-foreground">
                           {row.department} • {row.job_title}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px] text-textSecondary">
+                        <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
                           {row.join_date}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px] text-textSecondary">
+                        <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
                           {row.cnic_masked || "—"}
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px] text-textSecondary">
+                        <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
                           {row.bank_account_masked || "—"}
                         </td>
                         <td className="px-3 py-2">
@@ -397,11 +397,11 @@ export function Step4EmployeeImport({
                             <div className="space-y-1">
                               <Badge
                                 variant="outline"
-                                className="border-rose-300 bg-rose-50 text-rose-700"
+                                className="border-destructive/30 bg-destructive/10 text-destructive"
                               >
                                 Error
                               </Badge>
-                              <p className="text-[11px] font-medium text-rose-700">
+                              <p className="text-[11px] font-medium text-destructive">
                                 {(row.errors ?? []).join("; ")}
                               </p>
                             </div>
@@ -426,7 +426,7 @@ export function Step4EmployeeImport({
           type="button"
           onClick={onSaveAndContinue}
           disabled={isSavingStep || !canManage}
-          className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-2"
+          className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-2"
         >
           {isSavingStep ? "Saving Step 4..." : "Save & Continue to Test & Launch"}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />

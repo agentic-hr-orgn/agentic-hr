@@ -96,23 +96,23 @@ export default function DashboardPage() {
   return (
     <div className="space-y-8">
       {/* Hero Banner */}
-      <div className="hero-section rounded-large p-6 md:p-8 text-white shadow-card">
+      <div className="hero-section rounded-large p-6 md:p-8 text-sidebar-foreground shadow-card">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant="warning"
-                className="bg-amber-400/20 text-amber-200 border-amber-300/30"
+                className="bg-warning text-warning-foreground border-warning"
               >
                 {PLATFORM_STAGE}
               </Badge>
-              <Badge variant="primary" className="bg-white/20 text-white border-white/30">
+              <Badge variant="primary" className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border">
                 USE_FAKE_INTEGRATIONS={String(useFakeIntegrations)}
               </Badge>
               {health && (
                 <Badge
                   variant="outline"
-                  className="bg-emerald-500/20 text-emerald-200 border-emerald-400/40"
+                  className="bg-success text-success-foreground border-success"
                 >
                   Backend API: {health.status}
                 </Badge>
@@ -121,7 +121,7 @@ export default function DashboardPage() {
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
               Agentic HR Core Platform
             </h1>
-            <p className="text-slate-200 max-w-2xl text-xs md:text-sm leading-relaxed">
+            <p className="text-sidebar-foreground/90 max-w-2xl text-xs md:text-sm leading-relaxed">
               Autonomous workforce platform for SMEs. Decoupled Next.js 16 frontend, FastAPI
               backend, multi-tenant Postgres with Row-Level Security, and least-privilege Google
               Workspace connectors.
@@ -132,7 +132,7 @@ export default function DashboardPage() {
               variant="primary"
               onClick={handleTestEmail}
               disabled={isSending}
-              className="bg-white text-navy hover:bg-slate-100 font-semibold shadow-button text-xs md:text-sm whitespace-nowrap shrink-0"
+              className="bg-card text-foreground hover:bg-muted font-semibold shadow-button text-xs md:text-sm whitespace-nowrap shrink-0"
             >
               <Mail className="h-4 w-4 mr-2 text-primary shrink-0" />
               {isSending ? "Simulating..." : "Test Fake Email"}
@@ -143,12 +143,12 @@ export default function DashboardPage() {
 
       {/* Live Backend Telemetry or Standby Banner */}
       {health ? (
-        <Card className="border-emerald-200 bg-emerald-50/30">
+        <Card className="border-success/30 bg-success/10">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-emerald-600 animate-pulse" />
-                <CardTitle className="text-sm font-bold text-textPrimary">
+                <Activity className="h-4 w-4 text-success animate-pulse" />
+                <CardTitle className="text-sm font-bold text-foreground">
                   Live Backend Health Telemetry (TanStack Query + OpenAPI Client)
                 </CardTitle>
               </div>
@@ -161,25 +161,25 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-              <div className="p-2.5 rounded-small bg-white border border-emerald-200">
-                <span className="text-textSecondary block text-[10px]">Database</span>
-                <span className="font-semibold text-textPrimary">
+              <div className="p-2.5 rounded-small bg-card border border-success/30">
+                <span className="text-muted-foreground block text-[10px]">Database</span>
+                <span className="font-semibold text-foreground">
                   {health.database_connected ? "Postgres 16 + pgvector" : "Disconnected"}
                 </span>
               </div>
-              <div className="p-2.5 rounded-small bg-white border border-emerald-200">
-                <span className="text-textSecondary block text-[10px]">Environment</span>
-                <span className="font-semibold text-textPrimary capitalize">
+              <div className="p-2.5 rounded-small bg-card border border-success/30">
+                <span className="text-muted-foreground block text-[10px]">Environment</span>
+                <span className="font-semibold text-foreground capitalize">
                   {health.environment}
                 </span>
               </div>
-              <div className="p-2.5 rounded-small bg-white border border-emerald-200">
-                <span className="text-textSecondary block text-[10px]">Strong Model</span>
-                <span className="font-semibold text-textPrimary">{health.models?.strong}</span>
+              <div className="p-2.5 rounded-small bg-card border border-success/30">
+                <span className="text-muted-foreground block text-[10px]">Strong Model</span>
+                <span className="font-semibold text-foreground">{health.models?.strong}</span>
               </div>
-              <div className="p-2.5 rounded-small bg-white border border-emerald-200">
-                <span className="text-textSecondary block text-[10px]">Fast Model</span>
-                <span className="font-semibold text-textPrimary">{health.models?.cheap}</span>
+              <div className="p-2.5 rounded-small bg-card border border-success/30">
+                <span className="text-muted-foreground block text-[10px]">Fast Model</span>
+                <span className="font-semibold text-foreground">{health.models?.cheap}</span>
               </div>
             </div>
           </CardContent>
@@ -197,9 +197,9 @@ export default function DashboardPage() {
         <Card
           className={
             emailOutcome.kind === "error"
-              ? "border-rose-300 bg-rose-50/70"
+              ? "border-destructive/30 bg-destructive/10"
               : emailOutcome.kind === "standby-simulator"
-                ? "border-amber-300 bg-amber-50/60"
+                ? "border-warning/30 bg-warning/10"
                 : "border-primary/40 bg-primary/5"
           }
         >
@@ -208,25 +208,25 @@ export default function DashboardPage() {
               <CardTitle
                 className={`text-sm font-semibold flex items-center gap-2 ${
                   emailOutcome.kind === "error"
-                    ? "text-rose-800"
+                    ? "text-destructive"
                     : emailOutcome.kind === "standby-simulator"
-                      ? "text-amber-900"
+                      ? "text-warning"
                       : "text-primary"
                 }`}
               >
                 {emailOutcome.kind === "error" ? (
                   <>
-                    <XCircle className="h-4 w-4 text-rose-600" />
+                    <XCircle className="h-4 w-4 text-destructive" />
                     Connector Email Error (HTTP {emailOutcome.status} · {emailOutcome.code})
                   </>
                 ) : emailOutcome.kind === "standby-simulator" ? (
                   <>
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    <AlertTriangle className="h-4 w-4 text-warning" />
                     Integration Verification Result (Standby Simulator — FastAPI Offline):
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 text-success" />
                     Integration Verification Result (Live FastAPI Connector):
                   </>
                 )}
@@ -252,12 +252,12 @@ export default function DashboardPage() {
             {emailOutcome.kind === "error" ? (
               <div
                 role="alert"
-                className="text-xs text-rose-900 bg-white border border-rose-200 p-3 rounded-small font-medium"
+                className="text-xs text-destructive bg-card border border-destructive/30 p-3 rounded-small font-medium"
               >
                 {emailOutcome.message}
               </div>
             ) : (
-              <pre className="text-xs bg-navy text-slate-100 p-4 rounded-small overflow-x-auto font-mono">
+              <pre className="text-xs bg-secondary text-foreground p-4 rounded-small overflow-x-auto font-mono">
                 {JSON.stringify(emailOutcome.payload, null, 2)}
               </pre>
             )}
@@ -269,99 +269,99 @@ export default function DashboardPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
         <Link
           href="/onboarding"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <Rocket className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Onboarding</p>
-            <p className="text-[10px] text-textSecondary mt-1">5-Step Wizard</p>
+            <p className="text-xs font-bold text-foreground leading-none">Onboarding</p>
+            <p className="text-[10px] text-muted-foreground mt-1">5-Step Wizard</p>
           </div>
         </Link>
 
         <Link
           href="/approvals"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <CheckCircle2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Approvals</p>
-            <p className="text-[10px] text-textSecondary mt-1">Human Gate</p>
+            <p className="text-xs font-bold text-foreground leading-none">Approvals</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Human Gate</p>
           </div>
         </Link>
 
         <Link
           href="/candidates"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <Users2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Candidates</p>
-            <p className="text-[10px] text-textSecondary mt-1">DocuVerify & Screener</p>
+            <p className="text-xs font-bold text-foreground leading-none">Candidates</p>
+            <p className="text-[10px] text-muted-foreground mt-1">DocuVerify & Screener</p>
           </div>
         </Link>
 
         <Link
           href="/assessments"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <TerminalSquare className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Assessments</p>
-            <p className="text-[10px] text-textSecondary mt-1">E2B Sandboxes</p>
+            <p className="text-xs font-bold text-foreground leading-none">Assessments</p>
+            <p className="text-[10px] text-muted-foreground mt-1">E2B Sandboxes</p>
           </div>
         </Link>
 
         <Link
           href="/policies"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <BookOpenCheck className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Policy Brain</p>
-            <p className="text-[10px] text-textSecondary mt-1">Bilingual RAG</p>
+            <p className="text-xs font-bold text-foreground leading-none">Policy Brain</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Bilingual RAG</p>
           </div>
         </Link>
 
         <Link
           href="/employees"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <FolderGit2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Directory</p>
-            <p className="text-[10px] text-textSecondary mt-1">Sheets Synced</p>
+            <p className="text-xs font-bold text-foreground leading-none">Directory</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Sheets Synced</p>
           </div>
         </Link>
 
         <Link
           href="/settings"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-appBorder bg-surface hover:border-primary/60 hover:shadow-sm transition-all"
+          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
             <Settings className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-textSecondary" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           <div>
-            <p className="text-xs font-bold text-textPrimary leading-none">Settings</p>
-            <p className="text-[10px] text-textSecondary mt-1">Tenant & Connectors</p>
+            <p className="text-xs font-bold text-foreground leading-none">Settings</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Tenant & Connectors</p>
           </div>
         </Link>
       </div>
@@ -371,13 +371,13 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-bold text-textPrimary">Frontend</CardTitle>
+              <CardTitle className="text-sm font-bold text-foreground">Frontend</CardTitle>
               <Layers className="h-4 w-4 text-primary" />
             </div>
             <CardDescription className="text-xs">Next.js 16 + TanStack Query</CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-1">
-            <p className="font-semibold text-textPrimary">React 18/19 + Zustand</p>
+          <CardContent className="text-xs text-muted-foreground space-y-1">
+            <p className="font-semibold text-foreground">React 18/19 + Zustand</p>
             <p>Theme: Navy Blue & Royal Blue</p>
             <p>Generated OpenAPI TypeScript Client</p>
           </CardContent>
@@ -386,13 +386,13 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-bold text-textPrimary">Backend API</CardTitle>
+              <CardTitle className="text-sm font-bold text-foreground">Backend API</CardTitle>
               <Cpu className="h-4 w-4 text-primary" />
             </div>
             <CardDescription className="text-xs">FastAPI & Python 3.13</CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-1">
-            <p className="font-semibold text-textPrimary">uv-managed virtualenv</p>
+          <CardContent className="text-xs text-muted-foreground space-y-1">
+            <p className="font-semibold text-foreground">uv-managed virtualenv</p>
             <p>Temporal Worker + Outbox Publisher</p>
             <p>13 FastMCP Guarded Tools</p>
           </CardContent>
@@ -401,15 +401,15 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-bold text-textPrimary">
+              <CardTitle className="text-sm font-bold text-foreground">
                 Database (ADR 002)
               </CardTitle>
               <Database className="h-4 w-4 text-primary" />
             </div>
             <CardDescription className="text-xs">PostgreSQL 16 + pgvector</CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-1">
-            <p className="font-semibold text-textPrimary">Row-Level Security (RLS)</p>
+          <CardContent className="text-xs text-muted-foreground space-y-1">
+            <p className="font-semibold text-foreground">Row-Level Security (RLS)</p>
             <p>Multi-tenant: every table has tenant_id</p>
             <p>Sheets is synced view (ADR 005)</p>
           </CardContent>
@@ -418,15 +418,15 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-bold text-textPrimary">OAuth (ADR 006)</CardTitle>
+              <CardTitle className="text-sm font-bold text-foreground">OAuth (ADR 006)</CardTitle>
               <ShieldCheck className="h-4 w-4 text-primary" />
             </div>
             <CardDescription className="text-xs">Least-Privilege Scopes</CardDescription>
           </CardHeader>
-          <CardContent className="text-xs text-textSecondary space-y-1">
-            <p className="font-semibold text-textPrimary">6 Gmail Test Users</p>
+          <CardContent className="text-xs text-muted-foreground space-y-1">
+            <p className="font-semibold text-foreground">6 Gmail Test Users</p>
             <p>gmail.send, drive.file, calendar</p>
-            <p className="text-red-600 font-medium">No inbox-reading scopes</p>
+            <p className="text-destructive font-medium">No inbox-reading scopes</p>
           </CardContent>
         </Card>
       </div>
@@ -434,10 +434,10 @@ export default function DashboardPage() {
       {/* 4 Agent Archetypes */}
       <div>
         <div className="mb-4">
-          <h2 className="text-base md:text-lg font-bold text-textPrimary">
+          <h2 className="text-base md:text-lg font-bold text-foreground">
             Core AI Workforce Archetypes
           </h2>
-          <p className="text-xs text-textSecondary">
+          <p className="text-xs text-muted-foreground">
             Four specialized agents coordinated by the Agentic HR platform (ADR 007 4-tier routing).
           </p>
         </div>
@@ -456,8 +456,8 @@ export default function DashboardPage() {
                 Extracts and validates data from scanned CVs and IDs using Docling OCR.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary">
-              <p className="font-semibold text-textPrimary">Route: cheap / private (PII)</p>
+            <CardContent className="text-xs text-muted-foreground">
+              <p className="font-semibold text-foreground">Route: cheap / private (PII)</p>
               <p>Supports low-quality PDFs and Urdu/English docs.</p>
             </CardContent>
           </Card>
@@ -475,8 +475,8 @@ export default function DashboardPage() {
                 Scores candidate profiles from 0-100 against job rubrics with rubric explanations.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary">
-              <p className="font-semibold text-textPrimary">Route: cheap / strong</p>
+            <CardContent className="text-xs text-muted-foreground">
+              <p className="font-semibold text-foreground">Route: cheap / strong</p>
               <p>Generates structured scorecard and hiring recommendations.</p>
             </CardContent>
           </Card>
@@ -494,8 +494,8 @@ export default function DashboardPage() {
                 Executes candidate code tests safely inside isolated E2B sandboxes.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary">
-              <p className="font-semibold text-textPrimary">Sandbox: E2B Firewalled</p>
+            <CardContent className="text-xs text-muted-foreground">
+              <p className="font-semibold text-foreground">Sandbox: E2B Firewalled</p>
               <p>Automated test suite execution and benchmark logging.</p>
             </CardContent>
           </Card>
@@ -513,8 +513,8 @@ export default function DashboardPage() {
                 Answers company policy and leave inquiries in English and Urdu.
               </CardDescription>
             </CardHeader>
-            <CardContent className="text-xs text-textSecondary">
-              <p className="font-semibold text-textPrimary">Route: strong / reasoning</p>
+            <CardContent className="text-xs text-muted-foreground">
+              <p className="font-semibold text-foreground">Route: strong / reasoning</p>
               <p>Embeddings: Multilingual (Urdu + English).</p>
             </CardContent>
           </Card>
@@ -542,41 +542,41 @@ export default function DashboardPage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-            <div className="p-3 bg-appBg rounded-small border border-appBorder">
-              <span className="text-textSecondary block">Total Employees</span>
-              <span className="text-base font-bold text-textPrimary">
+            <div className="p-3 bg-background rounded-small border border-border">
+              <span className="text-muted-foreground block">Total Employees</span>
+              <span className="text-base font-bold text-foreground">
                 {hasLiveCounts ? readiness!.counts.employees : 40}
               </span>
-              <span className="text-[10px] text-textSecondary block">
+              <span className="text-[10px] text-muted-foreground block">
                 {hasLiveCounts
                   ? "PostgreSQL Active & Invited"
                   : "HR(5), Eng(15), Sales(10), Ops(10)"}
               </span>
             </div>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder">
-              <span className="text-textSecondary block">Departments</span>
-              <span className="text-base font-bold text-textPrimary">
+            <div className="p-3 bg-background rounded-small border border-border">
+              <span className="text-muted-foreground block">Departments</span>
+              <span className="text-base font-bold text-foreground">
                 {hasLiveCounts ? readiness!.counts.departments : 4}
               </span>
-              <span className="text-[10px] text-textSecondary block">
+              <span className="text-[10px] text-muted-foreground block">
                 {hasLiveCounts ? "Tenant Org Structure" : "HR, Engineering, Sales, Ops"}
               </span>
             </div>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder">
-              <span className="text-textSecondary block">Policy Documents</span>
-              <span className="text-base font-bold text-textPrimary">
+            <div className="p-3 bg-background rounded-small border border-border">
+              <span className="text-muted-foreground block">Policy Documents</span>
+              <span className="text-base font-bold text-foreground">
                 {hasLiveCounts ? `${readiness!.counts.policies} Uploaded` : "6 Policies"}
               </span>
-              <span className="text-[10px] text-textSecondary block">
+              <span className="text-[10px] text-muted-foreground block">
                 English & Urdu Leave, Code of Conduct
               </span>
             </div>
-            <div className="p-3 bg-appBg rounded-small border border-appBorder">
-              <span className="text-textSecondary block">Google Connectors</span>
-              <span className="text-base font-bold text-textPrimary">
+            <div className="p-3 bg-background rounded-small border border-border">
+              <span className="text-muted-foreground block">Google Connectors</span>
+              <span className="text-base font-bold text-foreground">
                 {hasLiveCounts ? `${readiness!.counts.connectors} Connected` : "6 Accounts"}
               </span>
-              <span className="text-[10px] text-textSecondary block">
+              <span className="text-[10px] text-muted-foreground block">
                 Least-Privilege Scopes (ADR 006)
               </span>
             </div>

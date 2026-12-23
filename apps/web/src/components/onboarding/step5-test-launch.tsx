@@ -125,17 +125,17 @@ export function Step5TestLaunch({
       {(errorMessage || liveReadinessError) && (
         <div
           role="alert"
-          className="flex items-center justify-between rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center justify-between rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span className="font-medium">{errorMessage || liveReadinessError}</span>
           </div>
           {errorMessage && (
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="font-bold text-rose-700 hover:text-rose-900 px-1"
+              className="font-bold text-destructive hover:text-destructive px-1"
               aria-label="Dismiss error"
             >
               &times;
@@ -149,16 +149,16 @@ export function Step5TestLaunch({
         <div
           role="status"
           aria-live="polite"
-          className="rounded-medium border border-emerald-200 bg-emerald-50 p-5 shadow-sm"
+          className="rounded-medium border border-success/30 bg-success/10 p-5 shadow-sm"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" aria-hidden="true" />
-                <h3 className="text-base font-bold text-[#102C54]">Workspace is Live</h3>
+                <CheckCircle2 className="h-5 w-5 text-success shrink-0" aria-hidden="true" />
+                <h3 className="text-base font-bold text-foreground">Workspace is Live</h3>
                 <Badge variant="success">Launched</Badge>
               </div>
-              <p className="text-xs text-emerald-900">
+              <p className="text-xs text-success">
                 Launched at <span className="font-semibold">{formatPKT(launchedAtDisplay)}</span>.
                 {launchResult && (
                   <>
@@ -173,7 +173,7 @@ export function Step5TestLaunch({
             </div>
             <Link
               href="/employees"
-              className="inline-flex items-center gap-2 rounded-small bg-[#102C54] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A5BDB] transition-colors shrink-0"
+              className="inline-flex items-center gap-2 rounded-small bg-sidebar px-4 py-2 text-xs font-semibold text-sidebar-foreground hover:bg-primary hover:text-primary-foreground transition-colors shrink-0"
             >
               <Users2 className="h-4 w-4" aria-hidden="true" />
               Open Employee Directory
@@ -183,14 +183,14 @@ export function Step5TestLaunch({
         </div>
       )}
 
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Step 5 — Readiness Checklist &amp; Workspace Launch
               </CardTitle>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 All four deterministic readiness gates must be green before launching your tenant
                 workspace and sending onboarding invitations.
               </CardDescription>
@@ -216,7 +216,7 @@ export function Step5TestLaunch({
           {isLoading ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 animate-pulse" aria-busy="true">
               {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="h-24 rounded-small bg-slate-100" />
+                <div key={idx} className="h-24 rounded-small bg-muted" />
               ))}
             </div>
           ) : (
@@ -226,26 +226,26 @@ export function Step5TestLaunch({
                   key={item.key}
                   className={`flex flex-col justify-between gap-3 rounded-small border p-4 ${
                     item.ok
-                      ? "border-emerald-200 bg-emerald-50/70"
-                      : "border-amber-200 bg-amber-50/80"
+                      ? "border-success/30 bg-success/10"
+                      : "border-warning/30 bg-warning/10"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5">
                       {item.ok ? (
                         <CheckCircle2
-                          className="mt-0.5 h-5 w-5 text-emerald-600 shrink-0"
+                          className="mt-0.5 h-5 w-5 text-success shrink-0"
                           aria-hidden="true"
                         />
                       ) : (
                         <AlertTriangle
-                          className="mt-0.5 h-5 w-5 text-amber-600 shrink-0"
+                          className="mt-0.5 h-5 w-5 text-warning shrink-0"
                           aria-hidden="true"
                         />
                       )}
                       <div>
-                        <p className="text-xs font-bold text-[#102C54]">{item.label}</p>
-                        <p className="mt-0.5 text-[11px] text-textSecondary">{item.detail}</p>
+                        <p className="text-xs font-bold text-foreground">{item.label}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">{item.detail}</p>
                       </div>
                     </div>
                     <Badge variant={item.ok ? "success" : "warning"}>
@@ -258,7 +258,7 @@ export function Step5TestLaunch({
                       <button
                         type="button"
                         onClick={() => onNavigateToStep(item.targetStep)}
-                        className="text-[11px] font-semibold text-[#2A5BDB] hover:underline"
+                        className="text-[11px] font-semibold text-primary hover:underline"
                       >
                         Fix in Step {item.targetStep} &rarr;
                       </button>
@@ -270,23 +270,23 @@ export function Step5TestLaunch({
           )}
 
           {/* Go-Live CTA Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-medium border border-appBorder bg-[#F8F9FD] p-4">
-            <div className="text-xs text-textSecondary">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-medium border border-border bg-background p-4">
+            <div className="text-xs text-muted-foreground">
               {isAlreadyLive ? (
-                <span className="font-semibold text-emerald-800">
+                <span className="font-semibold text-success">
                   Workspace launch has already been completed for this tenant.
                 </span>
               ) : canGoLive ? (
-                <span className="font-semibold text-emerald-800">
+                <span className="font-semibold text-success">
                   All readiness checks passed. Ready to launch workspace and invite employees.
                 </span>
               ) : (
-                <span className="font-medium text-amber-900">
+                <span className="font-medium text-warning">
                   Complete all 4 checklist items above to enable Go Live.
                 </span>
               )}
               {!canLaunchRole && (
-                <span className="mt-1 block text-[11px] text-rose-700">
+                <span className="mt-1 block text-[11px] text-destructive">
                   Only Owner or HR Head roles can execute Go Live.
                 </span>
               )}
@@ -296,7 +296,7 @@ export function Step5TestLaunch({
               type="button"
               onClick={() => void handleGoLive()}
               disabled={!canGoLive || !canLaunchRole || isAlreadyLive || launchWorkspace.isPending}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
             >
               <Rocket className="h-4 w-4" aria-hidden="true" />
               {launchWorkspace.isPending

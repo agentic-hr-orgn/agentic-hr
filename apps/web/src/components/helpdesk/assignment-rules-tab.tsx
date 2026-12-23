@@ -77,12 +77,12 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
   };
 
   return (
-    <tr className="border-b border-appBorder/70 last:border-b-0">
+    <tr className="border-b border-border/70 last:border-b-0">
       <td className="py-3 pr-3 align-top">
-        <p className="text-xs font-bold text-[#102C54]">{categoryLabel}</p>
-        <p className="font-mono text-[10px] text-textSecondary">{rule.category}</p>
+        <p className="text-xs font-bold text-foreground">{categoryLabel}</p>
+        <p className="font-mono text-[10px] text-muted-foreground">{rule.category}</p>
         {rowError && (
-          <p role="alert" className="mt-1 flex items-center gap-1 text-[11px] text-rose-700">
+          <p role="alert" className="mt-1 flex items-center gap-1 text-[11px] text-destructive">
             <XCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>{rowError}</span>
           </p>
@@ -95,7 +95,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           value={role}
           onChange={(e) => setRole(e.target.value as AssigneeRole)}
           disabled={isOffline}
-          className="w-full rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+          className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
         >
           {ASSIGNEE_ROLES.map((r) => (
             <option key={r} value={r}>
@@ -111,7 +111,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           value={assigneeUserId}
           onChange={(e) => setAssigneeUserId(e.target.value)}
           disabled={isOffline}
-          className="w-full rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+          className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
         >
           <option value="">Fallback to Role</option>
           {staffOptions.map((emp) => (
@@ -131,7 +131,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           value={slaHours}
           onChange={(e) => setSlaHours(Number(e.target.value) || 0)}
           disabled={isOffline}
-          className="w-20 rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
         />
       </td>
 
@@ -144,7 +144,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           value={reminderBeforeHours}
           onChange={(e) => setReminderBeforeHours(Number(e.target.value) || 0)}
           disabled={isOffline}
-          className="w-20 rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
         />
       </td>
 
@@ -157,7 +157,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           value={reopenDays}
           onChange={(e) => setReopenDays(Number(e.target.value) || 0)}
           disabled={isOffline}
-          className="w-20 rounded-small border border-appBorder bg-white px-2 py-1.5 text-xs text-[#102C54]"
+          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
         />
       </td>
 
@@ -168,7 +168,7 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
           disabled={updateRule.isPending || isOffline}
           onClick={() => void handleSave()}
           aria-label={`Save ${categoryLabel} rule`}
-          className="h-7 px-2.5 text-xs bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1"
+          className="h-7 px-2.5 text-xs bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1"
         >
           <Save className="h-3 w-3" aria-hidden="true" />
           {updateRule.isPending ? "Saving..." : "Save"}
@@ -192,12 +192,12 @@ export function AssignmentRulesTab({
   isOffline,
 }: AssignmentRulesTabProps) {
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Settings2 className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+          <Settings2 className="h-4 w-4 text-primary" aria-hidden="true" />
           <div>
-            <CardTitle className="text-base text-[#102C54]">
+            <CardTitle className="text-base text-foreground">
               Category Routing &amp; SLA Rules
             </CardTitle>
             <CardDescription className="text-xs">
@@ -210,18 +210,18 @@ export function AssignmentRulesTab({
 
       <CardContent>
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             Loading category routing rules...
           </p>
         ) : rules.length === 0 ? (
-          <p className="py-8 text-center text-xs text-textSecondary">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             No assignment rules configured yet.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-appBorder text-[11px] font-semibold uppercase tracking-wide text-textSecondary">
+                <tr className="border-b border-border text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="py-2 pr-3">Category</th>
                   <th className="py-2 pr-2">Default Role</th>
                   <th className="py-2 pr-2">Default Assignee</th>

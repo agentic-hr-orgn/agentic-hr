@@ -11,11 +11,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
 
   return (
-    <div className="flex min-h-screen bg-appBg text-textPrimary">
+    <div className="flex min-h-screen bg-background text-foreground">
       {/* Mobile backdrop */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-navy/60 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 bg-sidebar/60 backdrop-blur-sm md:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />

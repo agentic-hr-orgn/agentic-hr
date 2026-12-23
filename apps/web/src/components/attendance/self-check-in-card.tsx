@@ -49,12 +49,12 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
   };
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Clock className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-            <span className="text-sm font-bold text-[#102C54]">
+            <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span className="text-sm font-bold text-foreground">
               Today&apos;s Self Check-In &mdash; {todayData.today_date} (PKT)
             </span>
             <AttendanceStatusBadge status={record?.status} />
@@ -65,18 +65,18 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
               </Badge>
             )}
           </div>
-          <p className="text-xs text-textSecondary">
+          <p className="text-xs text-muted-foreground">
             {hasCheckedIn ? (
               <>
                 Checked in at{" "}
-                <span className="font-semibold text-[#102C54]">
+                <span className="font-semibold text-foreground">
                   {formatPKT(record?.check_in_at)}
                 </span>
                 {hasCheckedOut && record?.check_out_at ? (
                   <>
                     {" "}
                     &bull; Checked out at{" "}
-                    <span className="font-semibold text-[#102C54]">
+                    <span className="font-semibold text-foreground">
                       {formatPKT(record.check_out_at)}
                     </span>
                   </>
@@ -94,7 +94,7 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
               type="button"
               disabled={checkInMutation.isPending || isLocked || isOffline}
               onClick={() => void handleAction("check_in")}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5 text-xs"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
               {checkInMutation.isPending ? "Checking In..." : "Check In"}
@@ -105,13 +105,13 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
               variant="outline"
               disabled={checkInMutation.isPending || isLocked || isOffline}
               onClick={() => void handleAction("check_out")}
-              className="border-[#102C54] text-[#102C54] hover:bg-[#F8F9FD] inline-flex items-center gap-1.5 text-xs"
+              className="border-foreground text-foreground hover:bg-muted inline-flex items-center gap-1.5 text-xs"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               {checkInMutation.isPending ? "Checking Out..." : "Check Out"}
             </Button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-small border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+            <span className="inline-flex items-center gap-1.5 rounded-small border border-success/30 bg-success/10 px-3 py-1.5 text-xs font-semibold text-success">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               Day Completed
             </span>

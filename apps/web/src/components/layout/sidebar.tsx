@@ -103,27 +103,27 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   return (
     <aside
-      className={`fixed top-0 bottom-0 left-0 z-50 flex h-full w-64 flex-col justify-between border-r border-navy-light bg-navy text-white transition-transform duration-200 ease-in-out md:translate-x-0 ${
+      className={`fixed top-0 bottom-0 left-0 z-50 flex h-full w-64 flex-col justify-between border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-transform duration-200 ease-in-out md:translate-x-0 ${
         activeIsOpen ? "translate-x-0" : "-translate-x-full"
       }`}
     >
       <div>
         {/* Brand & Mobile Close */}
-        <div className="flex items-center justify-between border-b border-navy-light/40 px-6 py-5">
+        <div className="flex items-center justify-between border-b border-sidebar-border/40 px-6 py-5">
           <Link href="/" className="flex items-center gap-3" onClick={handleClose}>
-            <div className="flex h-10 w-10 items-center justify-center rounded-medium bg-primary text-lg font-bold text-white shadow-button">
+            <div className="flex h-10 w-10 items-center justify-center rounded-medium bg-primary text-lg font-bold text-primary-foreground shadow-button">
               A
             </div>
             <div>
-              <h1 className="text-base font-bold leading-tight tracking-tight text-white">
+              <h1 className="text-base font-bold leading-tight tracking-tight text-sidebar-foreground">
                 Agentic HR
               </h1>
-              <span className="text-xs font-medium text-slate-300">Core Platform V1</span>
+              <span className="text-xs font-medium text-sidebar-foreground/80">Core Platform V1</span>
             </div>
           </Link>
           <button
             onClick={handleClose}
-            className="rounded-small p-1 text-slate-300 hover:bg-navy-light hover:text-white md:hidden"
+            className="rounded-small p-1 text-sidebar-foreground/80 hover:bg-sidebar-border hover:text-sidebar-foreground md:hidden"
             aria-label="Close sidebar"
           >
             <X className="h-5 w-5" />
@@ -131,9 +131,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         </div>
 
         {/* Integration Status (ADR 006) */}
-        <div className="border-b border-navy-light/30 bg-navy-dark/40 px-6 py-3">
+        <div className="border-b border-sidebar-border/30 bg-sidebar px-6 py-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-300">Integrations:</span>
+            <span className="text-xs text-sidebar-foreground/80">Integrations:</span>
             <Badge
               variant={useFakeIntegrations ? "warning" : "success"}
               className="text-[10px] font-bold uppercase tracking-wider"
@@ -159,8 +159,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                 onClick={handleClose}
                 className={`flex items-center justify-between rounded-small px-3 py-2.5 text-sm font-medium transition-all ${
                   isActive
-                    ? "bg-primary text-white shadow-button"
-                    : "text-slate-200 hover:bg-navy-light hover:text-white"
+                    ? "bg-primary text-primary-foreground shadow-button"
+                    : "text-sidebar-foreground/90 hover:bg-sidebar-border hover:text-sidebar-foreground"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -170,7 +170,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                 {item.badge && (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                      isActive ? "bg-white/20 text-white" : "bg-navy-light text-slate-300"
+                      isActive ? "bg-primary-foreground/15 text-primary-foreground" : "bg-sidebar-border text-sidebar-foreground/80"
                     }`}
                   >
                     {item.badge}
@@ -183,18 +183,18 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
       </div>
 
       {/* Footer Info: Dynamic Tenancy & Role Context */}
-      <div className="border-t border-navy-light/40 bg-navy-dark/60 p-4 text-xs text-slate-400">
+      <div className="border-t border-sidebar-border/40 bg-sidebar p-4 text-xs text-sidebar-foreground/75">
         <div className="mb-1 flex items-center justify-between">
           <div className="flex items-center gap-1.5 overflow-hidden">
             <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-slate-200 truncate">{tenantLabel}</span>
+            <span className="font-semibold text-sidebar-foreground/90 truncate">{tenantLabel}</span>
           </div>
-          <span className="rounded bg-navy-light px-1.5 py-0.5 text-[10px] font-bold text-amber-300 uppercase tracking-wider">
+          <span className="rounded bg-sidebar-border px-1.5 py-0.5 text-[10px] font-bold text-sidebar-foreground uppercase tracking-wider">
             {userRole}
           </span>
         </div>
-        <div className="flex items-center gap-1 mt-1 text-[11px] text-slate-400">
-          <ShieldAlert className="h-3 w-3 text-emerald-400" />
+        <div className="flex items-center gap-1 mt-1 text-[11px] text-sidebar-foreground/75">
+          <ShieldAlert className="h-3 w-3 text-sidebar-foreground/80" />
           <span>
             {currentUser ? (currentUser.is_hr_head ? "HR Head" : "Staff") : "Syncing session..."}
             {currentUser?.is_payroll_admin ? " • Payroll Admin" : ""}

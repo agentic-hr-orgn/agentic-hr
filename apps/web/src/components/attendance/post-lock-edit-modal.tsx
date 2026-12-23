@@ -105,7 +105,7 @@ export function PostLockEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#102C54]/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/50 p-4 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -114,18 +114,18 @@ export function PostLockEditModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain rounded-medium border border-appBorder bg-white shadow-xl"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain rounded-medium border border-border bg-card shadow-xl"
       >
-        <div className="flex items-center justify-between border-b border-appBorder bg-[#F8F9FD] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-border bg-background px-5 py-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-small bg-amber-100 text-amber-800">
+            <div className="flex h-8 w-8 items-center justify-center rounded-small bg-warning/15 text-warning">
               <Lock className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-bold text-[#102C54]">
+              <h2 id={titleId} className="text-base font-bold text-foreground">
                 Request Post-Lock Edit ({yearMonth})
               </h2>
-              <p className="text-[11px] text-textSecondary">
+              <p className="text-[11px] text-muted-foreground">
                 Creates a Stage 2 governance approval (`attendance.post_lock_edit`) with audit diff.
               </p>
             </div>
@@ -134,7 +134,7 @@ export function PostLockEditModal({
             type="button"
             onClick={onClose}
             aria-label="Close post-lock edit modal"
-            className="rounded-small p-1.5 text-textSecondary hover:bg-slate-200/70 hover:text-[#102C54]"
+            className="rounded-small p-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -144,15 +144,15 @@ export function PostLockEditModal({
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900"
+              className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive"
             >
-              <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
               <span className="font-medium">{errorMessage}</span>
             </div>
           )}
 
           <div>
-            <label htmlFor={empSelectId} className="block font-semibold text-[#102C54] mb-1">
+            <label htmlFor={empSelectId} className="block font-semibold text-foreground mb-1">
               Employee
             </label>
             <select
@@ -160,7 +160,7 @@ export function PostLockEditModal({
               value={employeeId}
               onChange={(e) => setEmployeeId(e.target.value)}
               required
-              className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+              className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
             >
               {employees.map((emp) => (
                 <option key={emp.employee_id} value={emp.employee_id}>
@@ -172,7 +172,7 @@ export function PostLockEditModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={dateInputId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={dateInputId} className="block font-semibold text-foreground mb-1">
                 Attendance Date
               </label>
               <input
@@ -183,19 +183,19 @@ export function PostLockEditModal({
                 value={attendanceDate}
                 onChange={(e) => setAttendanceDate(e.target.value)}
                 required
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
               />
             </div>
 
             <div>
-              <label htmlFor={statusSelectId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={statusSelectId} className="block font-semibold text-foreground mb-1">
                 Corrected Status
               </label>
               <select
                 id={statusSelectId}
                 value={newStatus}
                 onChange={(e) => setNewStatus(e.target.value as AttendanceStatusOption)}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
               >
                 {ATTENDANCE_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -208,14 +208,14 @@ export function PostLockEditModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={approverRoleId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={approverRoleId} className="block font-semibold text-foreground mb-1">
                 Approver Gate
               </label>
               <select
                 id={approverRoleId}
                 value={approverRole}
                 onChange={(e) => setApproverRole(e.target.value as "hr_head" | "owner")}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
               >
                 <option value="hr_head">HR Head Approval</option>
                 <option value="owner">Owner Approval</option>
@@ -223,7 +223,7 @@ export function PostLockEditModal({
             </div>
 
             <div>
-              <label htmlFor={notesInputId} className="block font-semibold text-[#102C54] mb-1">
+              <label htmlFor={notesInputId} className="block font-semibold text-foreground mb-1">
                 Updated Notes (Optional)
               </label>
               <input
@@ -232,13 +232,13 @@ export function PostLockEditModal({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="e.g. Retroactive correction"
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor={reasonInputId} className="block font-semibold text-[#102C54] mb-1">
+            <label htmlFor={reasonInputId} className="block font-semibold text-foreground mb-1">
               Justification Reason
             </label>
             <textarea
@@ -249,18 +249,18 @@ export function PostLockEditModal({
               required
               minLength={3}
               placeholder="Explain why a payroll-locked date requires modification..."
-              className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+              className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-appBorder">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={requestEdit.isPending || isOffline}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
               {requestEdit.isPending ? "Submitting..." : "Submit Post-Lock Request"}

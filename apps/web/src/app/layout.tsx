@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
+import { dark } from "@clerk/themes";
+import { ThemeProvider } from "@/components/theme/theme-provider";
+import { THEME_COOKIE_NAME, parseThemeCookie, resolveClerkPublishableKey } from "@/lib/theme";
+import { CLERK_THEME_VARIABLES } from "@/lib/theme-constants";
 import { QueryProvider } from "@/providers/query-provider";
 import "./globals.css";
 
@@ -9,37 +14,33 @@ export const metadata: Metadata = {
     "Agentic AI Workforce for SMEs featuring DocuVerify, Screener, Code Tester, and Policy Brain.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const clerkKey =
-    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
-    "pk_test_c2luY2VyZS1lc2NhcmdvdC05NTkuY2xlcmsuYWNjb3VudHMuZGV2JA";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const theme = parseThemeCookie(cookieStore.get(THEME_COOKIE_NAME)?.value);
+  const clerkKey = resolveClerkPublishableKey(process.env);
 
   return (
     <ClerkProvider
       publishableKey={clerkKey}
       appearance={{
-        variables: {
-          colorPrimary: "#2A5BDB",
-          colorText: "#0F172A",
-          colorTextSecondary: "#64748B",
-          colorBackground: "#FFFFFF",
-          colorInputBackground: "#FFFFFF",
-          borderRadius: "0.5rem",
-        },
+        baseTheme: theme === "dark" ? dark : undefined,
+        variables: CLERK_THEME_VARIABLES[theme],
         elements: {
-          card: "shadow-card border border-appBorder rounded-medium",
+          card: "shadow-card border border-border rounded-medium bg-card text-card-foreground",
           formFieldInput:
-            "border border-appBorder focus:border-primary focus:ring-1 focus:ring-primary",
+            "border border-input bg-card text-foreground focus:border-primary focus:ring-1 focus:ring-ring",
           formButtonPrimary:
-            "bg-primary hover:bg-primary-hover text-white font-semibold transition-all shadow-button",
+            "bg-primary hover:bg-primary-hover text-primary-foreground font-semibold transition-all shadow-button",
           organizationSwitcherTrigger:
-            "border border-appBorder rounded-medium px-3 py-1.5 hover:bg-surface-hover text-textPrimary text-xs font-semibold shadow-xs",
+            "border border-border rounded-medium px-3 py-1.5 hover:bg-accent text-foreground text-xs font-semibold shadow-sm",
         },
       }}
     >
-      <html lang="en">
-        <body className="min-h-screen bg-appBg font-sans antialiased text-textPrimary">
-          <QueryProvider>{children}</QueryProvider>
+      <html lang="en" data-theme={theme}>
+        <body className="min-h-screen bg-background font-sans antialiased text-foreground">
+          <ThemeProvider initialTheme={theme}>
+            <QueryProvider>{children}</QueryProvider>
+          </ThemeProvider>
         </body>
       </html>
     </ClerkProvider>

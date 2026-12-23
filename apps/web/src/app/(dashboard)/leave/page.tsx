@@ -138,26 +138,26 @@ export default function LeaveWorkspacePage() {
   };
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-[#2A5BDB] flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-[#102C54] font-semibold">Leave Management</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Leave Management</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102C54] flex items-center gap-2">
-            <CalendarDays className="h-6 w-6 text-[#2A5BDB]" aria-hidden="true" />
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+            <CalendarDays className="h-6 w-6 text-primary" aria-hidden="true" />
             Leave Management &amp; AI Intake
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             Double-entry leave balances, bilingual AI intake, policy checks, and team approvals.
           </p>
         </div>
@@ -185,9 +185,9 @@ export default function LeaveWorkspacePage() {
       {liveHttpError && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span className="font-medium">{liveHttpError}</span>
         </div>
       )}
@@ -200,7 +200,7 @@ export default function LeaveWorkspacePage() {
       />
 
       {/* WAI-ARIA Tablist */}
-      <div className="border-b border-appBorder bg-white rounded-t-medium px-2">
+      <div className="border-b border-border bg-card rounded-t-medium px-2">
         <div
           role="tablist"
           aria-label="Leave workspace sections"
@@ -221,15 +221,15 @@ export default function LeaveWorkspacePage() {
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-[#2A5BDB] ${
+                className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-ring ${
                   selected
-                    ? "border-[#2A5BDB] text-[#102C54] font-bold"
-                    : "border-transparent text-textSecondary font-medium hover:text-[#102C54]"
+                    ? "border-primary text-foreground font-bold"
+                    : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                 }`}
               >
                 <span>{tab.label}</span>
                 {typeof tab.count === "number" && tab.count > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-[#2A5BDB]/10 px-2 py-0.5 text-[10px] font-bold text-[#102C54]">
+                  <span className="inline-flex items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-foreground">
                     {tab.count}
                   </span>
                 )}

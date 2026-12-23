@@ -72,11 +72,11 @@ export function ChatMessageBubble({
   if (isUser) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[82%] rounded-medium bg-[#2A5BDB] px-4 py-3 text-white shadow-sm">
+        <div className="max-w-[82%] rounded-medium bg-primary px-4 py-3 text-primary-foreground shadow-sm">
           <p dir="auto" className="text-xs leading-relaxed whitespace-pre-wrap">
             {message.content}
           </p>
-          <p className="mt-1.5 text-[10px] text-blue-100 text-right">
+          <p className="mt-1.5 text-[10px] text-primary-foreground/80 text-right">
             {formatPKT(message.created_at)}
           </p>
         </div>
@@ -126,10 +126,10 @@ export function ChatMessageBubble({
 
   return (
     <div className="flex justify-start">
-      <div className="w-full max-w-[90%] rounded-medium border border-appBorder bg-white px-4 py-3.5 text-[#102C54] shadow-sm space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-textSecondary">
+      <div className="w-full max-w-[90%] rounded-medium border border-border bg-card px-4 py-3.5 text-foreground shadow-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-[#102C54]">Policy Brain</span>
+            <span className="font-bold text-foreground">Policy Brain</span>
             <Badge variant="outline" className="text-[10px] uppercase">
               {message.language}
             </Badge>
@@ -143,25 +143,25 @@ export function ChatMessageBubble({
         </div>
 
         {isStreaming && !message.content && (
-          <p className="text-xs italic text-[#2A5BDB]" aria-live="polite">
+          <p className="text-xs italic text-primary" aria-live="polite">
             {streamingStatusText}
           </p>
         )}
 
         {(message.content || isStreaming) && (
-          <div dir="auto" className="text-xs leading-relaxed text-[#102C54] whitespace-pre-wrap">
+          <div dir="auto" className="text-xs leading-relaxed text-foreground whitespace-pre-wrap">
             {message.content}
             {isStreaming && (
               <span
                 aria-label="Streaming response"
-                className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-[#2A5BDB] align-middle"
+                className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-primary align-middle"
               />
             )}
           </div>
         )}
 
         {isStreaming && message.content && streamingNode && (
-          <p className="text-[10px] text-textSecondary">{streamingStatusText}</p>
+          <p className="text-[10px] text-muted-foreground">{streamingStatusText}</p>
         )}
 
         {message.tool_calls && message.tool_calls.length > 0 && (
@@ -171,13 +171,13 @@ export function ChatMessageBubble({
                 key={`${tc.tool_name}-${idx}`}
                 className={`inline-flex items-center gap-1 rounded-small border px-2 py-0.5 text-[10px] font-medium ${
                   tc.status === "denied"
-                    ? "border-amber-300 bg-amber-50 text-amber-900"
+                    ? "border-warning/30 bg-warning/10 text-warning"
                     : tc.status === "error"
-                      ? "border-rose-300 bg-rose-50 text-rose-900"
-                      : "border-appBorder bg-[#F8F9FD] text-[#102C54]"
+                      ? "border-destructive/30 bg-destructive/10 text-destructive"
+                      : "border-border bg-background text-foreground"
                 }`}
               >
-                <Wrench className="h-3 w-3 text-[#2A5BDB]" aria-hidden="true" />
+                <Wrench className="h-3 w-3 text-primary" aria-hidden="true" />
                 {tc.tool_name} ({tc.status})
               </span>
             ))}
@@ -189,10 +189,10 @@ export function ChatMessageBubble({
         {(message.abstained || message.ticket_id) && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-small border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-950"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-small border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
           >
             <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+              <AlertCircle className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
               <span>
                 {message.abstained
                   ? "No verified policy clause covered this question. Escalated to HR."
@@ -202,7 +202,7 @@ export function ChatMessageBubble({
             {message.ticket_number && (
               <Link
                 href={ticketHref}
-                className="inline-flex items-center gap-1 rounded-full border border-[#2A5BDB]/40 bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#2A5BDB] hover:bg-blue-50"
+                className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-card px-2.5 py-0.5 text-[11px] font-bold text-primary hover:bg-info/10"
               >
                 <TicketIcon className="h-3 w-3" aria-hidden="true" />
                 {message.ticket_number}
@@ -212,14 +212,14 @@ export function ChatMessageBubble({
         )}
 
         {handoffRoot && (
-          <div className="rounded-small border border-[#2A5BDB]/30 bg-blue-50/50 p-3 space-y-2 text-xs">
+          <div className="rounded-small border border-primary/30 bg-info/10 p-3 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-[#102C54] inline-flex items-center gap-1.5">
-                <CalendarPlus className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+              <span className="font-bold text-foreground inline-flex items-center gap-1.5">
+                <CalendarPlus className="h-4 w-4 text-primary" aria-hidden="true" />
                 Leave Request Handoff
               </span>
               {handoffStatus && (
-                <Badge variant="outline" className="text-[10px] bg-white">
+                <Badge variant="outline" className="text-[10px] bg-card">
                   {handoffStatus === "ready_to_confirm"
                     ? "Ready to Confirm"
                     : handoffStatus === "needs_clarification"
@@ -230,12 +230,12 @@ export function ChatMessageBubble({
             </div>
 
             {handoffStatus === "needs_clarification" && clarifyingQuestion && (
-              <p dir="auto" className="text-amber-900 font-medium">
+              <p dir="auto" className="text-warning font-medium">
                 {clarifyingQuestion}
               </p>
             )}
 
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#102C54]">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-foreground">
               {leaveTypeLabel && (
                 <span>
                   Type: <strong>{leaveTypeLabel}</strong>
@@ -265,7 +265,7 @@ export function ChatMessageBubble({
             <div>
               <Link
                 href={prefillUrl}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2A5BDB] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
               >
                 Continue in Leave Workspace
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -275,7 +275,7 @@ export function ChatMessageBubble({
         )}
 
         {!isStreaming && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-appBorder/60 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
             <div className="flex items-center gap-1.5">
               <Button
                 type="button"
@@ -287,8 +287,8 @@ export function ChatMessageBubble({
                 onClick={() => onFeedback?.(message.id, "up")}
                 className={`h-7 px-2 text-[11px] inline-flex items-center gap-1 ${
                   currentRating === "up"
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-800"
-                    : "text-textSecondary"
+                    ? "border-success bg-success/10 text-success"
+                    : "text-muted-foreground"
                 }`}
               >
                 <ThumbsUp className="h-3 w-3" aria-hidden="true" />
@@ -307,8 +307,8 @@ export function ChatMessageBubble({
                 }}
                 className={`h-7 px-2 text-[11px] inline-flex items-center gap-1 ${
                   currentRating === "down"
-                    ? "border-rose-500 bg-rose-50 text-rose-800"
-                    : "text-textSecondary"
+                    ? "border-destructive bg-destructive/10 text-destructive"
+                    : "text-muted-foreground"
                 }`}
               >
                 <ThumbsDown className="h-3 w-3" aria-hidden="true" />
@@ -323,13 +323,13 @@ export function ChatMessageBubble({
                 size="sm"
                 disabled={isAskHrPending || isOffline || !onAskHr}
                 onClick={() => onAskHr?.(message.id)}
-                className="h-7 px-2.5 text-[11px] border-[#2A5BDB]/40 text-[#2A5BDB] hover:bg-blue-50 inline-flex items-center gap-1"
+                className="h-7 px-2.5 text-[11px] border-primary/40 text-primary hover:bg-info/10 inline-flex items-center gap-1"
               >
                 <HelpCircle className="h-3 w-3" aria-hidden="true" />
                 {isAskHrPending ? "Escalating..." : "Ask HR"}
               </Button>
             ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
                 HR Ticket Created
               </span>
@@ -340,7 +340,7 @@ export function ChatMessageBubble({
         {showDownComment && !isStreaming && onFeedback && (
           <form
             onSubmit={handleDownSubmit}
-            className="flex flex-wrap items-center gap-2 rounded-small border border-appBorder bg-[#F8F9FD] p-2"
+            className="flex flex-wrap items-center gap-2 rounded-small border border-border bg-background p-2"
           >
             <input
               type="text"
@@ -349,13 +349,13 @@ export function ChatMessageBubble({
               placeholder="What was missing or unclear? (optional)"
               value={downComment}
               onChange={(e) => setDownComment(e.target.value)}
-              className="flex-1 min-w-[180px] rounded-small border border-appBorder bg-white px-2.5 py-1 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none"
+              className="flex-1 min-w-[180px] rounded-small border border-border bg-card px-2.5 py-1 text-xs text-foreground focus:border-primary focus:outline-none"
             />
             <Button
               type="submit"
               size="sm"
               disabled={isFeedbackPending || isOffline}
-              className="h-7 px-2.5 text-[11px] bg-[#102C54] text-white hover:bg-[#2A5BDB]"
+              className="h-7 px-2.5 text-[11px] bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground"
             >
               Submit Feedback
             </Button>

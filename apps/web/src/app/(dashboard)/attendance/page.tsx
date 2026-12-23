@@ -83,26 +83,26 @@ export default function AttendanceWorkspacePage() {
   };
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-appBorder pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link
               href="/"
-              className="text-xs text-textSecondary hover:text-[#2A5BDB] flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1 font-medium transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Dashboard
             </Link>
-            <span className="text-textMuted text-xs">/</span>
-            <span className="text-xs text-[#102C54] font-semibold">Attendance</span>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-foreground font-semibold">Attendance</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#102C54] flex items-center gap-2">
-            <CalendarCheck2 className="h-6 w-6 text-[#2A5BDB]" aria-hidden="true" />
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+            <CalendarCheck2 className="h-6 w-6 text-primary" aria-hidden="true" />
             Attendance &amp; Payroll Month Lock
           </h1>
-          <p className="text-xs md:text-sm text-textSecondary">
+          <p className="text-xs md:text-sm text-muted-foreground">
             Daily self check-in, manager grid, two-phase Excel import, gap verification &amp;
             governed month locks.
           </p>
@@ -127,9 +127,9 @@ export default function AttendanceWorkspacePage() {
       {liveHttpError && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span className="font-medium">{liveHttpError}</span>
         </div>
       )}
@@ -141,17 +141,17 @@ export default function AttendanceWorkspacePage() {
 
       {/* Refinement 3: Plain Employee Read-Only Empty State when check-in is disabled */}
       {isHydrated && !canGrid && todayData && !todayData.check_in_enabled && (
-        <Card className="border border-appBorder bg-white shadow-sm">
-          <CardContent className="flex items-start gap-3 py-5 text-xs text-textSecondary">
-            <Info className="h-4 w-4 text-[#2A5BDB] shrink-0 mt-0.5" aria-hidden="true" />
+        <Card className="border border-border bg-card shadow-sm">
+          <CardContent className="flex items-start gap-3 py-5 text-xs text-muted-foreground">
+            <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1">
-              <p className="font-bold text-[#102C54]">
+              <p className="font-bold text-foreground">
                 Self Check-In is Disabled for This Organization
               </p>
               <p>
                 Daily attendance is recorded and maintained by your Manager or HR department. Check
                 your leave balances or submit time-off requests in{" "}
-                <Link href="/leave" className="font-semibold text-[#2A5BDB] hover:underline">
+                <Link href="/leave" className="font-semibold text-primary hover:underline">
                   Leave Management
                 </Link>
                 .
@@ -164,7 +164,7 @@ export default function AttendanceWorkspacePage() {
       {/* Role-Gated Manager / HR Workspace Tabs */}
       {visibleTabs.length > 0 && activeTabMeta && (
         <>
-          <div className="border-b border-appBorder bg-white rounded-t-medium px-2">
+          <div className="border-b border-border bg-card rounded-t-medium px-2">
             <div
               role="tablist"
               aria-label="Attendance workspace sections"
@@ -185,10 +185,10 @@ export default function AttendanceWorkspacePage() {
                     tabIndex={selected ? 0 : -1}
                     onClick={() => setActiveTab(tab.id)}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-[#2A5BDB] ${
+                    className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-3 text-xs transition-colors border-b-[3px] focus-visible:outline-2 focus-visible:outline-ring ${
                       selected
-                        ? "border-[#2A5BDB] text-[#102C54] font-bold"
-                        : "border-transparent text-textSecondary font-medium hover:text-[#102C54]"
+                        ? "border-primary text-foreground font-bold"
+                        : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                     }`}
                   >
                     <span>{tab.label}</span>

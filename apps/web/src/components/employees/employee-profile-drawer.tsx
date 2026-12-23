@@ -54,30 +54,30 @@ function getExpiryBadgeProps(expiryDateIso: string | null | undefined): {
   if (days === null) {
     return {
       label: `Expires ${expiryDateIso}`,
-      className: "border-slate-200 bg-slate-50 text-slate-700",
+      className: "border-border bg-muted text-muted-foreground",
     };
   }
   if (days < 0) {
     return {
       label: `Expired (${Math.abs(days)}d ago)`,
-      className: "border-rose-300 bg-rose-50 text-rose-800 font-semibold",
+      className: "border-destructive/30 bg-destructive/10 text-destructive font-semibold",
     };
   }
   if (days <= 7) {
     return {
       label: days === 0 ? "Expires today" : `Expires in ${days}d`,
-      className: "border-rose-300 bg-rose-50 text-rose-800 font-semibold",
+      className: "border-destructive/30 bg-destructive/10 text-destructive font-semibold",
     };
   }
   if (days <= 30) {
     return {
       label: `Expires in ${days}d`,
-      className: "border-amber-300 bg-amber-50 text-amber-800 font-semibold",
+      className: "border-warning/30 bg-warning/10 text-warning font-semibold",
     };
   }
   return {
     label: `Expires ${expiryDateIso}`,
-    className: "border-slate-200 bg-slate-50 text-slate-700",
+    className: "border-border bg-muted text-muted-foreground",
   };
 }
 
@@ -347,7 +347,7 @@ function EmployeeProfileDrawerContent({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#102C54]/50 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-sidebar/50 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -358,13 +358,13 @@ function EmployeeProfileDrawerContent({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-appBorder bg-white shadow-2xl focus:outline-none"
+        className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl focus:outline-none"
       >
         {/* Drawer Header */}
-        <div className="flex items-start justify-between border-b border-appBorder bg-[#F8F9FD] px-6 py-4">
+        <div className="flex items-start justify-between border-b border-border bg-background px-6 py-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id={titleId} className="text-lg font-bold text-[#102C54] truncate">
+              <h2 id={titleId} className="text-lg font-bold text-foreground truncate">
                 {profile?.full_name || "Employee Profile"}
               </h2>
               {profile?.employee_code && (
@@ -378,7 +378,7 @@ function EmployeeProfileDrawerContent({
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-textSecondary truncate">
+            <p className="text-xs text-muted-foreground truncate">
               {profile
                 ? `${profile.job_title} • ${profile.department_name || "Unassigned"}`
                 : "Loading employee profile..."}
@@ -388,7 +388,7 @@ function EmployeeProfileDrawerContent({
             type="button"
             onClick={onClose}
             aria-label="Close employee profile drawer"
-            className="rounded-small p-1.5 text-textSecondary hover:bg-slate-200/70 hover:text-[#102C54]"
+            className="rounded-small p-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -398,7 +398,7 @@ function EmployeeProfileDrawerContent({
         <div
           role="tablist"
           aria-label="Employee drawer sections"
-          className="flex gap-2 border-b border-appBorder bg-white px-6 pt-3"
+          className="flex gap-2 border-b border-border bg-card px-6 pt-3"
         >
           <button
             type="button"
@@ -407,8 +407,8 @@ function EmployeeProfileDrawerContent({
             onClick={() => setActiveTab("profile")}
             className={`border-b-2 px-3 py-2 text-xs font-bold transition-colors ${
               activeTab === "profile"
-                ? "border-[#2A5BDB] text-[#2A5BDB]"
-                : "border-transparent text-textSecondary hover:text-[#102C54]"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             Profile &amp; PII
@@ -420,8 +420,8 @@ function EmployeeProfileDrawerContent({
             onClick={() => setActiveTab("documents")}
             className={`border-b-2 px-3 py-2 text-xs font-bold transition-colors ${
               activeTab === "documents"
-                ? "border-[#2A5BDB] text-[#2A5BDB]"
-                : "border-transparent text-textSecondary hover:text-[#102C54]"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             Document Vault ({documents.length})
@@ -433,17 +433,17 @@ function EmployeeProfileDrawerContent({
           {displayedError && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-2 rounded-small border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-900"
+              className="flex items-center justify-between gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-destructive"
             >
               <div className="flex items-center gap-2">
-                <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+                <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
                 <span className="font-medium">{displayedError}</span>
               </div>
               {bannerError && (
                 <button
                   type="button"
                   onClick={() => setBannerError(null)}
-                  className="font-bold text-rose-700 hover:text-rose-900"
+                  className="font-bold text-destructive hover:text-destructive"
                   aria-label="Dismiss error"
                 >
                   &times;
@@ -456,16 +456,16 @@ function EmployeeProfileDrawerContent({
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center justify-between gap-2 rounded-small border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-900"
+              className="flex items-center justify-between gap-2 rounded-small border border-success/30 bg-success/10 px-3.5 py-2.5 text-success"
             >
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
                 <span className="font-medium">{bannerSuccess}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setBannerSuccess(null)}
-                className="font-bold text-emerald-700"
+                className="font-bold text-success"
                 aria-label="Dismiss status"
               >
                 &times;
@@ -478,8 +478,8 @@ function EmployeeProfileDrawerContent({
             <>
               {isProfileLoading ? (
                 <div className="space-y-3 animate-pulse" aria-busy="true">
-                  <div className="h-24 rounded-small bg-slate-100" />
-                  <div className="h-32 rounded-small bg-slate-100" />
+                  <div className="h-24 rounded-small bg-muted" />
+                  <div className="h-32 rounded-small bg-muted" />
                 </div>
               ) : profile ? (
                 <div className="space-y-6">
@@ -502,13 +502,13 @@ function EmployeeProfileDrawerContent({
                   {isEditing ? (
                     <form
                       onSubmit={(e) => void handleSaveEdit(e)}
-                      className="space-y-4 rounded-small border border-appBorder bg-[#F8F9FD] p-4"
+                      className="space-y-4 rounded-small border border-border bg-background p-4"
                     >
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
                           <label
                             htmlFor={fullNameId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Full Name
                           </label>
@@ -518,11 +518,11 @@ function EmployeeProfileDrawerContent({
                             required
                             value={editFullName}
                             onChange={(e) => setEditFullName(e.target.value)}
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           />
                         </div>
                         <div className="space-y-1">
-                          <label htmlFor={phoneId} className="block font-semibold text-textPrimary">
+                          <label htmlFor={phoneId} className="block font-semibold text-foreground">
                             Phone
                           </label>
                           <input
@@ -530,13 +530,13 @@ function EmployeeProfileDrawerContent({
                             type="tel"
                             value={editPhone}
                             onChange={(e) => setEditPhone(e.target.value)}
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           />
                         </div>
                         <div className="space-y-1">
                           <label
                             htmlFor={jobTitleId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Job Title
                           </label>
@@ -546,13 +546,13 @@ function EmployeeProfileDrawerContent({
                             required
                             value={editJobTitle}
                             onChange={(e) => setEditJobTitle(e.target.value)}
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           />
                         </div>
                         <div className="space-y-1">
                           <label
                             htmlFor={deptSelectId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Department
                           </label>
@@ -560,7 +560,7 @@ function EmployeeProfileDrawerContent({
                             id={deptSelectId}
                             value={editDepartmentId}
                             onChange={(e) => setEditDepartmentId(e.target.value)}
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           >
                             <option value="">Unassigned</option>
                             {departments.map((d) => (
@@ -573,7 +573,7 @@ function EmployeeProfileDrawerContent({
                         <div className="space-y-1">
                           <label
                             htmlFor={mgrSelectId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Manager
                           </label>
@@ -581,7 +581,7 @@ function EmployeeProfileDrawerContent({
                             id={mgrSelectId}
                             value={editManagerId}
                             onChange={(e) => setEditManagerId(e.target.value)}
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           >
                             <option value="">None (Root)</option>
                             {managerOptions
@@ -596,7 +596,7 @@ function EmployeeProfileDrawerContent({
                         <div className="space-y-1">
                           <label
                             htmlFor={empTypeSelectId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Employment Type
                           </label>
@@ -608,7 +608,7 @@ function EmployeeProfileDrawerContent({
                                 e.target.value as "full_time" | "part_time" | "contract" | "intern"
                               )
                             }
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           >
                             <option value="full_time">Full Time</option>
                             <option value="part_time">Part Time</option>
@@ -619,7 +619,7 @@ function EmployeeProfileDrawerContent({
                         <div className="space-y-1">
                           <label
                             htmlFor={statusSelectId}
-                            className="block font-semibold text-textPrimary"
+                            className="block font-semibold text-foreground"
                           >
                             Status
                           </label>
@@ -632,7 +632,7 @@ function EmployeeProfileDrawerContent({
                                   "active" | "invited" | "on_leave" | "terminated" | "resigned"
                               )
                             }
-                            className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                           >
                             <option value="active">Active</option>
                             <option value="invited">Invited</option>
@@ -644,11 +644,11 @@ function EmployeeProfileDrawerContent({
                       </div>
 
                       {profile.can_edit_sensitive && (
-                        <div className="grid grid-cols-1 gap-3 border-t border-appBorder pt-3 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
                           <div className="space-y-1">
                             <label
                               htmlFor={cnicInputId}
-                              className="block font-semibold text-[#102C54]"
+                              className="block font-semibold text-foreground"
                             >
                               Update CNIC
                             </label>
@@ -661,13 +661,13 @@ function EmployeeProfileDrawerContent({
                                 setCnicDirty(true);
                               }}
                               placeholder="42101-1234567-1"
-                              className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                              className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 font-mono text-xs"
                             />
                           </div>
                           <div className="space-y-1">
                             <label
                               htmlFor={bankInputId}
-                              className="block font-semibold text-[#102C54]"
+                              className="block font-semibold text-foreground"
                             >
                               Update Bank Account / IBAN
                             </label>
@@ -680,7 +680,7 @@ function EmployeeProfileDrawerContent({
                                 setBankDirty(true);
                               }}
                               placeholder="PK36ACME000100001234"
-                              className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                              className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 font-mono text-xs"
                             />
                           </div>
                         </div>
@@ -699,51 +699,51 @@ function EmployeeProfileDrawerContent({
                           type="submit"
                           size="sm"
                           disabled={updateEmployee.isPending}
-                          className="bg-[#2A5BDB] text-white hover:bg-[#102C54]"
+                          className="bg-primary text-primary-foreground hover:bg-primary-hover"
                         >
                           {updateEmployee.isPending ? "Saving..." : "Save Changes"}
                         </Button>
                       </div>
                     </form>
                   ) : (
-                    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-small border border-appBorder bg-[#F8F9FD] p-4">
+                    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-small border border-border bg-background p-4">
                       <div>
-                        <dt className="text-[11px] text-textMuted">Work Email</dt>
-                        <dd className="font-mono font-semibold text-textPrimary">
+                        <dt className="text-[11px] text-muted-foreground">Work Email</dt>
+                        <dd className="font-mono font-semibold text-foreground">
                           {profile.email ?? "—"}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] text-textMuted">Phone</dt>
-                        <dd className="font-medium text-textPrimary">{profile.phone || "—"}</dd>
+                        <dt className="text-[11px] text-muted-foreground">Phone</dt>
+                        <dd className="font-medium text-foreground">{profile.phone || "—"}</dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] text-textMuted">Department</dt>
-                        <dd className="font-medium text-textPrimary">
+                        <dt className="text-[11px] text-muted-foreground">Department</dt>
+                        <dd className="font-medium text-foreground">
                           {profile.department_name || "Unassigned"}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] text-textMuted">Manager</dt>
-                        <dd className="font-medium text-textPrimary">
+                        <dt className="text-[11px] text-muted-foreground">Manager</dt>
+                        <dd className="font-medium text-foreground">
                           {profile.manager_name || "Top-level root"}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] text-textMuted">Employment Type</dt>
-                        <dd className="capitalize font-medium text-textPrimary">
+                        <dt className="text-[11px] text-muted-foreground">Employment Type</dt>
+                        <dd className="capitalize font-medium text-foreground">
                           {profile.employment_type.replace("_", " ")}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[11px] text-textMuted">Join Date</dt>
-                        <dd className="font-mono font-medium text-textPrimary">
+                        <dt className="text-[11px] text-muted-foreground">Join Date</dt>
+                        <dd className="font-mono font-medium text-foreground">
                           {profile.join_date ?? "—"}
                         </dd>
                       </div>
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] text-textMuted">Last Updated (PKT)</dt>
-                        <dd className="text-[11px] text-textSecondary">
+                        <dt className="text-[11px] text-muted-foreground">Last Updated (PKT)</dt>
+                        <dd className="text-[11px] text-muted-foreground">
                           {formatPKT(profile.updated_at)}
                         </dd>
                       </div>
@@ -751,11 +751,11 @@ function EmployeeProfileDrawerContent({
                   )}
 
                   {/* ENCRYPTED PII VAULT SECTION */}
-                  <div className="rounded-medium border border-appBorder bg-white p-4 shadow-sm space-y-3">
+                  <div className="rounded-medium border border-border bg-card p-4 shadow-sm space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-                        <h3 className="text-sm font-bold text-[#102C54]">Encrypted PII Vault</h3>
+                        <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                        <h3 className="text-sm font-bold text-foreground">Encrypted PII Vault</h3>
                       </div>
                       {profile.can_view_sensitive && (
                         <div className="flex items-center gap-2">
@@ -766,7 +766,7 @@ function EmployeeProfileDrawerContent({
                             type="button"
                             aria-pressed={isRevealed}
                             onClick={() => setIsRevealed((prev) => !prev)}
-                            className="inline-flex items-center gap-1.5 rounded-small border border-[#2A5BDB]/30 bg-[#F8F9FD] px-2.5 py-1 text-[11px] font-semibold text-[#2A5BDB] hover:bg-[#2A5BDB]/10"
+                            className="inline-flex items-center gap-1.5 rounded-small border border-primary/30 bg-background px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
                           >
                             {isRevealed ? (
                               <>
@@ -786,24 +786,24 @@ function EmployeeProfileDrawerContent({
 
                     {profile.can_view_sensitive ? (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="rounded-small border border-appBorder bg-[#F8F9FD] p-3">
-                          <span className="block text-[11px] text-textMuted">CNIC</span>
+                        <div className="rounded-small border border-border bg-background p-3">
+                          <span className="block text-[11px] text-muted-foreground">CNIC</span>
                           <span
                             data-testid="pii-cnic-value"
-                            className="mt-0.5 block font-mono text-xs font-bold text-[#102C54]"
+                            className="mt-0.5 block font-mono text-xs font-bold text-foreground"
                           >
                             {isRevealed
                               ? profile.cnic || "Not set"
                               : profile.cnic_masked || "Not set"}
                           </span>
                         </div>
-                        <div className="rounded-small border border-appBorder bg-[#F8F9FD] p-3">
-                          <span className="block text-[11px] text-textMuted">
+                        <div className="rounded-small border border-border bg-background p-3">
+                          <span className="block text-[11px] text-muted-foreground">
                             Bank Account / IBAN
                           </span>
                           <span
                             data-testid="pii-bank-value"
-                            className="mt-0.5 block font-mono text-xs font-bold text-[#102C54]"
+                            className="mt-0.5 block font-mono text-xs font-bold text-foreground"
                           >
                             {isRevealed
                               ? profile.bank_account || "Not set"
@@ -812,9 +812,9 @@ function EmployeeProfileDrawerContent({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start gap-2.5 rounded-small border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                      <div className="flex items-start gap-2.5 rounded-small border border-warning/30 bg-warning/10 p-3 text-warning">
                         <Lock
-                          className="h-4 w-4 text-amber-600 shrink-0 mt-0.5"
+                          className="h-4 w-4 text-warning shrink-0 mt-0.5"
                           aria-hidden="true"
                         />
                         <div>
@@ -840,12 +840,12 @@ function EmployeeProfileDrawerContent({
               {canManageProfile && (
                 <form
                   onSubmit={(e) => void handleUploadDocument(e)}
-                  className="space-y-3 rounded-medium border border-appBorder bg-[#F8F9FD] p-4"
+                  className="space-y-3 rounded-medium border border-border bg-background p-4"
                 >
-                  <p className="font-bold text-[#102C54]">Upload Employee Document</p>
+                  <p className="font-bold text-foreground">Upload Employee Document</p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="space-y-1">
-                      <label htmlFor={docTypeId} className="block font-semibold text-textPrimary">
+                      <label htmlFor={docTypeId} className="block font-semibold text-foreground">
                         Document Type
                       </label>
                       <select
@@ -856,7 +856,7 @@ function EmployeeProfileDrawerContent({
                             e.target.value as "cnic" | "contract" | "certificate" | "other"
                           )
                         }
-                        className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                       >
                         <option value="cnic">CNIC</option>
                         <option value="contract">Contract</option>
@@ -865,7 +865,7 @@ function EmployeeProfileDrawerContent({
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor={docTitleId} className="block font-semibold text-textPrimary">
+                      <label htmlFor={docTitleId} className="block font-semibold text-foreground">
                         Title (Optional)
                       </label>
                       <input
@@ -874,11 +874,11 @@ function EmployeeProfileDrawerContent({
                         value={docTitle}
                         onChange={(e) => setDocTitle(e.target.value)}
                         placeholder="e.g. Signed Contract"
-                        className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor={docExpiryId} className="block font-semibold text-textPrimary">
+                      <label htmlFor={docExpiryId} className="block font-semibold text-foreground">
                         Expiry Date (Optional)
                       </label>
                       <input
@@ -886,13 +886,13 @@ function EmployeeProfileDrawerContent({
                         type="date"
                         value={docExpiry}
                         onChange={(e) => setDocExpiry(e.target.value)}
-                        className="w-full rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
                       />
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <div className="space-y-1">
-                      <label htmlFor={docFileId} className="block font-semibold text-textPrimary">
+                      <label htmlFor={docFileId} className="block font-semibold text-foreground">
                         File (PDF, PNG, JPEG, DOCX — max 10MB)
                       </label>
                       <input
@@ -901,14 +901,14 @@ function EmployeeProfileDrawerContent({
                         type="file"
                         accept=".pdf,.png,.jpg,.jpeg,.docx"
                         onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                        className="text-xs text-textSecondary"
+                        className="text-xs text-muted-foreground"
                       />
                     </div>
                     <Button
                       type="submit"
                       size="sm"
                       disabled={uploadDoc.isPending || !selectedFile}
-                      className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5"
+                      className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
                     >
                       <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
                       {uploadDoc.isPending ? "Uploading..." : "Upload Document"}
@@ -919,11 +919,11 @@ function EmployeeProfileDrawerContent({
 
               {isDocsLoading ? (
                 <div className="space-y-2 animate-pulse" aria-busy="true">
-                  <div className="h-14 rounded-small bg-slate-100" />
-                  <div className="h-14 rounded-small bg-slate-100" />
+                  <div className="h-14 rounded-small bg-muted" />
+                  <div className="h-14 rounded-small bg-muted" />
                 </div>
               ) : documents.length === 0 ? (
-                <div className="rounded-small border border-dashed border-appBorder bg-[#F8F9FD] p-6 text-center text-textSecondary">
+                <div className="rounded-small border border-dashed border-border bg-background p-6 text-center text-muted-foreground">
                   No documents uploaded for this employee yet.
                 </div>
               ) : (
@@ -933,14 +933,14 @@ function EmployeeProfileDrawerContent({
                     return (
                       <li
                         key={doc.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-small border border-appBorder bg-white p-3.5"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-small border border-border bg-card p-3.5"
                       >
                         <div className="flex items-start gap-3 min-w-0">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-small bg-[#102C54]/5 text-[#102C54]">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-small bg-muted text-foreground">
                             <FileText className="h-4 w-4" aria-hidden="true" />
                           </div>
                           <div className="min-w-0 space-y-1">
-                            <p className="font-bold text-[#102C54] truncate">{doc.title}</p>
+                            <p className="font-bold text-foreground truncate">{doc.title}</p>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge variant="outline" className="uppercase text-[10px]">
                                 {doc.document_type}
@@ -958,7 +958,7 @@ function EmployeeProfileDrawerContent({
                                   {expiryBadge.label}
                                 </Badge>
                               )}
-                              <span className="text-[11px] text-textMuted">
+                              <span className="text-[11px] text-muted-foreground">
                                 {formatBytes(doc.size_bytes)}
                               </span>
                             </div>
@@ -983,7 +983,7 @@ function EmployeeProfileDrawerContent({
                               onClick={() => void handleDeleteDocument(doc.id, doc.title)}
                               disabled={deleteDoc.isPending}
                               aria-label={`Delete document ${doc.title}`}
-                              className="inline-flex items-center gap-1 rounded-small border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-small border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15 disabled:opacity-50"
                             >
                               <Trash2 className="h-3 w-3" aria-hidden="true" />
                               Delete

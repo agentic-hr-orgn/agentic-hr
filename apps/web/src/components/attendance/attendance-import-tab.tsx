@@ -123,9 +123,9 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
       {errorMessage && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span className="font-medium">{errorMessage}</span>
         </div>
       )}
@@ -134,9 +134,9 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 rounded-medium border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900"
+          className="flex items-center gap-2 rounded-medium border border-success/30 bg-success/10 px-4 py-3 text-xs font-semibold text-success"
         >
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+          <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
           <span>
             Committed {commitResult.committed_count} attendance record(s) with{" "}
             {commitResult.sheets_queued} Sheets sync row(s) queued.
@@ -144,15 +144,15 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
         </div>
       )}
 
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-            <CardTitle className="text-base text-[#102C54]">
+            <FileSpreadsheet className="h-4 w-4 text-primary" aria-hidden="true" />
+            <CardTitle className="text-base text-foreground">
               Two-Phase Excel Attendance Import (.xlsx)
             </CardTitle>
           </div>
-          <CardDescription className="text-xs text-textSecondary">
+          <CardDescription className="text-xs text-muted-foreground">
             Upload `.xlsx` workbooks with columns `employee_email`, `date` (`YYYY-MM-DD`), `status`,
             and optional `notes`. Clean batches commit atomically
             (`source=&quot;excel_import&quot;`).
@@ -173,25 +173,25 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
             }}
             className={`rounded-medium border-2 border-dashed p-6 text-center transition-colors ${
               isDragActive
-                ? "border-[#2A5BDB] bg-[#2A5BDB]/5"
-                : "border-slate-300 bg-[#F8F9FD] hover:border-[#2A5BDB]/60"
+                ? "border-primary bg-primary/5"
+                : "border-input bg-background hover:border-primary/60"
             }`}
           >
-            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-[#2A5BDB]" aria-hidden="true" />
-            <p className="text-sm font-semibold text-[#102C54]">
+            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden="true" />
+            <p className="text-sm font-semibold text-foreground">
               Drag &amp; Drop Attendance Workbook (.xlsx)
             </p>
-            <p className="mt-1 text-xs text-textSecondary">
+            <p className="mt-1 text-xs text-muted-foreground">
               Validates magic bytes, employee directory membership, valid statuses, and unlocked
               months before commit.
             </p>
             <div className="mt-4">
               <label
                 htmlFor={fileInputId}
-                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-white transition-colors ${
+                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors ${
                   canManage && !validateMutation.isPending && !isOffline
-                    ? "cursor-pointer bg-[#2A5BDB] hover:bg-[#102C54]"
-                    : "cursor-not-allowed bg-slate-400"
+                    ? "cursor-pointer bg-primary hover:bg-primary-hover"
+                    : "cursor-not-allowed bg-primary/50"
                 }`}
               >
                 <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
@@ -213,27 +213,27 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
           {validationResult && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
-                <div className="rounded-small border border-appBorder bg-[#F8F9FD] p-3">
-                  <span className="text-[11px] font-semibold uppercase text-textSecondary">
+                <div className="rounded-small border border-border bg-background p-3">
+                  <span className="text-[11px] font-semibold uppercase text-muted-foreground">
                     Total Rows
                   </span>
-                  <p className="mt-1 text-2xl font-bold text-[#102C54]">
+                  <p className="mt-1 text-2xl font-bold text-foreground">
                     {validationResult.total_rows}
                   </p>
                 </div>
-                <div className="rounded-small border border-emerald-200 bg-emerald-50 p-3">
-                  <span className="text-[11px] font-semibold uppercase text-emerald-800">
+                <div className="rounded-small border border-success/30 bg-success/10 p-3">
+                  <span className="text-[11px] font-semibold uppercase text-success">
                     Valid Rows
                   </span>
-                  <p className="mt-1 text-2xl font-bold text-emerald-700">
+                  <p className="mt-1 text-2xl font-bold text-success">
                     {validationResult.valid_rows}
                   </p>
                 </div>
-                <div className="rounded-small border border-rose-200 bg-rose-50 p-3">
-                  <span className="text-[11px] font-semibold uppercase text-rose-800">
+                <div className="rounded-small border border-destructive/30 bg-destructive/10 p-3">
+                  <span className="text-[11px] font-semibold uppercase text-destructive">
                     Invalid Rows
                   </span>
-                  <p className="mt-1 text-2xl font-bold text-rose-700">
+                  <p className="mt-1 text-2xl font-bold text-destructive">
                     {validationResult.invalid_rows}
                   </p>
                 </div>
@@ -246,13 +246,13 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
                     size="sm"
                     variant="outline"
                     onClick={handleDownloadCsvErrors}
-                    className="border-rose-200 text-rose-800 hover:bg-rose-50 text-xs inline-flex items-center gap-1.5"
+                    className="border-destructive/30 text-destructive hover:bg-destructive/10 text-xs inline-flex items-center gap-1.5"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Download Error Report (.csv)
                   </Button>
                 ) : (
-                  <span className="text-xs font-semibold text-emerald-700">
+                  <span className="text-xs font-semibold text-success">
                     All rows validated cleanly — ready for atomic commit.
                   </span>
                 )}
@@ -262,7 +262,7 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
                   size="sm"
                   disabled={!canCommitBatch}
                   onClick={() => void handleCommit()}
-                  className="bg-[#102C54] text-white hover:bg-[#2A5BDB] text-xs inline-flex items-center gap-1.5"
+                  className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground text-xs inline-flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   {commitMutation.isPending ? "Committing..." : "Commit Valid Records"}
@@ -273,39 +273,39 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
                 tabIndex={0}
                 role="region"
                 aria-labelledby={tableCaptionId}
-                className="overflow-auto rounded-medium border border-appBorder max-h-[360px]"
+                className="overflow-auto rounded-medium border border-border max-h-[360px]"
               >
                 <table className="w-full min-w-[680px] border-separate border-spacing-0 text-left text-xs">
                   <caption id={tableCaptionId} className="sr-only">
                     Validated attendance Excel preview rows
                   </caption>
-                  <thead className="bg-[#F8F9FD] text-[11px] uppercase text-textSecondary sticky top-0">
+                  <thead className="bg-background text-[11px] uppercase text-muted-foreground sticky top-0">
                     <tr>
-                      <th scope="col" className="border-b border-appBorder px-3 py-2">
+                      <th scope="col" className="border-b border-border px-3 py-2">
                         Row
                       </th>
-                      <th scope="col" className="border-b border-appBorder px-3 py-2">
+                      <th scope="col" className="border-b border-border px-3 py-2">
                         Employee Email
                       </th>
-                      <th scope="col" className="border-b border-appBorder px-3 py-2">
+                      <th scope="col" className="border-b border-border px-3 py-2">
                         Date
                       </th>
-                      <th scope="col" className="border-b border-appBorder px-3 py-2">
+                      <th scope="col" className="border-b border-border px-3 py-2">
                         Status
                       </th>
-                      <th scope="col" className="border-b border-appBorder px-3 py-2">
+                      <th scope="col" className="border-b border-border px-3 py-2">
                         Validation Result
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-appBorder bg-white">
+                  <tbody className="divide-y divide-border bg-card">
                     {validationResult.preview_rows.map((row) => (
                       <tr
                         key={row.row_number}
-                        className={row.is_valid ? "bg-white" : "bg-rose-50/60"}
+                        className={row.is_valid ? "bg-card" : "bg-destructive/10"}
                       >
                         <td className="px-3 py-2 font-mono">{row.row_number}</td>
-                        <td className="px-3 py-2 font-medium text-[#102C54]">
+                        <td className="px-3 py-2 font-medium text-foreground">
                           {row.employee_email || "—"}
                         </td>
                         <td className="px-3 py-2 font-mono">{row.attendance_date || "—"}</td>
@@ -316,7 +316,7 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
                               Valid
                             </Badge>
                           ) : (
-                            <span className="text-[11px] font-medium text-rose-800">
+                            <span className="text-[11px] font-medium text-destructive">
                               {(row.errors ?? []).join("; ")}
                             </span>
                           )}

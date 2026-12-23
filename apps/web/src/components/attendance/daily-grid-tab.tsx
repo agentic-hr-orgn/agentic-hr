@@ -146,12 +146,12 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
 
   return (
     <div className="space-y-4">
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-              <CardTitle className="text-base text-[#102C54]">
+              <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="text-base text-foreground">
                 Manager Daily Attendance Grid ({grid?.total_employees ?? 0})
               </CardTitle>
             </div>
@@ -171,7 +171,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
               )}
             </div>
           </div>
-          <CardDescription className="text-xs text-textSecondary">
+          <CardDescription className="text-xs text-muted-foreground">
             Mark daily statuses for your team (`manager_grid`). Direct edits are blocked when a
             month is locked for payroll.
           </CardDescription>
@@ -185,7 +185,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
               <div>
                 <label
                   htmlFor={dateInputId}
-                  className="block text-[11px] font-semibold text-[#102C54] mb-1"
+                  className="block text-[11px] font-semibold text-foreground mb-1"
                 >
                   Target Date
                 </label>
@@ -194,14 +194,14 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                   type="date"
                   value={targetDate}
                   onChange={(e) => setTargetDate(e.target.value)}
-                  className="rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54]"
+                  className="rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor={deptSelectId}
-                  className="block text-[11px] font-semibold text-[#102C54] mb-1"
+                  className="block text-[11px] font-semibold text-foreground mb-1"
                 >
                   Department
                 </label>
@@ -209,7 +209,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                   id={deptSelectId}
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
-                  className="rounded-small border border-appBorder bg-[#F8F9FD] px-2.5 py-1.5 text-xs text-[#102C54]"
+                  className="rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
                 >
                   <option value="">All Departments</option>
                   {departments.map((d) => (
@@ -229,7 +229,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                   variant="outline"
                   disabled={autoFillMutation.isPending || isOffline}
                   onClick={() => void handleAutoFillMonth()}
-                  className="border-[#2A5BDB]/30 text-[#2A5BDB] hover:bg-[#F8F9FD] text-xs inline-flex items-center gap-1.5"
+                  className="border-primary/30 text-primary hover:bg-muted text-xs inline-flex items-center gap-1.5"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   {autoFillMutation.isPending
@@ -244,7 +244,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                   size="sm"
                   disabled={!grid || grid.rows.length === 0 || isOffline}
                   onClick={() => setShowPostLockModal(true)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs inline-flex items-center gap-1.5"
+                  className="bg-warning hover:bg-warning/90 text-warning-foreground text-xs inline-flex items-center gap-1.5"
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                   Request Post-Lock Edit
@@ -257,7 +257,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                     upsertMutation.isPending || isOffline || !grid || grid.rows.length === 0
                   }
                   onClick={() => void handleSaveGrid()}
-                  className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1.5"
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1.5"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   {upsertMutation.isPending ? "Saving Grid..." : "Save Daily Grid"}
@@ -271,18 +271,18 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
           {(actionError || gridError) && (
             <div
               role="alert"
-              className="rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+              className="rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-medium text-destructive"
             >
               {actionError || gridError?.message}
             </div>
           )}
 
           {isLoading ? (
-            <p className="py-8 text-center text-xs text-textSecondary">
+            <p className="py-8 text-center text-xs text-muted-foreground">
               Loading daily attendance grid...
             </p>
           ) : !grid || grid.rows.length === 0 ? (
-            <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+            <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
               No active employees found for this filter.
             </div>
           ) : (
@@ -290,61 +290,61 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
               tabIndex={0}
               role="region"
               aria-labelledby={tableCaptionId}
-              className="overflow-auto rounded-medium border border-appBorder"
+              className="overflow-auto rounded-medium border border-border"
             >
               <table className="w-full min-w-[740px] border-separate border-spacing-0 text-left text-xs">
                 <caption id={tableCaptionId} className="sr-only">
                   Daily attendance grid for {targetDate}
                 </caption>
-                <thead className="bg-[#F8F9FD] text-[11px] uppercase tracking-wide text-textSecondary">
+                <thead className="bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th
                       scope="col"
-                      className="border-b border-appBorder px-3.5 py-2.5 font-semibold"
+                      className="border-b border-border px-3.5 py-2.5 font-semibold"
                     >
                       Employee
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Department
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Current Status
                     </th>
-                    <th scope="col" className="border-b border-appBorder px-3 py-2.5 font-semibold">
+                    <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Mark Status
                     </th>
                     <th
                       scope="col"
-                      className="border-b border-appBorder px-3.5 py-2.5 font-semibold"
+                      className="border-b border-border px-3.5 py-2.5 font-semibold"
                     >
                       Notes
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-appBorder bg-white">
+                <tbody className="divide-y divide-border bg-card">
                   {grid.rows.map((row) => {
                     const draftStatus = statusDrafts[row.employee_id] ?? row.status ?? "";
                     const draftNotes = notesDrafts[row.employee_id] ?? row.notes ?? "";
                     const rowLocked = isLocked || row.locked;
 
                     return (
-                      <tr key={row.employee_id} className="hover:bg-[#F8F9FD]/60">
+                      <tr key={row.employee_id} className="hover:bg-muted/60">
                         <th scope="row" className="px-3.5 py-2.5 font-normal text-left">
-                          <span className="font-bold text-[#102C54] block">
+                          <span className="font-bold text-foreground block">
                             {row.employee_name}
                           </span>
-                          <span className="text-[11px] text-textSecondary">
+                          <span className="text-[11px] text-muted-foreground">
                             {row.employee_email}
                           </span>
                         </th>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-textSecondary">
+                        <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
                           {row.department_name || "—"}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <AttendanceStatusBadge status={row.status} />
                             {row.source && (
-                              <span className="text-[10px] font-mono text-textMuted">
+                              <span className="text-[10px] font-mono text-muted-foreground">
                                 ({row.source})
                               </span>
                             )}
@@ -360,7 +360,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                               if (!val) return;
                               setStatusDrafts((prev) => ({ ...prev, [row.employee_id]: val }));
                             }}
-                            className="rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54] disabled:bg-slate-100"
+                            className="rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground disabled:bg-muted"
                           >
                             <option value="" disabled>
                               Select status...
@@ -385,7 +385,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                               }))
                             }
                             placeholder="Optional notes"
-                            className="w-full min-w-[160px] rounded-small border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#102C54] disabled:bg-slate-100"
+                            className="w-full min-w-[160px] rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground disabled:bg-muted"
                           />
                         </td>
                       </tr>

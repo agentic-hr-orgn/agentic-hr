@@ -103,7 +103,7 @@ export function AddEmployeeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#102C54]/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/50 p-4 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -112,18 +112,18 @@ export function AddEmployeeModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain rounded-medium border border-appBorder bg-white shadow-xl"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto overscroll-contain rounded-medium border border-border bg-card shadow-xl"
       >
-        <div className="flex items-center justify-between border-b border-appBorder px-6 py-4 bg-[#F8F9FD]">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-background">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-small bg-[#2A5BDB]/10 text-[#2A5BDB]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-small bg-primary/10 text-primary">
               <UserPlus className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-bold text-[#102C54]">
+              <h2 id={titleId} className="text-base font-bold text-foreground">
                 Add New Employee
               </h2>
-              <p className="text-[11px] text-textSecondary">
+              <p className="text-[11px] text-muted-foreground">
                 Persists to PostgreSQL with automatic Google Sheets sync queueing.
               </p>
             </div>
@@ -132,7 +132,7 @@ export function AddEmployeeModal({
             type="button"
             onClick={onClose}
             aria-label="Close add employee modal"
-            className="rounded-small p-1.5 text-textSecondary hover:bg-slate-200/70 hover:text-[#102C54]"
+            className="rounded-small p-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -142,16 +142,16 @@ export function AddEmployeeModal({
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2.5 text-rose-900"
+              className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-destructive"
             >
-              <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
               <span className="font-medium">{errorMessage}</span>
             </div>
           )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <label htmlFor={fullNameId} className="block font-semibold text-textPrimary">
+              <label htmlFor={fullNameId} className="block font-semibold text-foreground">
                 Full Name <span aria-hidden="true">*</span>
               </label>
               <input
@@ -162,12 +162,12 @@ export function AddEmployeeModal({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Ayesha Siddiqa"
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={emailId} className="block font-semibold text-textPrimary">
+              <label htmlFor={emailId} className="block font-semibold text-foreground">
                 Work Email <span aria-hidden="true">*</span>
               </label>
               <input
@@ -178,12 +178,12 @@ export function AddEmployeeModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="ayesha@company.com"
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={phoneId} className="block font-semibold text-textPrimary">
+              <label htmlFor={phoneId} className="block font-semibold text-foreground">
                 Phone (Optional)
               </label>
               <input
@@ -193,12 +193,12 @@ export function AddEmployeeModal({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+92-300-1234567"
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={jobTitleId} className="block font-semibold text-textPrimary">
+              <label htmlFor={jobTitleId} className="block font-semibold text-foreground">
                 Job Title <span aria-hidden="true">*</span>
               </label>
               <input
@@ -209,12 +209,12 @@ export function AddEmployeeModal({
                 value={jobTitle}
                 onChange={(e) => setJobTitle(e.target.value)}
                 placeholder="e.g. Senior Backend Engineer"
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={deptId} className="block font-semibold text-textPrimary">
+              <label htmlFor={deptId} className="block font-semibold text-foreground">
                 Department
               </label>
               <select
@@ -222,7 +222,7 @@ export function AddEmployeeModal({
                 name="department_id"
                 value={departmentId}
                 onChange={(e) => setDepartmentId(e.target.value)}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               >
                 <option value="">Unassigned</option>
                 {departments.map((d) => (
@@ -234,7 +234,7 @@ export function AddEmployeeModal({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={mgrId} className="block font-semibold text-textPrimary">
+              <label htmlFor={mgrId} className="block font-semibold text-foreground">
                 Reporting Manager
               </label>
               <select
@@ -242,7 +242,7 @@ export function AddEmployeeModal({
                 name="manager_id"
                 value={managerId}
                 onChange={(e) => setManagerId(e.target.value)}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               >
                 <option value="">None (Top-Level Root)</option>
                 {managerOptions.map((m) => (
@@ -254,7 +254,7 @@ export function AddEmployeeModal({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={empTypeId} className="block font-semibold text-textPrimary">
+              <label htmlFor={empTypeId} className="block font-semibold text-foreground">
                 Employment Type
               </label>
               <select
@@ -266,7 +266,7 @@ export function AddEmployeeModal({
                     e.target.value as "full_time" | "part_time" | "contract" | "intern"
                   )
                 }
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               >
                 <option value="full_time">Full Time</option>
                 <option value="part_time">Part Time</option>
@@ -276,7 +276,7 @@ export function AddEmployeeModal({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor={joinDateId} className="block font-semibold text-textPrimary">
+              <label htmlFor={joinDateId} className="block font-semibold text-foreground">
                 Join Date <span aria-hidden="true">*</span>
               </label>
               <input
@@ -286,19 +286,19 @@ export function AddEmployeeModal({
                 required
                 value={joinDate}
                 onChange={(e) => setJoinDate(e.target.value)}
-                className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
           </div>
 
           {canEditSensitive && (
-            <div className="rounded-small border border-appBorder bg-[#F8F9FD] p-3.5 space-y-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#102C54]">
+            <div className="rounded-small border border-border bg-background p-3.5 space-y-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-foreground">
                 Encrypted Sensitive Identifiers (AES-256-GCM)
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <label htmlFor={cnicId} className="block font-semibold text-textPrimary">
+                  <label htmlFor={cnicId} className="block font-semibold text-foreground">
                     CNIC (Optional)
                   </label>
                   <input
@@ -308,11 +308,11 @@ export function AddEmployeeModal({
                     value={cnic}
                     onChange={(e) => setCnic(e.target.value)}
                     placeholder="42101-1234567-1"
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 font-mono text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor={bankId} className="block font-semibold text-textPrimary">
+                  <label htmlFor={bankId} className="block font-semibold text-foreground">
                     Bank Account / IBAN (Optional)
                   </label>
                   <input
@@ -322,14 +322,14 @@ export function AddEmployeeModal({
                     value={bankAccount}
                     onChange={(e) => setBankAccount(e.target.value)}
                     placeholder="PK36ACME000100001234"
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-textPrimary focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 font-mono text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
               </div>
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-appBorder pt-4">
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Cancel
             </Button>
@@ -337,7 +337,7 @@ export function AddEmployeeModal({
               type="submit"
               size="sm"
               disabled={createEmployee.isPending}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54]"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {createEmployee.isPending ? "Saving Employee..." : "Create Employee"}
             </Button>

@@ -47,8 +47,8 @@ function OrgTreeNode({
   return (
     <li className="space-y-2">
       <div
-        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-small border border-appBorder bg-white p-3 transition-colors hover:border-[#2A5BDB]/50 hover:bg-[#F8F9FD] ${
-          depth === 0 ? "border-l-4 border-l-[#2A5BDB]" : ""
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-small border border-border bg-card p-3 transition-colors hover:border-primary/50 hover:bg-muted ${
+          depth === 0 ? "border-l-4 border-l-primary" : ""
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -62,7 +62,7 @@ function OrgTreeNode({
                   ? `Expand direct reports for ${node.full_name}`
                   : `Collapse direct reports for ${node.full_name}`
               }
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-appBorder bg-[#F8F9FD] text-[#102C54] hover:bg-slate-200/70"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-background text-foreground hover:bg-accent/70"
             >
               {isCollapsed ? (
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -79,10 +79,10 @@ function OrgTreeNode({
             onClick={() => onSelectEmployee(node.id)}
             className="text-left min-w-0 group"
           >
-            <span className="block text-xs font-bold text-[#102C54] group-hover:text-[#2A5BDB] truncate">
+            <span className="block text-xs font-bold text-foreground group-hover:text-primary truncate">
               {node.full_name}
             </span>
-            <span className="block text-[11px] text-textSecondary truncate">
+            <span className="block text-[11px] text-muted-foreground truncate">
               {node.job_title} • <span className="font-mono">{node.email ?? "—"}</span>
             </span>
           </button>
@@ -106,7 +106,7 @@ function OrgTreeNode({
       </div>
 
       {hasChildren && !isCollapsed && (
-        <ul className="ml-6 space-y-2 border-l-2 border-slate-200 pl-4">
+        <ul className="ml-6 space-y-2 border-l-2 border-border pl-4">
           {children.map((child) => (
             <OrgTreeNode
               key={child.id}
@@ -169,10 +169,10 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
     return (
       <div
         role="alert"
-        className="flex items-center justify-between rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+        className="flex items-center justify-between rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
       >
         <div className="flex items-center gap-2">
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span className="font-medium">{liveHttpError}</span>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
@@ -184,15 +184,15 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
 
   return (
     <div className="space-y-5">
-      <Card className="border border-appBorder bg-white shadow-sm">
+      <Card className="border border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-[#2A5BDB]/10 text-[#2A5BDB]">
+              <div className="flex h-9 w-9 items-center justify-center rounded-medium bg-primary/10 text-primary">
                 <Network className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base text-[#102C54]">
+                <CardTitle className="text-base text-foreground">
                   Reporting Hierarchy ({data?.total_employees ?? 0} Employees)
                 </CardTitle>
                 <CardDescription className="text-xs">
@@ -215,12 +215,12 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
         <CardContent>
           {isLoading ? (
             <div className="space-y-3 animate-pulse" aria-busy="true">
-              <div className="h-14 rounded-small bg-slate-100" />
-              <div className="ml-6 h-14 rounded-small bg-slate-100" />
-              <div className="ml-12 h-14 rounded-small bg-slate-100" />
+              <div className="h-14 rounded-small bg-muted" />
+              <div className="ml-6 h-14 rounded-small bg-muted" />
+              <div className="ml-12 h-14 rounded-small bg-muted" />
             </div>
           ) : !data || (data.roots.length === 0 && data.unassigned.length === 0) ? (
-            <div className="rounded-small border border-dashed border-appBorder bg-[#F8F9FD] p-6 text-center text-xs text-textSecondary">
+            <div className="rounded-small border border-dashed border-border bg-background p-6 text-center text-xs text-muted-foreground">
               No organizational hierarchy available yet. Add employees or assign managers in Step 4.
             </div>
           ) : (
@@ -241,10 +241,10 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
               )}
 
               {data.unassigned.length > 0 && (
-                <div className="space-y-3 border-t border-appBorder pt-5">
+                <div className="space-y-3 border-t border-border pt-5">
                   <div className="flex items-center gap-2">
-                    <GitBranch className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                    <h3 className="text-sm font-bold text-[#102C54]">
+                    <GitBranch className="h-4 w-4 text-warning" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-foreground">
                       Unassigned / No Manager ({data.unassigned.length})
                     </h3>
                   </div>

@@ -15,12 +15,12 @@ export default function DashboardError({
 }) {
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-4">
-      <Card className="max-w-lg w-full border-rose-200 bg-white shadow-card">
+      <Card className="max-w-lg w-full border-destructive/30 bg-card shadow-card">
         <CardHeader className="text-center space-y-2">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
             <AlertTriangle className="h-5 w-5" aria-hidden="true" />
           </div>
-          <CardTitle className="text-lg font-bold text-[#102C54]">
+          <CardTitle className="text-lg font-bold text-foreground">
             Something went wrong in this view
           </CardTitle>
           <CardDescription className="text-xs">
@@ -29,20 +29,20 @@ export default function DashboardError({
         </CardHeader>
         <CardContent className="flex flex-col items-center gap-3">
           {error?.digest && (
-            <p className="text-[11px] font-mono text-textMuted">Error ID: {error.digest}</p>
+            <p className="text-[11px] font-mono text-muted-foreground">Error ID: {error.digest}</p>
           )}
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Button
               type="button"
               onClick={() => reset()}
-              className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1.5"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1.5"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Try Again
             </Button>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-small border border-appBorder bg-white px-3.5 py-2 text-xs font-semibold text-[#102C54] hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-small border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Return to Overview

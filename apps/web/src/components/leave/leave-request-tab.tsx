@@ -158,14 +158,14 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-medium border border-appBorder bg-white p-1">
+        <div className="inline-flex rounded-medium border border-border bg-card p-1">
           <button
             type="button"
             onClick={() => setMode("assistant")}
             className={`inline-flex items-center gap-1.5 rounded-small px-3 py-1.5 text-xs font-semibold transition-colors ${
               mode === "assistant"
-                ? "bg-[#2A5BDB] text-white"
-                : "text-textSecondary hover:text-[#102C54]"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Bot className="h-3.5 w-3.5" aria-hidden="true" />
@@ -176,15 +176,15 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
             onClick={() => setMode("form")}
             className={`inline-flex items-center gap-1.5 rounded-small px-3 py-1.5 text-xs font-semibold transition-colors ${
               mode === "form"
-                ? "bg-[#2A5BDB] text-white"
-                : "text-textSecondary hover:text-[#102C54]"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
             Plain Leave Form
           </button>
         </div>
-        <span className="text-[11px] text-textSecondary">
+        <span className="text-[11px] text-muted-foreground">
           Deterministic policy rules validate working days, balances, notice &amp; team coverage.
         </span>
       </div>
@@ -192,7 +192,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
       {actionError && (
         <div
           role="alert"
-          className="rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 font-medium"
+          className="rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive font-medium"
         >
           {actionError}
         </div>
@@ -200,18 +200,18 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
 
       {mode === "assistant" ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card className="border border-appBorder bg-white shadow-sm">
+          <Card className="border border-border bg-card shadow-sm">
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-                  <CardTitle className="text-base text-[#102C54]">
+                  <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <CardTitle className="text-base text-foreground">
                     Conversational Leave Intake
                   </CardTitle>
                 </div>
                 <Badge variant="primary">Bilingual (EN / UR)</Badge>
               </div>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Describe your leave in English, Urdu script, or Roman Urdu (e.g. &quot;Mujhe kal se
                 2 din ki annual chutti chahiye&quot;).
               </CardDescription>
@@ -222,9 +222,9 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                   <div
                     role="status"
                     aria-live="polite"
-                    className="rounded-medium border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-1"
+                    className="rounded-medium border border-warning/30 bg-warning/10 p-3 text-xs text-warning space-y-1"
                   >
-                    <p className="font-bold text-[#102C54]">Assistant Clarifying Question:</p>
+                    <p className="font-bold text-foreground">Assistant Clarifying Question:</p>
                     <p dir="auto">{intakeResult.clarifying_question}</p>
                   </div>
                 )}
@@ -233,7 +233,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                 <div>
                   <label
                     htmlFor={aiInputId}
-                    className="block text-xs font-semibold text-[#102C54] mb-1.5"
+                    className="block text-xs font-semibold text-foreground mb-1.5"
                   >
                     Leave Request Message
                   </label>
@@ -245,14 +245,14 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                     onChange={(e) => setChatInput(e.target.value)}
                     disabled={intakeMutation.isPending || isOffline}
                     placeholder="e.g. Need annual leave from 2026-12-07 to 2026-12-08 for family wedding"
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none focus:ring-2 focus:ring-[#2A5BDB]/20"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="submit"
                     disabled={intakeMutation.isPending || !chatInput.trim() || isOffline}
-                    className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5 text-xs"
+                    className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
                     {intakeMutation.isPending ? "Analyzing..." : "Analyze Leave Request"}
@@ -276,33 +276,33 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
             </CardContent>
           </Card>
 
-          <Card className="border border-appBorder bg-white shadow-sm">
+          <Card className="border border-border bg-card shadow-sm">
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base text-[#102C54]">
+                <CardTitle className="text-base text-foreground">
                   Pre-Submission Confirm Card
                 </CardTitle>
                 {confirmCard && <PolicyCheckBadge status={confirmCard.policy_check_status} />}
               </div>
-              <CardDescription className="text-xs text-textSecondary">
+              <CardDescription className="text-xs text-muted-foreground">
                 Code-verified working days, balance impact, and deterministic policy rules.
               </CardDescription>
             </CardHeader>
             <CardContent>
               {!confirmCard ? (
-                <div className="rounded-medium border border-dashed border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+                <div className="rounded-medium border border-dashed border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
                   Submit a message to generate a verified Confirm Card before applying.
                 </div>
               ) : (
                 <div className="space-y-4 text-xs">
-                  <dl className="grid grid-cols-2 gap-2.5 rounded-small border border-appBorder bg-[#F8F9FD] p-3">
+                  <dl className="grid grid-cols-2 gap-2.5 rounded-small border border-border bg-background p-3">
                     <div>
-                      <dt className="text-[11px] text-textSecondary">Leave Type</dt>
-                      <dd className="font-bold text-[#102C54]">{confirmCard.leave_type_name}</dd>
+                      <dt className="text-[11px] text-muted-foreground">Leave Type</dt>
+                      <dd className="font-bold text-foreground">{confirmCard.leave_type_name}</dd>
                     </div>
                     <div>
-                      <dt className="text-[11px] text-textSecondary">Working Days</dt>
-                      <dd className="font-bold text-[#2A5BDB]">
+                      <dt className="text-[11px] text-muted-foreground">Working Days</dt>
+                      <dd className="font-bold text-primary">
                         {formatDays(confirmCard.working_days)} day(s)
                         {confirmCard.is_half_day
                           ? ` (${confirmCard.half_day_period || "half"})`
@@ -310,30 +310,30 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[11px] text-textSecondary">Dates</dt>
-                      <dd className="font-semibold text-[#102C54]">
+                      <dt className="text-[11px] text-muted-foreground">Dates</dt>
+                      <dd className="font-semibold text-foreground">
                         {confirmCard.start_date} to {confirmCard.end_date}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[11px] text-textSecondary">Balance Impact</dt>
-                      <dd className="font-semibold text-[#102C54]">
+                      <dt className="text-[11px] text-muted-foreground">Balance Impact</dt>
+                      <dd className="font-semibold text-foreground">
                         {formatDays(confirmCard.balance_before)} &rarr;{" "}
-                        <span className="text-[#2A5BDB]">
+                        <span className="text-primary">
                           {formatDays(confirmCard.balance_after)}
                         </span>
                       </dd>
                     </div>
                     <div className="col-span-2">
-                      <dt className="text-[11px] text-textSecondary">Reason</dt>
-                      <dd className="font-medium text-[#102C54]">{confirmCard.reason}</dd>
+                      <dt className="text-[11px] text-muted-foreground">Reason</dt>
+                      <dd className="font-medium text-foreground">{confirmCard.reason}</dd>
                     </div>
                   </dl>
 
                   {confirmCard.policy_check_reasons &&
                     confirmCard.policy_check_reasons.length > 0 && (
                       <div className="space-y-1.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wide text-[#102C54]">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-foreground">
                           Policy Rule Breakdown
                         </p>
                         <ul className="space-y-1">
@@ -341,10 +341,10 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                             const st = (item.status || "OK").toUpperCase();
                             const tone =
                               st === "BLOCKED"
-                                ? "border-rose-200 bg-rose-50 text-rose-900"
+                                ? "border-destructive/30 bg-destructive/10 text-destructive"
                                 : st === "VIOLATION"
-                                  ? "border-amber-200 bg-amber-50 text-amber-950"
-                                  : "border-emerald-200 bg-emerald-50 text-emerald-900";
+                                  ? "border-warning/30 bg-warning/10 text-warning"
+                                  : "border-success/30 bg-success/10 text-success";
                             return (
                               <li
                                 key={`${item.rule}-${i}`}
@@ -369,7 +369,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                     )}
 
                   {confirmCard.policy_check_status === "VIOLATION" && (
-                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-small px-3 py-2">
+                    <p className="text-[11px] text-warning bg-warning/10 border border-warning/30 rounded-small px-3 py-2">
                       Policy violations trigger a mandatory Stage 2 HR Head exception approval
                       alongside manager approval.
                     </p>
@@ -383,7 +383,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                       isOffline
                     }
                     onClick={() => void handleConfirmCardSubmit()}
-                    className="w-full bg-[#102C54] text-white hover:bg-[#2A5BDB] text-xs"
+                    className="w-full bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground text-xs"
                   >
                     {submitMutation.isPending
                       ? "Submitting Request..."
@@ -397,15 +397,15 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
           </Card>
         </div>
       ) : (
-        <Card className="border border-appBorder bg-white shadow-sm max-w-2xl">
+        <Card className="border border-border bg-card shadow-sm max-w-2xl">
           <CardHeader>
             <div className="flex items-center gap-2">
-              <CalendarPlus className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
-              <CardTitle className="text-base text-[#102C54]">
+              <CalendarPlus className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="text-base text-foreground">
                 Structured Leave Application
               </CardTitle>
             </div>
-            <CardDescription className="text-xs text-textSecondary">
+            <CardDescription className="text-xs text-muted-foreground">
               Submit dates directly to the leave reservation ledger and manager approval workflow.
             </CardDescription>
           </CardHeader>
@@ -413,7 +413,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
             <form onSubmit={handlePlainFormSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor={typeSelectId} className="block font-semibold text-[#102C54] mb-1">
+                  <label htmlFor={typeSelectId} className="block font-semibold text-foreground mb-1">
                     Leave Type
                   </label>
                   <select
@@ -421,7 +421,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                     value={selectedLeaveTypeCode}
                     onChange={(e) => setLeaveTypeCode(e.target.value)}
                     disabled={submitMutation.isPending || isOffline}
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
                   >
                     {activeLeaveTypes.length === 0 ? (
                       <option value="annual">Annual Leave</option>
@@ -438,7 +438,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                 <div className="flex items-end gap-4">
                   <label
                     htmlFor={halfDayId}
-                    className="inline-flex items-center gap-2 font-semibold text-[#102C54] cursor-pointer pb-2"
+                    className="inline-flex items-center gap-2 font-semibold text-foreground cursor-pointer pb-2"
                   >
                     <input
                       id={halfDayId}
@@ -448,14 +448,14 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                         setIsHalfDay(e.target.checked);
                         if (e.target.checked && startDate) setEndDate(startDate);
                       }}
-                      className="rounded border-appBorder accent-[#2A5BDB]"
+                      className="rounded border-border accent-primary"
                     />
                     Half-Day Leave (0.5 day)
                   </label>
                 </div>
 
                 <div>
-                  <label htmlFor={startDateId} className="block font-semibold text-[#102C54] mb-1">
+                  <label htmlFor={startDateId} className="block font-semibold text-foreground mb-1">
                     Start Date
                   </label>
                   <input
@@ -467,12 +467,12 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                       if (isHalfDay || !endDate) setEndDate(e.target.value);
                     }}
                     required
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor={endDateId} className="block font-semibold text-[#102C54] mb-1">
+                  <label htmlFor={endDateId} className="block font-semibold text-foreground mb-1">
                     End Date
                   </label>
                   <input
@@ -482,7 +482,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                     onChange={(e) => setEndDate(e.target.value)}
                     disabled={isHalfDay}
                     required={!isHalfDay}
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54] disabled:bg-slate-100"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground disabled:bg-muted"
                   />
                 </div>
 
@@ -490,7 +490,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                   <div>
                     <label
                       htmlFor={halfDayPeriodId}
-                      className="block font-semibold text-[#102C54] mb-1"
+                      className="block font-semibold text-foreground mb-1"
                     >
                       Half-Day Period
                     </label>
@@ -498,7 +498,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                       id={halfDayPeriodId}
                       value={halfDayPeriod}
                       onChange={(e) => setHalfDayPeriod(e.target.value as "morning" | "afternoon")}
-                      className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                      className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
                     >
                       <option value="morning">Morning (First Half)</option>
                       <option value="afternoon">Afternoon (Second Half)</option>
@@ -509,7 +509,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                 <div className={isHalfDay ? "" : "sm:col-span-2"}>
                   <label
                     htmlFor={documentIdInput}
-                    className="block font-semibold text-[#102C54] mb-1"
+                    className="block font-semibold text-foreground mb-1"
                   >
                     Supporting Document ID (Optional Vault UUID)
                   </label>
@@ -519,13 +519,13 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                     value={documentId}
                     onChange={(e) => setDocumentId(e.target.value)}
                     placeholder="Optional employee document UUID for medical leave"
-                    className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor={reasonId} className="block font-semibold text-[#102C54] mb-1">
+                <label htmlFor={reasonId} className="block font-semibold text-foreground mb-1">
                   Reason
                 </label>
                 <textarea
@@ -536,14 +536,14 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                   onChange={(e) => setReason(e.target.value)}
                   required
                   placeholder="Provide reason for leave..."
-                  className="w-full rounded-small border border-slate-300 bg-white px-3 py-2 text-xs text-[#102C54]"
+                  className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
                 />
               </div>
 
               <Button
                 type="submit"
                 disabled={submitMutation.isPending || isOffline}
-                className="bg-[#2A5BDB] text-white hover:bg-[#102C54] inline-flex items-center gap-1.5 text-xs"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 {submitMutation.isPending ? "Submitting..." : "Submit Leave Request"}

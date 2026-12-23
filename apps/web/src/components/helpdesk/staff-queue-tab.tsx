@@ -63,10 +63,10 @@ export function StaffQueueTab({
   }, [tickets, filters]);
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader className="space-y-3">
         <div>
-          <CardTitle className="text-base text-[#102C54]">
+          <CardTitle className="text-base text-foreground">
             Helpdesk Staff Queue ({filteredTickets.length})
           </CardTitle>
           <CardDescription className="text-xs">
@@ -78,7 +78,7 @@ export function StaffQueueTab({
         <div role="search" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <div className="relative">
             <Search
-              className="h-3.5 w-3.5 text-textMuted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -88,7 +88,7 @@ export function StaffQueueTab({
               placeholder="Search TKT- or subject..."
               value={filters.search}
               onChange={(e) => onFiltersChange({ ...filters, search: e.target.value })}
-              className="w-full rounded-small border border-appBorder bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#102C54]"
+              className="w-full rounded-small border border-border bg-card pl-8 pr-2.5 py-1.5 text-xs text-foreground"
             />
           </div>
 
@@ -98,7 +98,7 @@ export function StaffQueueTab({
             onChange={(e) =>
               onFiltersChange({ ...filters, status: e.target.value as TicketStatus | "" })
             }
-            className="rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
           >
             <option value="">All Statuses</option>
             {TICKET_STATUSES.map((st) => (
@@ -114,7 +114,7 @@ export function StaffQueueTab({
             onChange={(e) =>
               onFiltersChange({ ...filters, category: e.target.value as TicketCategory | "" })
             }
-            className="rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
           >
             <option value="">All Categories</option>
             {TICKET_CATEGORIES.map((cat) => (
@@ -130,7 +130,7 @@ export function StaffQueueTab({
             onChange={(e) =>
               onFiltersChange({ ...filters, priority: e.target.value as TicketPriority | "" })
             }
-            className="rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
           >
             <option value="">All Priorities</option>
             {TICKET_PRIORITIES.map((pri) => (
@@ -144,9 +144,9 @@ export function StaffQueueTab({
 
       <CardContent className="space-y-2.5">
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-textSecondary">Loading staff queue...</p>
+          <p className="py-8 text-center text-xs text-muted-foreground">Loading staff queue...</p>
         ) : filteredTickets.length === 0 ? (
-          <div className="rounded-small border border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+          <div className="rounded-small border border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
             No tickets matched the active queue filters.
           </div>
         ) : (
@@ -159,16 +159,16 @@ export function StaffQueueTab({
                 key={ticket.id}
                 className={`rounded-medium border p-3.5 transition-colors ${
                   isSelected
-                    ? "border-[#2A5BDB] bg-blue-50/50"
+                    ? "border-primary bg-info/10"
                     : isBreached
-                      ? "border-rose-300 bg-rose-50/40"
-                      : "border-appBorder bg-[#F8F9FD] hover:bg-white"
+                      ? "border-destructive/30 bg-destructive/10"
+                      : "border-border bg-background hover:bg-card"
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-xs font-bold text-[#2A5BDB]">
+                      <span className="font-mono text-xs font-bold text-primary">
                         {ticket.ticket_number}
                       </span>
                       <TicketStatusBadge status={ticket.status} />
@@ -176,13 +176,13 @@ export function StaffQueueTab({
                       <TicketCategoryBadge category={ticket.category} />
                       <TicketSlaBadge ticket={ticket} />
                       {isBreached && (
-                        <AlertTriangle className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                        <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
                       )}
                     </div>
-                    <p dir="auto" className="text-xs font-bold text-[#102C54] truncate">
+                    <p dir="auto" className="text-xs font-bold text-foreground truncate">
                       {ticket.subject}
                     </p>
-                    <p className="text-[11px] text-textSecondary">
+                    <p className="text-[11px] text-muted-foreground">
                       SLA Due: {formatPKT(ticket.sla_due_at)}
                     </p>
                   </div>
@@ -193,7 +193,7 @@ export function StaffQueueTab({
                     variant="outline"
                     onClick={() => onSelectTicket(ticket.id)}
                     aria-label={`Inspect ${ticket.ticket_number}`}
-                    className="h-7 px-2.5 text-xs border-[#2A5BDB]/40 text-[#2A5BDB] hover:bg-blue-50"
+                    className="h-7 px-2.5 text-xs border-primary/40 text-primary hover:bg-info/10"
                   >
                     Inspect
                   </Button>

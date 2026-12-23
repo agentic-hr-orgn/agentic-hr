@@ -193,14 +193,14 @@ function HelpdeskWorkspaceContent() {
   };
 
   return (
-    <div className="space-y-6 bg-[#F8F9FD] pb-10">
+    <div className="space-y-6 bg-background pb-10">
       {/* Top Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-appBorder pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-2.5">
-          <LifeBuoy className="h-5 w-5 text-[#2A5BDB]" aria-hidden="true" />
+          <LifeBuoy className="h-5 w-5 text-primary" aria-hidden="true" />
           <div>
-            <h1 className="text-xl font-bold text-[#102C54]">HR &amp; IT Helpdesk</h1>
-            <p className="text-xs text-textSecondary">
+            <h1 className="text-xl font-bold text-foreground">HR &amp; IT Helpdesk</h1>
+            <p className="text-xs text-muted-foreground">
               Read-only Knowledge Base assistant, ticket SLA tracking, and escalation management
             </p>
           </div>
@@ -212,7 +212,7 @@ function HelpdeskWorkspaceContent() {
             size="sm"
             disabled={!hydrated || isOffline}
             onClick={() => setIsNewModalOpen(true)}
-            className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1.5"
+            className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1.5"
           >
             <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />+ New Ticket
           </Button>
@@ -239,9 +239,9 @@ function HelpdeskWorkspaceContent() {
       {liveHttpError && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-medium border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          className="flex items-center gap-2 rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+          <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
           <span className="font-medium">{liveHttpError}</span>
         </div>
       )}
@@ -250,8 +250,8 @@ function HelpdeskWorkspaceContent() {
       {hydrated && <HelpdeskAskCard isOffline={isOffline} onOpenTicket={handleOpenTicket} />}
 
       {!hydrated ? (
-        <Card className="border border-appBorder bg-white">
-          <CardContent className="py-12 text-center text-xs text-textSecondary">
+        <Card className="border border-border bg-card">
+          <CardContent className="py-12 text-center text-xs text-muted-foreground">
             Initializing authenticated Helpdesk workspace...
           </CardContent>
         </Card>
@@ -261,7 +261,7 @@ function HelpdeskWorkspaceContent() {
           <div
             role="tablist"
             aria-label="Helpdesk workspace sections"
-            className="flex flex-wrap gap-2 border-b border-appBorder pb-3"
+            className="flex flex-wrap gap-2 border-b border-border pb-3"
           >
             {visibleTabs.map((tab, idx) => {
               const isSelected = resolvedTab === tab.id;
@@ -280,15 +280,15 @@ function HelpdeskWorkspaceContent() {
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   className={`inline-flex items-center gap-2 rounded-small px-3.5 py-2 text-xs font-semibold transition-colors ${
                     isSelected
-                      ? "bg-[#2A5BDB] text-white shadow-sm"
-                      : "border border-appBorder bg-white text-[#102C54] hover:bg-[#F8F9FD]"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "border border-border bg-card text-foreground hover:bg-muted"
                   }`}
                 >
                   <span>{tab.label}</span>
                   {typeof tab.count === "number" && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        isSelected ? "bg-white/20 text-white" : "bg-slate-100 text-[#102C54]"
+                        isSelected ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted text-foreground"
                       }`}
                     >
                       {tab.count}
@@ -303,11 +303,11 @@ function HelpdeskWorkspaceContent() {
           <div role="tabpanel" aria-labelledby={activeTabMeta.domId}>
             {resolvedTab === "my-tickets" && (
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-4 items-start">
-                <Card className="border border-appBorder bg-white shadow-sm">
+                <Card className="border border-border bg-card shadow-sm">
                   <CardHeader>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <CardTitle className="text-base text-[#102C54]">
+                        <CardTitle className="text-base text-foreground">
                           My Support Tickets ({myTickets.length})
                         </CardTitle>
                         <CardDescription className="text-xs">
@@ -319,7 +319,7 @@ function HelpdeskWorkspaceContent() {
                         aria-label="Filter my tickets by status"
                         value={myStatusFilter}
                         onChange={(e) => setMyStatusFilter(e.target.value as TicketStatus | "")}
-                        className="rounded-small border border-appBorder bg-white px-2.5 py-1.5 text-xs text-[#102C54]"
+                        className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
                       >
                         <option value="">All Statuses</option>
                         {TICKET_STATUSES.map((st) => (
@@ -333,11 +333,11 @@ function HelpdeskWorkspaceContent() {
 
                   <CardContent className="space-y-2.5">
                     {isMyTicketsLoading ? (
-                      <p className="py-8 text-center text-xs text-textSecondary">
+                      <p className="py-8 text-center text-xs text-muted-foreground">
                         Loading your tickets...
                       </p>
                     ) : myTickets.length === 0 ? (
-                      <div className="rounded-small border border-appBorder bg-[#F8F9FD] px-4 py-8 text-center text-xs text-textSecondary">
+                      <div className="rounded-small border border-border bg-background px-4 py-8 text-center text-xs text-muted-foreground">
                         You have not submitted any Helpdesk tickets yet.
                       </div>
                     ) : (
@@ -348,14 +348,14 @@ function HelpdeskWorkspaceContent() {
                             key={ticket.id}
                             className={`rounded-medium border p-3.5 transition-colors ${
                               isSelected
-                                ? "border-[#2A5BDB] bg-blue-50/50"
-                                : "border-appBorder bg-[#F8F9FD] hover:bg-white"
+                                ? "border-primary bg-info/10"
+                                : "border-border bg-background hover:bg-card"
                             }`}
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="space-y-1.5 min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-mono text-xs font-bold text-[#2A5BDB]">
+                                  <span className="font-mono text-xs font-bold text-primary">
                                     {ticket.ticket_number}
                                   </span>
                                   <TicketStatusBadge status={ticket.status} />
@@ -363,10 +363,10 @@ function HelpdeskWorkspaceContent() {
                                   <TicketCategoryBadge category={ticket.category} />
                                   <TicketSlaBadge ticket={ticket} />
                                 </div>
-                                <p dir="auto" className="text-xs font-bold text-[#102C54] truncate">
+                                <p dir="auto" className="text-xs font-bold text-foreground truncate">
                                   {ticket.subject}
                                 </p>
-                                <p className="text-[11px] text-textSecondary">
+                                <p className="text-[11px] text-muted-foreground">
                                   SLA Due: {formatPKT(ticket.sla_due_at)}
                                 </p>
                               </div>
@@ -377,7 +377,7 @@ function HelpdeskWorkspaceContent() {
                                 variant="outline"
                                 onClick={() => setManualSelectedTicketId(ticket.id)}
                                 aria-label={`View ${ticket.ticket_number}`}
-                                className="h-7 px-2.5 text-xs border-[#2A5BDB]/40 text-[#2A5BDB] hover:bg-blue-50"
+                                className="h-7 px-2.5 text-xs border-primary/40 text-primary hover:bg-info/10"
                               >
                                 View
                               </Button>
@@ -449,9 +449,9 @@ export default function HelpdeskPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-6 bg-[#F8F9FD] pb-10">
-          <Card className="border border-appBorder bg-white">
-            <CardContent className="py-12 text-center text-xs text-textSecondary">
+        <div className="space-y-6 bg-background pb-10">
+          <Card className="border border-border bg-card">
+            <CardContent className="py-12 text-center text-xs text-muted-foreground">
               Loading Helpdesk workspace...
             </CardContent>
           </Card>

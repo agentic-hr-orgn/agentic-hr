@@ -6,6 +6,7 @@ import { Activity, ShieldCheck, Menu, Building2 } from "lucide-react";
 import { OrganizationSwitcher, UserButton, useAuth } from "@clerk/nextjs";
 import { Badge } from "@/components/ui/badge";
 import { NotificationBell } from "@/components/layout/notification-bell";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -139,13 +140,13 @@ export function Header({ onMenuClick }: HeaderProps) {
   const userRole = currentUser?.role ? currentUser.role.toUpperCase() : "—";
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-16 py-2 w-full items-center justify-between gap-2 border-b border-appBorder bg-surface px-4 md:px-8 shadow-sm">
+    <header className="sticky top-0 z-30 flex min-h-16 py-2 w-full items-center justify-between gap-2 border-b border-border bg-card px-4 md:px-8 shadow-sm">
       <div className="flex items-center gap-3 min-w-0">
         {/* Mobile menu trigger using Zustand */}
         <button
           type="button"
           onClick={handleMenuClick}
-          className="rounded-small p-2 text-textSecondary hover:bg-surface-hover hover:text-textPrimary md:hidden shrink-0"
+          className="rounded-small p-2 text-muted-foreground hover:bg-muted hover:text-foreground md:hidden shrink-0"
           aria-label="Open sidebar navigation"
         >
           <Menu className="h-5 w-5" />
@@ -153,7 +154,7 @@ export function Header({ onMenuClick }: HeaderProps) {
 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm md:text-base font-bold text-textPrimary leading-tight truncate">
+            <h2 className="text-sm md:text-base font-bold text-foreground leading-tight truncate">
               {currentRoute.title}
             </h2>
             <Badge
@@ -163,7 +164,7 @@ export function Header({ onMenuClick }: HeaderProps) {
               {PLATFORM_STAGE}
             </Badge>
           </div>
-          <p className="text-[11px] text-textSecondary hidden sm:block truncate">
+          <p className="text-[11px] text-muted-foreground hidden sm:block truncate">
             {currentRoute.subtitle}
           </p>
         </div>
@@ -181,15 +182,15 @@ export function Header({ onMenuClick }: HeaderProps) {
                 elements: {
                   rootBox: "flex items-center",
                   organizationSwitcherTrigger:
-                    "border border-appBorder rounded-medium px-2.5 py-1 text-xs font-semibold hover:bg-surface-hover text-textPrimary whitespace-nowrap",
+                    "border border-border rounded-medium px-2.5 py-1 text-xs font-semibold hover:bg-muted text-foreground whitespace-nowrap",
                 },
               }}
             />
           </div>
         ) : (
-          <div className="hidden sm:flex items-center gap-1.5 border border-appBorder rounded-small px-2.5 py-1 text-xs text-textSecondary bg-appBg whitespace-nowrap shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 border border-border rounded-small px-2.5 py-1 text-xs text-muted-foreground bg-background whitespace-nowrap shrink-0">
             <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
-            <span className="font-medium text-textPrimary">{tenantDisplayName}</span>
+            <span className="font-medium text-foreground">{tenantDisplayName}</span>
           </div>
         )}
 
@@ -197,19 +198,19 @@ export function Header({ onMenuClick }: HeaderProps) {
         <div
           className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
             backendStatus === "live"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              ? "bg-success/10 text-success border-success/30"
               : backendStatus === "standby"
-                ? "bg-amber-50 text-amber-800 border-amber-200"
-                : "bg-slate-50 text-slate-700 border-slate-200"
+                ? "bg-warning/10 text-warning border-warning/30"
+                : "bg-muted text-muted-foreground border-border"
           }`}
         >
           <Activity
             className={`h-3 w-3 shrink-0 ${
               backendStatus === "live"
-                ? "text-emerald-600 animate-pulse"
+                ? "text-success animate-pulse"
                 : backendStatus === "standby"
-                  ? "text-amber-600"
-                  : "text-slate-400"
+                  ? "text-warning"
+                  : "text-muted-foreground"
             }`}
           />
           <span className="hidden xl:inline">FastAPI:</span>
@@ -223,38 +224,37 @@ export function Header({ onMenuClick }: HeaderProps) {
         </div>
 
         {/* Multi-Tenant Security indicator */}
-        <div className="hidden xl:flex items-center gap-1.5 text-xs text-textSecondary border border-appBorder rounded-small px-2.5 py-1 bg-appBg whitespace-nowrap shrink-0">
+        <div className="hidden xl:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-small px-2.5 py-1 bg-background whitespace-nowrap shrink-0">
           <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
           <span>Tenant Isolated (ADR 002)</span>
         </div>
+
+        {/* Theme Toggle (Light Navy + Royal Blue / Midnight Navy Dark) */}
+        <ThemeToggle />
 
         {/* Global Notification Bell */}
         <NotificationBell />
 
         {/* User Account / Profile */}
-        <div className="flex items-center gap-2 pl-2 border-l border-appBorder shrink-0">
+        <div className="flex items-center gap-2 pl-2 border-l border-border shrink-0">
           {showClerkSession ? (
             <div className="flex items-center gap-2">
               <UserButton afterSignOutUrl="/sign-in" />
               <div className="hidden md:block text-left text-xs leading-tight">
-                <p className="font-semibold text-textPrimary whitespace-nowrap">
-                  {userDisplayName}
-                </p>
-                <p className="text-[10px] text-textSecondary mt-0.5 font-medium whitespace-nowrap">
+                <p className="font-semibold text-foreground whitespace-nowrap">{userDisplayName}</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5 font-medium whitespace-nowrap">
                   {userRole} • {tenantDisplayName}
                 </p>
               </div>
             </div>
           ) : (
             <>
-              <div className="h-8 w-8 rounded-full bg-navy flex items-center justify-center text-white text-xs font-bold shadow-sm shrink-0">
+              <div className="h-8 w-8 rounded-full bg-sidebar flex items-center justify-center text-sidebar-foreground text-xs font-bold shadow-sm shrink-0">
                 {userDisplayName.slice(0, 2).toUpperCase()}
               </div>
               <div className="hidden md:block text-left text-xs leading-tight">
-                <p className="font-semibold text-textPrimary whitespace-nowrap">
-                  {userDisplayName}
-                </p>
-                <p className="text-[10px] text-textSecondary mt-0.5 whitespace-nowrap">
+                <p className="font-semibold text-foreground whitespace-nowrap">{userDisplayName}</p>
+                <p className="text-[10px] text-muted-foreground mt-0.5 whitespace-nowrap">
                   {userRole} ({currentUser?.clerk_org_id || "acme-tech-01"})
                 </p>
               </div>

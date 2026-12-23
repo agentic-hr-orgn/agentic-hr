@@ -54,13 +54,13 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
   };
 
   return (
-    <Card className="border border-appBorder bg-white shadow-sm">
+    <Card className="border border-border bg-card shadow-sm">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bot className="h-5 w-5 text-[#2A5BDB]" aria-hidden="true" />
+            <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
             <div>
-              <CardTitle className="text-base text-[#102C54]">
+              <CardTitle className="text-base text-foreground">
                 Ask Helpdesk Knowledge Base
               </CardTitle>
               <CardDescription className="text-xs">
@@ -80,7 +80,7 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
               type="button"
               disabled={askMutation.isPending || isOffline}
               onClick={() => setQuestion(item.question)}
-              className="rounded-full border border-appBorder bg-[#F8F9FD] px-2.5 py-1 text-[11px] font-medium text-[#102C54] hover:border-[#2A5BDB] hover:text-[#2A5BDB] transition-colors disabled:opacity-50"
+              className="rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
             >
               {item.label}
             </button>
@@ -96,12 +96,12 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             disabled={isOffline}
-            className="flex-1 rounded-small border border-appBorder bg-white px-3 py-2 text-xs text-[#102C54] focus:border-[#2A5BDB] focus:outline-none disabled:bg-slate-50"
+            className="flex-1 rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none disabled:bg-muted"
           />
           <Button
             type="submit"
             disabled={isOffline || askMutation.isPending || question.trim().length < 2}
-            className="bg-[#2A5BDB] text-white hover:bg-[#102C54] text-xs inline-flex items-center gap-1.5 shrink-0"
+            className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1.5 shrink-0"
           >
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             {askMutation.isPending ? "Checking KB..." : "Ask Helpdesk"}
@@ -111,20 +111,20 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
         {liveHttpError && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-small border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+            className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
-            <XCircle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
             <span>{liveHttpError}</span>
           </div>
         )}
 
         {lastResult && (
-          <div className="rounded-medium border border-appBorder bg-[#F8F9FD] p-3.5 space-y-2.5">
+          <div className="rounded-medium border border-border bg-background p-3.5 space-y-2.5">
             {lastResult.answered ? (
               <>
                 <p
                   dir="auto"
-                  className="text-xs leading-relaxed text-[#102C54] whitespace-pre-wrap"
+                  className="text-xs leading-relaxed text-foreground whitespace-pre-wrap"
                 >
                   {lastResult.answer}
                 </p>
@@ -135,11 +135,11 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {lastResult.privileged_request_blocked ? (
-                      <ShieldAlert className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                      <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
                     ) : (
-                      <TicketIcon className="h-4 w-4 text-[#2A5BDB]" aria-hidden="true" />
+                      <TicketIcon className="h-4 w-4 text-primary" aria-hidden="true" />
                     )}
-                    <span className="text-xs font-bold text-[#102C54]">
+                    <span className="text-xs font-bold text-foreground">
                       Ticket Created: {lastResult.ticket_number || lastResult.ticket?.ticket_number}
                     </span>
                     {lastResult.category && <TicketCategoryBadge category={lastResult.category} />}
@@ -152,14 +152,14 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
                       size="sm"
                       variant="outline"
                       onClick={() => onOpenTicket(lastResult.ticket!.id)}
-                      className="h-7 px-2.5 text-[11px] border-[#2A5BDB] text-[#2A5BDB] hover:bg-blue-50"
+                      className="h-7 px-2.5 text-[11px] border-primary text-primary hover:bg-info/10"
                     >
                       Open Ticket Detail
                     </Button>
                   )}
                 </div>
 
-                <p dir="auto" className="text-xs text-textSecondary leading-relaxed">
+                <p dir="auto" className="text-xs text-muted-foreground leading-relaxed">
                   {lastResult.answer}
                 </p>
               </div>
