@@ -225,9 +225,7 @@ export function Step5TestLaunch({
                 <div
                   key={item.key}
                   className={`flex flex-col justify-between gap-3 rounded-small border p-4 ${
-                    item.ok
-                      ? "border-success/30 bg-success/10"
-                      : "border-warning/30 bg-warning/10"
+                    item.ok ? "border-success/30 bg-success/10" : "border-warning/30 bg-warning/10"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">

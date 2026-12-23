@@ -118,7 +118,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <h1 className="text-base font-bold leading-tight tracking-tight text-sidebar-foreground">
                 Agentic HR
               </h1>
-              <span className="text-xs font-medium text-sidebar-foreground/80">Core Platform V1</span>
+              <span className="text-xs font-medium text-sidebar-foreground/80">
+                Core Platform V1
+              </span>
             </div>
           </Link>
           <button
@@ -170,7 +172,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                 {item.badge && (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                      isActive ? "bg-primary-foreground/15 text-primary-foreground" : "bg-sidebar-border text-sidebar-foreground/80"
+                      isActive
+                        ? "bg-primary-foreground/15 text-primary-foreground"
+                        : "bg-sidebar-border text-sidebar-foreground/80"
                     }`}
                   >
                     {item.badge}

@@ -105,9 +105,7 @@ export default function AssessmentsPage() {
             </div>
             <div className="border-b border-border pb-2">
               <span className="text-muted-foreground block">Supported Runtimes</span>
-              <span className="font-semibold text-foreground">
-                Python 3.12+, Node 20+, Go 1.22
-              </span>
+              <span className="font-semibold text-foreground">Python 3.12+, Node 20+, Go 1.22</span>
             </div>
             <div>
               <span className="text-muted-foreground block">Security Boundary</span>

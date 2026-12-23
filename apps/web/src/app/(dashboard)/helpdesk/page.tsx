@@ -288,7 +288,9 @@ function HelpdeskWorkspaceContent() {
                   {typeof tab.count === "number" && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        isSelected ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted text-foreground"
+                        isSelected
+                          ? "bg-primary-foreground/15 text-primary-foreground"
+                          : "bg-muted text-foreground"
                       }`}
                     >
                       {tab.count}
@@ -363,7 +365,10 @@ function HelpdeskWorkspaceContent() {
                                   <TicketCategoryBadge category={ticket.category} />
                                   <TicketSlaBadge ticket={ticket} />
                                 </div>
-                                <p dir="auto" className="text-xs font-bold text-foreground truncate">
+                                <p
+                                  dir="auto"
+                                  className="text-xs font-bold text-foreground truncate"
+                                >
                                   {ticket.subject}
                                 </p>
                                 <p className="text-[11px] text-muted-foreground">

@@ -166,10 +166,7 @@ export function Step2UploadPolicies({
           {/* Metadata Controls */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div className="md:col-span-1 space-y-1">
-              <label
-                htmlFor={titleInputId}
-                className="block text-xs font-semibold text-foreground"
-              >
+              <label htmlFor={titleInputId} className="block text-xs font-semibold text-foreground">
                 Document Title (Optional)
               </label>
               <input

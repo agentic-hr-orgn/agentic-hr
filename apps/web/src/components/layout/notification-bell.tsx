@@ -94,12 +94,12 @@ export function NotificationBell() {
 
   const renderSeverityIcon = (severity: string) => {
     if (severity === "critical") {
-      return <ShieldAlert className="h-4 w-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />;
+      return (
+        <ShieldAlert className="h-4 w-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
+      );
     }
     if (severity === "warning") {
-      return (
-        <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
-      );
+      return <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />;
     }
     return <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />;
   };

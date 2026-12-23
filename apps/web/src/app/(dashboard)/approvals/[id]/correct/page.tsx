@@ -124,7 +124,9 @@ export default function ApprovalCorrectionPage() {
           <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
             Round {approval.current_revision + 1} Draft
           </Badge>
-          <span className="text-xs text-muted-foreground font-mono">ID: {approval.id.slice(0, 8)}</span>
+          <span className="text-xs text-muted-foreground font-mono">
+            ID: {approval.id.slice(0, 8)}
+          </span>
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">
           Correct & Resubmit Approval Request
@@ -182,7 +184,9 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Leave Category</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Leave Category
+                    </label>
                     <select
                       value={formData.leave_type || "annual"}
                       onChange={(e) => setFormData({ ...formData, leave_type: e.target.value })}
@@ -198,7 +202,9 @@ export default function ApprovalCorrectionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Duration (Days)</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Duration (Days)
+                    </label>
                     <input
                       type="number"
                       step="0.5"
@@ -213,7 +219,9 @@ export default function ApprovalCorrectionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Start Date</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Start Date
+                    </label>
                     <input
                       type="date"
                       value={formData.start_date || ""}
@@ -255,7 +263,9 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Candidate Name</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Candidate Name
+                    </label>
                     <input
                       type="text"
                       value={formData.candidate_name || ""}
@@ -266,7 +276,9 @@ export default function ApprovalCorrectionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Candidate Email</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Candidate Email
+                    </label>
                     <input
                       type="email"
                       value={formData.candidate_email || ""}
@@ -331,7 +343,9 @@ export default function ApprovalCorrectionPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Employee Name</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Employee Name
+                    </label>
                     <input
                       type="text"
                       value={formData.employee_name || ""}
@@ -342,7 +356,9 @@ export default function ApprovalCorrectionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-muted-foreground">Employee ID</label>
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Employee ID
+                    </label>
                     <input
                       type="text"
                       value={formData.employee_id || ""}
@@ -450,7 +466,9 @@ export default function ApprovalCorrectionPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-muted-foreground">Impact Assessment</label>
+                  <label className="text-xs font-semibold text-muted-foreground">
+                    Impact Assessment
+                  </label>
                   <textarea
                     rows={3}
                     value={formData.impact_assessment || ""}

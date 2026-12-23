@@ -619,7 +619,9 @@ export function TicketDetailDrawer({
 
       <CardContent className="pt-4">
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-muted-foreground">Loading ticket details...</p>
+          <p className="py-8 text-center text-xs text-muted-foreground">
+            Loading ticket details...
+          </p>
         ) : error && !isOfflineError(error) ? (
           <div
             role="alert"

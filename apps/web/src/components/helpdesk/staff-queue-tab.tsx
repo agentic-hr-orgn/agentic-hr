@@ -176,7 +176,10 @@ export function StaffQueueTab({
                       <TicketCategoryBadge category={ticket.category} />
                       <TicketSlaBadge ticket={ticket} />
                       {isBreached && (
-                        <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+                        <AlertTriangle
+                          className="h-3.5 w-3.5 text-destructive"
+                          aria-hidden="true"
+                        />
                       )}
                     </div>
                     <p dir="auto" className="text-xs font-bold text-foreground truncate">

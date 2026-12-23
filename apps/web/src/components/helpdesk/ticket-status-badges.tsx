@@ -158,7 +158,10 @@ export function TicketSlaBadge({
 
   if (isTicketSlaBreached(ticket, nowMs)) {
     return (
-      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive font-semibold">
+      <Badge
+        variant="outline"
+        className="border-destructive/30 bg-destructive/10 text-destructive font-semibold"
+      >
         SLA Breached
       </Badge>
     );

@@ -106,7 +106,10 @@ export default function DashboardPage() {
               >
                 {PLATFORM_STAGE}
               </Badge>
-              <Badge variant="primary" className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border">
+              <Badge
+                variant="primary"
+                className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border"
+              >
                 USE_FAKE_INTEGRATIONS={String(useFakeIntegrations)}
               </Badge>
               {health && (

@@ -98,9 +98,7 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
         </Card>
         <Card
           className={`border shadow-sm ${
-            totalGaps > 0
-              ? "border-warning/30 bg-warning/10"
-              : "border-success/30 bg-success/10"
+            totalGaps > 0 ? "border-warning/30 bg-warning/10" : "border-success/30 bg-success/10"
           }`}
         >
           <CardContent className="pt-4">
@@ -267,10 +265,7 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
                 </caption>
                 <thead className="bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th
-                      scope="col"
-                      className="border-b border-border px-3.5 py-2.5 font-semibold"
-                    >
+                    <th scope="col" className="border-b border-border px-3.5 py-2.5 font-semibold">
                       Employee
                     </th>
                     <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
@@ -279,10 +274,7 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
                     <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Recorded
                     </th>
-                    <th
-                      scope="col"
-                      className="border-b border-border px-3.5 py-2.5 font-semibold"
-                    >
+                    <th scope="col" className="border-b border-border px-3.5 py-2.5 font-semibold">
                       Days With No Status (Gaps)
                     </th>
                   </tr>

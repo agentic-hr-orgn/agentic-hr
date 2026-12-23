@@ -212,7 +212,10 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
               {status === "connected" && <Badge variant="success">Connected</Badge>}
               {status === "needs_reconnect" && <Badge variant="warning">Needs Reconnect</Badge>}
               {status === "revoked" && (
-                <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
+                <Badge
+                  variant="outline"
+                  className="border-destructive/30 bg-destructive/10 text-destructive"
+                >
                   Revoked
                 </Badge>
               )}
@@ -228,7 +231,9 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
           ) : (
             <>
               <div className="border-b border-border pb-3">
-                <span className="block text-[11px] text-muted-foreground">Connected Account Email</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  Connected Account Email
+                </span>
                 <span className="font-mono font-semibold text-foreground">
                   {connector.account_email}
                 </span>

@@ -269,10 +269,7 @@ export function Step3CompanyStructure({
               </select>
             </div>
 
-            <form
-              onSubmit={handleAddDepartment}
-              className="space-y-3 border-t border-border pt-4"
-            >
+            <form onSubmit={handleAddDepartment} className="space-y-3 border-t border-border pt-4">
               <p className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Add Department
               </p>

@@ -268,7 +268,9 @@ export function Step4EmployeeImport({
                 >
                   <span
                     className={`block text-[11px] font-semibold uppercase tracking-wider ${
-                      validationResult.invalid_count > 0 ? "text-destructive" : "text-muted-foreground"
+                      validationResult.invalid_count > 0
+                        ? "text-destructive"
+                        : "text-muted-foreground"
                     }`}
                   >
                     Errors
@@ -376,7 +378,9 @@ export function Step4EmployeeImport({
                           <span className="block font-semibold text-foreground">
                             {row.full_name || "—"}
                           </span>
-                          <span className="block text-[11px] text-muted-foreground">{row.email}</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {row.email}
+                          </span>
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {row.department} • {row.job_title}

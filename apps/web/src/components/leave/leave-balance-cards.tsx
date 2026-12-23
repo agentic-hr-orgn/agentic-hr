@@ -73,7 +73,9 @@ export function LeaveBalanceCards({ balances, isLoading, year }: LeaveBalanceCar
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Allocated:</dt>
-                  <dd className="font-semibold text-foreground">{formatDays(bal.allocated_days)}</dd>
+                  <dd className="font-semibold text-foreground">
+                    {formatDays(bal.allocated_days)}
+                  </dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">Carry Fwd:</dt>

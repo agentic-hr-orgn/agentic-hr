@@ -414,7 +414,10 @@ export function LeaveAttendanceConfigPanel({
             </div>
 
             <div>
-              <label htmlFor={backupApproverId} className="block font-semibold text-foreground mb-1">
+              <label
+                htmlFor={backupApproverId}
+                className="block font-semibold text-foreground mb-1"
+              >
                 Backup Approver
               </label>
               <select
@@ -452,7 +455,9 @@ export function LeaveAttendanceConfigPanel({
               disabled={!canManage}
               onClick={() => setCheckInEnabled((prev) => !prev)}
               className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
-                checkInEnabled ? "bg-success text-success-foreground" : "bg-secondary text-muted-foreground"
+                checkInEnabled
+                  ? "bg-success text-success-foreground"
+                  : "bg-secondary text-muted-foreground"
               } disabled:opacity-60`}
             >
               {checkInEnabled ? "Enabled" : "Disabled"}

@@ -23,7 +23,9 @@ export default function GlobalError({
               {error?.message || "An unexpected error interrupted the Agentic HR Core workspace."}
             </p>
             {error?.digest && (
-              <p className="text-[10px] font-mono text-muted-foreground">Reference ID: {error.digest}</p>
+              <p className="text-[10px] font-mono text-muted-foreground">
+                Reference ID: {error.digest}
+              </p>
             )}
           </div>
           <button

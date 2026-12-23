@@ -298,10 +298,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                 </caption>
                 <thead className="bg-background text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th
-                      scope="col"
-                      className="border-b border-border px-3.5 py-2.5 font-semibold"
-                    >
+                    <th scope="col" className="border-b border-border px-3.5 py-2.5 font-semibold">
                       Employee
                     </th>
                     <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
@@ -313,10 +310,7 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                     <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">
                       Mark Status
                     </th>
-                    <th
-                      scope="col"
-                      className="border-b border-border px-3.5 py-2.5 font-semibold"
-                    >
+                    <th scope="col" className="border-b border-border px-3.5 py-2.5 font-semibold">
                       Notes
                     </th>
                   </tr>

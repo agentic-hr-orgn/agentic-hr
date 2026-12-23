@@ -64,17 +64,17 @@ export function AttendanceStatusBadge({ status }: { status: string | null | unde
   }
   if (norm === "ABSENT") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-destructive/10 text-destructive border-destructive/30">
+      <Badge
+        variant="outline"
+        className="text-[11px] bg-destructive/10 text-destructive border-destructive/30"
+      >
         Absent
       </Badge>
     );
   }
   if (norm === "ON_LEAVE") {
     return (
-      <Badge
-        variant="outline"
-        className="text-[11px] bg-info/10 text-info border-info/30"
-      >
+      <Badge variant="outline" className="text-[11px] bg-info/10 text-info border-info/30">
         On Leave
       </Badge>
     );

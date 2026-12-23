@@ -652,7 +652,9 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-muted-foreground">Offered Monthly Salary:</span>
+                            <span className="text-xs text-muted-foreground">
+                              Offered Monthly Salary:
+                            </span>
                             <p className="font-medium text-foreground font-semibold text-primary">
                               PKR{" "}
                               {Number(
@@ -686,7 +688,9 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-muted-foreground">Discretionary Bonus:</span>
+                            <span className="text-xs text-muted-foreground">
+                              Discretionary Bonus:
+                            </span>
                             <p className="font-medium text-success font-semibold">
                               + PKR{" "}
                               {Number(activeApproval.payload?.bonus_pkr || 0).toLocaleString()}
@@ -714,7 +718,9 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div className="col-span-2">
-                            <span className="text-xs text-muted-foreground">Audit Justification:</span>
+                            <span className="text-xs text-muted-foreground">
+                              Audit Justification:
+                            </span>
                             <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.justification}
                             </p>
@@ -731,13 +737,17 @@ export default function ApprovalsPage() {
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-muted-foreground">Exception Description:</span>
+                            <span className="text-xs text-muted-foreground">
+                              Exception Description:
+                            </span>
                             <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.exception_description}
                             </p>
                           </div>
                           <div>
-                            <span className="text-xs text-muted-foreground">Impact Assessment:</span>
+                            <span className="text-xs text-muted-foreground">
+                              Impact Assessment:
+                            </span>
                             <p className="font-medium text-foreground mt-1">
                               {activeApproval.payload?.impact_assessment}
                             </p>
@@ -775,7 +785,9 @@ export default function ApprovalsPage() {
                           className="rounded-lg border border-border bg-card p-3 text-xs space-y-1.5 shadow-xs"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-foreground">Round {rev.revision_number}</span>
+                            <span className="font-bold text-foreground">
+                              Round {rev.revision_number}
+                            </span>
                             <span className="text-muted-foreground">
                               {formatPKT(rev.submitted_at || activeApproval.created_at)}
                             </span>
@@ -797,7 +809,9 @@ export default function ApprovalsPage() {
                                 </span>
                               </div>
                               {rev.decider_name && (
-                                <p className="text-muted-foreground mt-0.5">By: {rev.decider_name}</p>
+                                <p className="text-muted-foreground mt-0.5">
+                                  By: {rev.decider_name}
+                                </p>
                               )}
                               {rev.decision_reason && (
                                 <p className="text-muted-foreground mt-1 italic font-sans bg-card p-1.5 rounded border border-border">

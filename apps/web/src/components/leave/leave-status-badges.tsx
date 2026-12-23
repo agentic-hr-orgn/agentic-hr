@@ -66,7 +66,10 @@ export function LeaveStatusBadge({ status }: { status: string | null | undefined
   }
   if (norm === "rejected") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-destructive/10 text-destructive border-destructive/30">
+      <Badge
+        variant="outline"
+        className="text-[11px] bg-destructive/10 text-destructive border-destructive/30"
+      >
         Rejected
       </Badge>
     );
@@ -103,7 +106,10 @@ export function PolicyCheckBadge({ status }: { status: string | null | undefined
   }
   if (norm === "BLOCKED") {
     return (
-      <Badge variant="outline" className="text-[10px] bg-destructive/10 text-destructive border-destructive/30">
+      <Badge
+        variant="outline"
+        className="text-[10px] bg-destructive/10 text-destructive border-destructive/30"
+      >
         Blocked
       </Badge>
     );

@@ -813,10 +813,7 @@ function EmployeeProfileDrawerContent({
                       </div>
                     ) : (
                       <div className="flex items-start gap-2.5 rounded-small border border-warning/30 bg-warning/10 p-3 text-warning">
-                        <Lock
-                          className="h-4 w-4 text-warning shrink-0 mt-0.5"
-                          aria-hidden="true"
-                        />
+                        <Lock className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                         <div>
                           <p className="font-semibold">
                             Restricted — Owner, HR Head, Payroll Admin, or Self Only

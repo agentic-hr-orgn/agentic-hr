@@ -413,7 +413,10 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
             <form onSubmit={handlePlainFormSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor={typeSelectId} className="block font-semibold text-foreground mb-1">
+                  <label
+                    htmlFor={typeSelectId}
+                    className="block font-semibold text-foreground mb-1"
+                  >
                     Leave Type
                   </label>
                   <select

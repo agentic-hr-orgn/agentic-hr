@@ -160,7 +160,10 @@ export default function PolicyGapsPage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Link href="/chat">
-              <Button size="sm" className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs">
+              <Button
+                size="sm"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs"
+              >
                 Open Policy Chat
               </Button>
             </Link>
