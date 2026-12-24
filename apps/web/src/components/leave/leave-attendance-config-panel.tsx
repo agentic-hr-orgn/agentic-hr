@@ -1,11 +1,28 @@
 "use client";
 
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { CalendarClock, CheckCircle2, Plus, Save, Trash2, XCircle } from "lucide-react";
 import type { LeaveTypeResponse } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { formatDays, toNumericDays } from "@/components/leave/leave-status-badges";
 import { useEmployees } from "@/hooks/use-employees";
 import {
@@ -20,6 +37,13 @@ import {
   useUpdateWorkWeek,
   useWorkWeek,
 } from "@/hooks/use-leave";
+import { mapErrorToForm, parseDecimal } from "@/lib/form-utils";
+import {
+  countCodePoints,
+  MAX_HOLIDAY_NAME_CHARS,
+  MAX_LEAVE_TYPE_CODE_CHARS,
+  MAX_LEAVE_TYPE_NAME_CHARS,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 export interface LeaveConfigWizardSnapshot {
@@ -39,34 +63,162 @@ interface LeaveAttendanceConfigPanelProps {
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
+const workWeekSchema = z.object({
+  probation_months: z.string().superRefine((val, ctx) => {
+    const res = parseDecimal(val, { min: 0, max: 24, decimals: 0, label: "Probation (Months)" });
+    if (!res.ok) ctx.addIssue({ code: "custom", message: res.message });
+  }),
+  max_team_absent_pct: z.string().superRefine((val, ctx) => {
+    const res = parseDecimal(val, { min: 0, max: 100, decimals: 2, label: "Max Team Absent (%)" });
+    if (!res.ok) ctx.addIssue({ code: "custom", message: res.message });
+  }),
+  min_team_present: z.string().superRefine((val, ctx) => {
+    const res = parseDecimal(val, { min: 0, max: 1000, decimals: 0, label: "Min Team Present" });
+    if (!res.ok) ctx.addIssue({ code: "custom", message: res.message });
+  }),
+  backup_approver_user_id: z.string(),
+});
+
+type WorkWeekFormValues = z.infer<typeof workWeekSchema>;
+
+const WORK_WEEK_FIELDS: readonly (keyof WorkWeekFormValues)[] = [
+  "probation_months",
+  "max_team_absent_pct",
+  "min_team_present",
+  "backup_approver_user_id",
+];
+
+const WORK_WEEK_LABELS: Record<keyof WorkWeekFormValues, string> = {
+  probation_months: "Probation (Months)",
+  max_team_absent_pct: "Max Team Absent (%)",
+  min_team_present: "Min Team Present",
+  backup_approver_user_id: "Backup Approver",
+};
+
+const addLeaveTypeSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(1, "Leave type code is required.")
+      .refine(
+        (v) => countCodePoints(v) <= MAX_LEAVE_TYPE_CODE_CHARS,
+        `Code must be at most ${MAX_LEAVE_TYPE_CODE_CHARS} characters.`
+      ),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Display name is required.")
+      .refine(
+        (v) => countCodePoints(v) <= MAX_LEAVE_TYPE_NAME_CHARS,
+        `Display name must be at most ${MAX_LEAVE_TYPE_NAME_CHARS} characters.`
+      ),
+    annual_allowance_days: z.string().superRefine((val, ctx) => {
+      const res = parseDecimal(val, { min: 0, max: 365, decimals: 2, label: "Annual Days" });
+      if (!res.ok) ctx.addIssue({ code: "custom", message: res.message });
+    }),
+    accrual_mode: z.enum(["upfront", "monthly"]),
+    carry_forward_cap_days: z.string().superRefine((val, ctx) => {
+      const res = parseDecimal(val, {
+        min: 0,
+        max: 365,
+        decimals: 2,
+        label: "Carry-forward cap days",
+      });
+      if (!res.ok) ctx.addIssue({ code: "custom", message: res.message });
+    }),
+    is_paid: z.boolean(),
+    confirm_zero_allowance: z.boolean(),
+  })
+  .superRefine((vals, ctx) => {
+    const parsedDays = parseDecimal(vals.annual_allowance_days, {
+      min: 0,
+      max: 365,
+      decimals: 2,
+      label: "Annual Days",
+    });
+    if (vals.is_paid && parsedDays.ok && parsedDays.value === 0 && !vals.confirm_zero_allowance) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirm_zero_allowance"],
+        message: "Confirm that this paid leave type intentionally has no annual allowance.",
+      });
+    }
+  });
+
+type AddLeaveTypeFormValues = z.infer<typeof addLeaveTypeSchema>;
+
+const LEAVE_TYPE_FIELDS: readonly (keyof AddLeaveTypeFormValues)[] = [
+  "code",
+  "name",
+  "annual_allowance_days",
+  "accrual_mode",
+  "carry_forward_cap_days",
+  "is_paid",
+  "confirm_zero_allowance",
+];
+
+const LEAVE_TYPE_LABELS: Record<keyof AddLeaveTypeFormValues, string> = {
+  code: "Code",
+  name: "Display Name",
+  annual_allowance_days: "Annual Days",
+  accrual_mode: "Accrual mode",
+  carry_forward_cap_days: "Carry-forward cap days",
+  is_paid: "Paid leave type",
+  confirm_zero_allowance: "Zero-allowance confirmation",
+};
+
+const addHolidaySchema = z.object({
+  holiday_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Holiday date is required."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Holiday name is required.")
+    .refine(
+      (v) => countCodePoints(v) <= MAX_HOLIDAY_NAME_CHARS,
+      `Holiday name must be at most ${MAX_HOLIDAY_NAME_CHARS} characters.`
+    ),
+  is_optional: z.boolean(),
+});
+
+type AddHolidayFormValues = z.infer<typeof addHolidaySchema>;
+
+const HOLIDAY_FIELDS: readonly (keyof AddHolidayFormValues)[] = [
+  "holiday_date",
+  "name",
+  "is_optional",
+];
+
+const HOLIDAY_LABELS: Record<keyof AddHolidayFormValues, string> = {
+  holiday_date: "Holiday Date",
+  name: "Holiday Name",
+  is_optional: "Optional Holiday",
+};
+
 export function LeaveAttendanceConfigPanel({
   mode = "settings",
   canManage,
   isOffline = false,
   onConfigSnapshotChange,
 }: LeaveAttendanceConfigPanelProps) {
-  const probationId = useId();
-  const maxAbsentId = useId();
-  const minPresentId = useId();
-  const backupApproverId = useId();
-  const holidayYearId = useId();
-  const newHolidayDateId = useId();
-  const newHolidayNameId = useId();
-  const newLtCodeId = useId();
-  const newLtNameId = useId();
-  const newLtDaysId = useId();
+  const isPaidCheckboxId = useId();
+  const confirmZeroCheckboxId = useId();
+  const optionalHolidayCheckboxId = useId();
 
   // Deterministic SSR year synced to actual client year after mount (prevents React hydration #418)
   const [holidayYear, setHolidayYear] = useState<number>(2026);
+  const [holidayYearInput, setHolidayYearInput] = useState<string>("2026");
+  const [holidayYearError, setHolidayYearError] = useState<string | null>(null);
   useEffect(() => {
-    setHolidayYear(new Date().getFullYear());
+    const currentYear = new Date().getFullYear();
+    setHolidayYear(currentYear);
+    setHolidayYearInput(String(currentYear));
   }, []);
 
   const { data: workWeek, error: wwError } = useWorkWeek(!isOffline);
   const { data: leaveTypes = [] } = useLeaveTypes(false, !isOffline);
   const { data: holidays = [] } = useHolidays(holidayYear, !isOffline);
 
-  // Refinement 4: Gate backup approver directory fetch on canManage so viewers never fire 403s
   const { data: employeeList } = useEmployees({ pageSize: 100, enabled: canManage && !isOffline });
 
   const updateWorkWeek = useUpdateWorkWeek();
@@ -79,29 +231,74 @@ export function LeaveAttendanceConfigPanel({
   const pushToast = useToastStore((s) => s.pushToast);
 
   const [weekendDays, setWeekendDays] = useState<string[]>(["Saturday", "Sunday"]);
-  const [probationMonths, setProbationMonths] = useState<number>(3);
-  const [maxTeamAbsentPct, setMaxTeamAbsentPct] = useState<string>("30");
-  const [minTeamPresent, setMinTeamPresent] = useState<number>(1);
-  const [backupApproverUserId, setBackupApproverUserId] = useState<string>("");
   const [checkInEnabled, setCheckInEnabled] = useState<boolean>(true);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
 
-  // Add Leave Type inline form
-  const [newLtCode, setNewLtCode] = useState("");
-  const [newLtName, setNewLtName] = useState("");
-  const [newLtDays, setNewLtDays] = useState("10");
-  const [newLtAccrual, setNewLtAccrual] = useState<"upfront" | "monthly">("upfront");
-  const [newLtCarry, setNewLtCarry] = useState("0");
+  const [wwServerErrors, setWwServerErrors] = useState<string[]>([]);
+  const [wwSubmitAttempt, setWwSubmitAttempt] = useState(0);
 
-  // Add Holiday inline form
-  const [newHolidayDate, setNewHolidayDate] = useState("");
-  const [newHolidayName, setNewHolidayName] = useState("");
-  const [newHolidayOptional, setNewHolidayOptional] = useState(false);
+  const [ltServerErrors, setLtServerErrors] = useState<string[]>([]);
+  const [ltSubmitAttempt, setLtSubmitAttempt] = useState(0);
 
-  // Editing Holiday inline state
+  const [holServerErrors, setHolServerErrors] = useState<string[]>([]);
+  const [holSubmitAttempt, setHolSubmitAttempt] = useState(0);
+
   const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
   const [editHolidayName, setEditHolidayName] = useState("");
+  const [editHolidayError, setEditHolidayError] = useState<string | null>(null);
+
+  const workWeekForm = useForm<WorkWeekFormValues>({
+    resolver: zodResolver(workWeekSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      probation_months: "3",
+      max_team_absent_pct: "30",
+      min_team_present: "1",
+      backup_approver_user_id: "",
+    },
+  });
+
+  const leaveTypeForm = useForm<AddLeaveTypeFormValues>({
+    resolver: zodResolver(addLeaveTypeSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      code: "",
+      name: "",
+      annual_allowance_days: "10",
+      accrual_mode: "upfront",
+      carry_forward_cap_days: "0",
+      is_paid: true,
+      confirm_zero_allowance: false,
+    },
+  });
+
+  const holidayForm = useForm<AddHolidayFormValues>({
+    resolver: zodResolver(addHolidaySchema),
+    shouldFocusError: false,
+    defaultValues: {
+      holiday_date: "",
+      name: "",
+      is_optional: false,
+    },
+  });
+
+  const watchedAllowance = useWatch({
+    control: leaveTypeForm.control,
+    name: "annual_allowance_days",
+  });
+  const watchedIsPaid = useWatch({
+    control: leaveTypeForm.control,
+    name: "is_paid",
+  });
+  const parsedWatchedAllowance = parseDecimal(watchedAllowance, {
+    min: 0,
+    max: 365,
+    decimals: 2,
+    label: "Annual Days",
+  });
+  const requiresZeroConfirm =
+    watchedIsPaid && parsedWatchedAllowance.ok && parsedWatchedAllowance.value === 0;
 
   useEffect(() => {
     if (!workWeek) return;
@@ -110,13 +307,19 @@ export function LeaveAttendanceConfigPanel({
         ? workWeek.weekend_days
         : ["Saturday", "Sunday"]
     );
-    setProbationMonths(workWeek.probation_months ?? 3);
-    setMaxTeamAbsentPct(String(workWeek.max_team_absent_pct ?? "30"));
-    setMinTeamPresent(workWeek.min_team_present ?? 1);
-    setBackupApproverUserId(workWeek.backup_approver_user_id ?? "");
+    workWeekForm.reset({
+      probation_months: String(workWeek.probation_months ?? 3),
+      max_team_absent_pct: String(workWeek.max_team_absent_pct ?? "30"),
+      min_team_present: String(workWeek.min_team_present ?? 1),
+      backup_approver_user_id: workWeek.backup_approver_user_id ?? "",
+    });
     setCheckInEnabled(workWeek.check_in_enabled ?? true);
-  }, [workWeek]);
+  }, [workWeek, workWeekForm]);
 
+  const watchedProbationStr = useWatch({
+    control: workWeekForm.control,
+    name: "probation_months",
+  });
   useEffect(() => {
     if (!onConfigSnapshotChange) return;
     const byCode: Record<string, number> = {};
@@ -126,9 +329,10 @@ export function LeaveAttendanceConfigPanel({
       const cf = toNumericDays(lt.carry_forward_cap_days);
       if (cf > maxCarry) maxCarry = cf;
     }
+    const parsedProbation = parseDecimal(watchedProbationStr, { min: 0, max: 24, decimals: 0 });
     onConfigSnapshotChange({
       weekends: weekendDays,
-      probation_months: probationMonths,
+      probation_months: parsedProbation.ok ? parsedProbation.value : 3,
       check_in_enabled: checkInEnabled,
       leave_rules: {
         ...byCode,
@@ -136,9 +340,79 @@ export function LeaveAttendanceConfigPanel({
       },
       holidays: holidays.map((h) => ({ date: h.holiday_date, name: h.name })),
     });
-  }, [weekendDays, probationMonths, checkInEnabled, leaveTypes, holidays, onConfigSnapshotChange]);
+  }, [
+    weekendDays,
+    watchedProbationStr,
+    checkInEnabled,
+    leaveTypes,
+    holidays,
+    onConfigSnapshotChange,
+  ]);
 
   const backupCandidates = (employeeList?.items ?? []).filter((emp) => Boolean(emp.user_id));
+
+  const wwSummaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of WORK_WEEK_FIELDS) {
+      const err = workWeekForm.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-work-week-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: WORK_WEEK_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    for (const msg of wwServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [workWeekForm.formState.errors, wwServerErrors]);
+
+  const ltSummaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of LEAVE_TYPE_FIELDS) {
+      const err = leaveTypeForm.formState.errors[key];
+      if (!err?.message) continue;
+      const el =
+        key === "confirm_zero_allowance"
+          ? document.getElementById(confirmZeroCheckboxId)
+          : document.querySelector<HTMLElement>(
+              `[data-add-leave-type-form="true"] [name="${key}"]`
+            );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: LEAVE_TYPE_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    for (const msg of ltServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [leaveTypeForm.formState.errors, ltServerErrors, confirmZeroCheckboxId]);
+
+  const holSummaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of HOLIDAY_FIELDS) {
+      const err = holidayForm.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-add-holiday-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: HOLIDAY_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    for (const msg of holServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [holidayForm.formState.errors, holServerErrors]);
 
   const toggleWeekendDay = (day: string) => {
     if (!canManage) return;
@@ -150,17 +424,24 @@ export function LeaveAttendanceConfigPanel({
     });
   };
 
-  const handleSaveWorkWeek = async () => {
+  const handleSaveWorkWeek = async (values: WorkWeekFormValues) => {
     if (!canManage || updateWorkWeek.isPending || isOffline) return;
     setLocalError(null);
     setLocalSuccess(null);
+    setWwServerErrors([]);
+
+    const probation = parseDecimal(values.probation_months, { min: 0, max: 24, decimals: 0 });
+    const maxAbsent = parseDecimal(values.max_team_absent_pct, { min: 0, max: 100, decimals: 2 });
+    const minPresent = parseDecimal(values.min_team_present, { min: 0, max: 1000, decimals: 0 });
+    if (!probation.ok || !maxAbsent.ok || !minPresent.ok) return;
+
     try {
       await updateWorkWeek.mutateAsync({
         weekend_days: weekendDays,
-        probation_months: probationMonths,
-        max_team_absent_pct: maxTeamAbsentPct,
-        min_team_present: minTeamPresent,
-        backup_approver_user_id: backupApproverUserId ? backupApproverUserId : null,
+        probation_months: probation.value,
+        max_team_absent_pct: maxAbsent.normalized,
+        min_team_present: minPresent.value,
+        backup_approver_user_id: values.backup_approver_user_id || null,
         check_in_enabled: checkInEnabled,
       });
       setLocalSuccess("Saved work-week, probation, team coverage, and check-in rules.");
@@ -170,10 +451,19 @@ export function LeaveAttendanceConfigPanel({
         description: "Updated weekend schedule, probation, team coverage & check-in toggle.",
       });
     } catch (err: unknown) {
+      const mapped = mapErrorToForm(err, WORK_WEEK_FIELDS, "Failed to save work-week rules.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        workWeekForm.setError(field as keyof WorkWeekFormValues, { message: msg });
+      }
+      setWwServerErrors(mapped.formErrors);
+      setWwSubmitAttempt((c) => c + 1);
       const msg = err instanceof Error ? err.message : "Failed to save work-week rules.";
-      setLocalError(msg);
       pushToast({ variant: "error", title: "Save Failed", description: msg });
     }
+  };
+
+  const handleWorkWeekInvalid = (_errors: FieldErrors<WorkWeekFormValues>) => {
+    setWwSubmitAttempt((c) => c + 1);
   };
 
   const handleQuickUpdateAllowance = async (lt: LeaveTypeResponse, nextDays: number) => {
@@ -182,7 +472,7 @@ export function LeaveAttendanceConfigPanel({
     try {
       await updateLeaveType.mutateAsync({
         leaveTypeId: lt.id,
-        payload: { annual_allowance_days: nextDays },
+        payload: { annual_allowance_days: nextDays, confirm_zero_allowance: false },
       });
       setLocalSuccess(`Updated '${lt.name}' allowance to ${nextDays} day(s).`);
     } catch (err: unknown) {
@@ -191,34 +481,62 @@ export function LeaveAttendanceConfigPanel({
     }
   };
 
-  const handleAddLeaveType = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddLeaveType = async (values: AddLeaveTypeFormValues) => {
     if (!canManage || createLeaveType.isPending || isOffline) return;
-    if (!newLtCode.trim() || !newLtName.trim()) {
-      setLocalError("Leave type code and name are required.");
-      return;
-    }
     setLocalError(null);
     setLocalSuccess(null);
+    setLtServerErrors([]);
+
+    const days = parseDecimal(values.annual_allowance_days, {
+      min: 0,
+      max: 365,
+      decimals: 2,
+      label: "Annual Days",
+    });
+    const carry = parseDecimal(values.carry_forward_cap_days, {
+      min: 0,
+      max: 365,
+      decimals: 2,
+      label: "Carry-forward cap days",
+    });
+    if (!days.ok || !carry.ok) return;
+
     try {
       const created = await createLeaveType.mutateAsync({
-        code: newLtCode.trim().toLowerCase(),
-        name: newLtName.trim(),
-        annual_allowance_days: Number(newLtDays) || 0,
-        accrual_mode: newLtAccrual,
-        carry_forward_cap_days: Number(newLtCarry) || 0,
+        code: values.code.toLowerCase(),
+        name: values.name,
+        annual_allowance_days: days.value,
+        accrual_mode: values.accrual_mode,
+        carry_forward_cap_days: carry.value,
         min_notice_days: 0,
         allow_during_probation: false,
         allow_half_day: true,
-        is_paid: true,
+        is_paid: values.is_paid,
         is_active: true,
+        confirm_zero_allowance: values.is_paid && days.value === 0 && values.confirm_zero_allowance,
       });
-      setNewLtCode("");
-      setNewLtName("");
+      leaveTypeForm.reset({
+        code: "",
+        name: "",
+        annual_allowance_days: "10",
+        accrual_mode: "upfront",
+        carry_forward_cap_days: "0",
+        is_paid: true,
+        confirm_zero_allowance: false,
+      });
       setLocalSuccess(`Created leave type '${created.name}'.`);
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : "Failed to create leave type.");
+      const mapped = mapErrorToForm(err, LEAVE_TYPE_FIELDS, "Failed to create leave type.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        leaveTypeForm.setError(field as keyof AddLeaveTypeFormValues, { message: msg });
+      }
+      setLtServerErrors(mapped.formErrors);
+      setLtSubmitAttempt((c) => c + 1);
     }
+  };
+
+  const handleLeaveTypeInvalid = (_errors: FieldErrors<AddLeaveTypeFormValues>) => {
+    setLtSubmitAttempt((c) => c + 1);
   };
 
   const handleDeleteLeaveType = async (lt: LeaveTypeResponse) => {
@@ -232,43 +550,67 @@ export function LeaveAttendanceConfigPanel({
     }
   };
 
-  const handleAddHoliday = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage || createHoliday.isPending || isOffline) return;
-    if (!newHolidayDate || !newHolidayName.trim()) {
-      setLocalError("Holiday date and name are required.");
+  const handleHolidayYearChange = (raw: string) => {
+    setHolidayYearInput(raw);
+    const parsed = parseDecimal(raw, { min: 2020, max: 2050, decimals: 0, label: "Year" });
+    if (!parsed.ok) {
+      setHolidayYearError(parsed.message);
       return;
     }
+    setHolidayYearError(null);
+    setHolidayYear(parsed.value);
+  };
+
+  const handleAddHoliday = async (values: AddHolidayFormValues) => {
+    if (!canManage || createHoliday.isPending || isOffline) return;
     setLocalError(null);
     setLocalSuccess(null);
+    setHolServerErrors([]);
     try {
       const created = await createHoliday.mutateAsync({
-        holiday_date: newHolidayDate,
-        name: newHolidayName.trim(),
-        is_optional: newHolidayOptional,
+        holiday_date: values.holiday_date,
+        name: values.name,
+        is_optional: values.is_optional,
         source: "custom",
       });
-      setNewHolidayDate("");
-      setNewHolidayName("");
-      setNewHolidayOptional(false);
+      holidayForm.reset({ holiday_date: "", name: "", is_optional: false });
       setLocalSuccess(`Added holiday '${created.name}' (${created.holiday_date}).`);
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : "Failed to add holiday.");
+      const mapped = mapErrorToForm(err, HOLIDAY_FIELDS, "Failed to add holiday.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        holidayForm.setError(field as keyof AddHolidayFormValues, { message: msg });
+      }
+      setHolServerErrors(mapped.formErrors);
+      setHolSubmitAttempt((c) => c + 1);
     }
   };
 
+  const handleHolidayInvalid = (_errors: FieldErrors<AddHolidayFormValues>) => {
+    setHolSubmitAttempt((c) => c + 1);
+  };
+
   const handleSaveHolidayEdit = async (holidayId: string) => {
-    if (!canManage || updateHoliday.isPending || isOffline || !editHolidayName.trim()) return;
+    if (!canManage || updateHoliday.isPending || isOffline) return;
+    const trimmed = editHolidayName.trim();
+    if (!trimmed) {
+      setEditHolidayError("Holiday name is required.");
+      return;
+    }
+    if (countCodePoints(trimmed) > MAX_HOLIDAY_NAME_CHARS) {
+      setEditHolidayError(`Holiday name must be at most ${MAX_HOLIDAY_NAME_CHARS} characters.`);
+      return;
+    }
     setLocalError(null);
+    setEditHolidayError(null);
     try {
       await updateHoliday.mutateAsync({
         holidayId,
-        payload: { name: editHolidayName.trim() },
+        payload: { name: trimmed },
       });
       setEditingHolidayId(null);
       setLocalSuccess("Holiday updated.");
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : "Failed to update holiday.");
+      setEditHolidayError(err instanceof Error ? err.message : "Failed to update holiday.");
     }
   };
 
@@ -337,145 +679,167 @@ export function LeaveAttendanceConfigPanel({
             coverage guardrails, and escalation backup approver.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4 text-xs">
-          <div>
-            <p className="font-semibold text-foreground mb-1.5">Weekend Schedule</p>
-            <div className="flex flex-wrap gap-1.5">
-              {WEEKDAYS.map((day) => {
-                const active = weekendDays.includes(day);
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={active}
-                    disabled={!canManage}
-                    onClick={() => toggleWeekendDay(day)}
-                    className={`rounded-small border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-foreground hover:border-primary"
-                    } disabled:opacity-60`}
-                  >
-                    {day}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label htmlFor={probationId} className="block font-semibold text-foreground mb-1">
-                Probation (Months)
-              </label>
-              <input
-                id={probationId}
-                type="number"
-                min={0}
-                max={24}
-                value={probationMonths}
-                onChange={(e) => setProbationMonths(Number(e.target.value) || 0)}
-                disabled={!canManage}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
-              />
-            </div>
-
-            <div>
-              <label htmlFor={maxAbsentId} className="block font-semibold text-foreground mb-1">
-                Max Team Absent (%)
-              </label>
-              <input
-                id={maxAbsentId}
-                type="number"
-                min={0}
-                max={100}
-                step="0.5"
-                value={maxTeamAbsentPct}
-                onChange={(e) => setMaxTeamAbsentPct(e.target.value)}
-                disabled={!canManage}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
-              />
-            </div>
-
-            <div>
-              <label htmlFor={minPresentId} className="block font-semibold text-foreground mb-1">
-                Min Team Present
-              </label>
-              <input
-                id={minPresentId}
-                type="number"
-                min={0}
-                max={1000}
-                value={minTeamPresent}
-                onChange={(e) => setMinTeamPresent(Number(e.target.value) || 0)}
-                disabled={!canManage}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor={backupApproverId}
-                className="block font-semibold text-foreground mb-1"
-              >
-                Backup Approver
-              </label>
-              <select
-                id={backupApproverId}
-                value={backupApproverUserId}
-                onChange={(e) => setBackupApproverUserId(e.target.value)}
-                disabled={!canManage}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground"
-              >
-                <option value="">Auto (HR Head / Owner)</option>
-                {backupCandidates.map((emp) => (
-                  <option key={emp.id} value={emp.user_id || ""}>
-                    {emp.full_name} ({emp.job_title})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-border bg-background px-3 py-2.5">
-            <div>
-              <span className="font-semibold text-foreground block">
-                Employee Self Check-In Enabled
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Allows employees to mark daily `PRESENT` attendance via `/attendance` check-in
-                button.
-              </span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={checkInEnabled}
-              aria-label="Toggle Employee Self Check-In"
-              disabled={!canManage}
-              onClick={() => setCheckInEnabled((prev) => !prev)}
-              className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
-                checkInEnabled
-                  ? "bg-success text-success-foreground"
-                  : "bg-secondary text-muted-foreground"
-              } disabled:opacity-60`}
+        <CardContent className="text-xs">
+          <Form {...workWeekForm}>
+            <form
+              noValidate
+              data-work-week-form="true"
+              onSubmit={workWeekForm.handleSubmit(handleSaveWorkWeek, handleWorkWeekInvalid)}
+              className="space-y-4"
             >
-              {checkInEnabled ? "Enabled" : "Disabled"}
-            </button>
-          </div>
+              <ErrorSummary items={wwSummaryItems} submitAttempt={wwSubmitAttempt} />
 
-          {canManage && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={updateWorkWeek.isPending || isOffline}
-              onClick={() => void handleSaveWorkWeek()}
-              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {updateWorkWeek.isPending ? "Saving Rules..." : "Save Work-Week Rules"}
-            </Button>
-          )}
+              <fieldset className="space-y-1.5">
+                <legend className="font-semibold text-foreground">Weekend Schedule</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((day) => {
+                    const active = weekendDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={!canManage}
+                        onClick={() => toggleWeekendDay(day)}
+                        className={`rounded-small border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-foreground hover:border-primary"
+                        } disabled:opacity-60`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <FormField
+                  control={workWeekForm.control}
+                  name="probation_months"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel required>Probation (Months)</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          disabled={!canManage}
+                          className="h-8 bg-card text-xs"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={workWeekForm.control}
+                  name="max_team_absent_pct"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel required>Max Team Absent (%)</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type="text"
+                          inputMode="decimal"
+                          required
+                          disabled={!canManage}
+                          className="h-8 bg-card text-xs"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={workWeekForm.control}
+                  name="min_team_present"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel required>Min Team Present</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          disabled={!canManage}
+                          className="h-8 bg-card text-xs"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={workWeekForm.control}
+                  name="backup_approver_user_id"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Backup Approver</FormLabel>
+                      <FormControl>
+                        <Select {...field} disabled={!canManage} className="h-8 bg-card text-xs">
+                          <option value="">Auto (HR Head / Owner)</option>
+                          {backupCandidates.map((emp) => (
+                            <option key={emp.id} value={emp.user_id || ""}>
+                              {emp.full_name} ({emp.job_title})
+                            </option>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-small border border-border bg-background px-3 py-2.5">
+                <div>
+                  <span className="font-semibold text-foreground block">
+                    Employee Self Check-In Enabled
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Allows employees to mark daily `PRESENT` attendance via `/attendance` check-in
+                    button.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checkInEnabled}
+                  aria-label="Toggle Employee Self Check-In"
+                  disabled={!canManage}
+                  onClick={() => setCheckInEnabled((prev) => !prev)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+                    checkInEnabled
+                      ? "bg-success text-success-foreground"
+                      : "bg-secondary text-muted-foreground"
+                  } disabled:opacity-60`}
+                >
+                  {checkInEnabled ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+
+              {canManage && (
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={updateWorkWeek.isPending || isOffline}
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {updateWorkWeek.isPending ? "Saving Rules..." : "Save Work-Week Rules"}
+                </Button>
+              )}
+            </form>
+          </Form>
         </CardContent>
       </Card>
 
@@ -575,85 +939,191 @@ export function LeaveAttendanceConfigPanel({
           </div>
 
           {canManage && (
-            <form
-              onSubmit={handleAddLeaveType}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-6 items-end rounded-small border border-border bg-background p-3"
-            >
-              <div>
-                <label htmlFor={newLtCodeId} className="block text-[11px] font-semibold mb-1">
-                  Code
-                </label>
-                <input
-                  id={newLtCodeId}
-                  type="text"
-                  value={newLtCode}
-                  onChange={(e) => setNewLtCode(e.target.value)}
-                  placeholder="bereavement"
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor={newLtNameId} className="block text-[11px] font-semibold mb-1">
-                  Display Name
-                </label>
-                <input
-                  id={newLtNameId}
-                  type="text"
-                  value={newLtName}
-                  onChange={(e) => setNewLtName(e.target.value)}
-                  placeholder="Bereavement Leave"
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label htmlFor={newLtDaysId} className="block text-[11px] font-semibold mb-1">
-                  Annual Days
-                </label>
-                <input
-                  id={newLtDaysId}
-                  type="number"
-                  min={0}
-                  max={365}
-                  value={newLtDays}
-                  onChange={(e) => setNewLtDays(e.target.value)}
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold mb-1">
-                  Accrual / Carry
-                  <div className="flex gap-1 mt-1">
-                    <select
-                      aria-label="Accrual mode"
-                      value={newLtAccrual}
-                      onChange={(e) => setNewLtAccrual(e.target.value as "upfront" | "monthly")}
-                      className="w-full rounded-small border border-input bg-card px-1.5 py-1.5 text-[11px]"
-                    >
-                      <option value="upfront">Upfront</option>
-                      <option value="monthly">Monthly</option>
-                    </select>
-                    <input
-                      aria-label="Carry-forward cap days"
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={newLtCarry}
-                      onChange={(e) => setNewLtCarry(e.target.value)}
-                      className="w-16 rounded-small border border-input bg-card px-1.5 py-1.5 text-[11px]"
+            <Form {...leaveTypeForm}>
+              <form
+                noValidate
+                data-add-leave-type-form="true"
+                onSubmit={leaveTypeForm.handleSubmit(handleAddLeaveType, handleLeaveTypeInvalid)}
+                className="space-y-3 rounded-small border border-border bg-background p-3"
+              >
+                <ErrorSummary items={ltSummaryItems} submitAttempt={ltSubmitAttempt} />
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-6 items-start">
+                  <FormField
+                    control={leaveTypeForm.control}
+                    name="code"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required className="text-[11px]">
+                          Code
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="text"
+                            required
+                            placeholder="bereavement"
+                            className="h-8 bg-card text-xs"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <div className="sm:col-span-2">
+                    <FormField
+                      control={leaveTypeForm.control}
+                      name="name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel required className="text-[11px]">
+                            Display Name
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type="text"
+                              required
+                              placeholder="Bereavement Leave"
+                              className="h-8 bg-card text-xs"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
-                </label>
-              </div>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={createLeaveType.isPending || isOffline}
-                className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Type
-              </Button>
-            </form>
+                  <FormField
+                    control={leaveTypeForm.control}
+                    name="annual_allowance_days"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required className="text-[11px]">
+                          Annual Days
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="text"
+                            inputMode="decimal"
+                            required
+                            className="h-8 bg-card text-xs"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={leaveTypeForm.control}
+                    name="accrual_mode"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-[11px]">Accrual mode</FormLabel>
+                        <FormControl>
+                          <Select {...field} className="h-8 bg-card text-[11px]">
+                            <option value="upfront">Upfront</option>
+                            <option value="monthly">Monthly</option>
+                          </Select>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={leaveTypeForm.control}
+                    name="carry_forward_cap_days"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-[11px]">Carry-forward cap days</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="text"
+                            inputMode="decimal"
+                            className="h-8 bg-card text-[11px]"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="space-y-2">
+                    <FormField
+                      control={leaveTypeForm.control}
+                      name="is_paid"
+                      render={({ field }) => (
+                        <FormItem className="space-y-0">
+                          <div className="flex items-center gap-2">
+                            <FormControl>
+                              <Checkbox
+                                id={isPaidCheckboxId}
+                                checked={field.value}
+                                onCheckedChange={(checked) => {
+                                  const next = checked === true;
+                                  field.onChange(next);
+                                  if (!next) {
+                                    leaveTypeForm.setValue("confirm_zero_allowance", false);
+                                    leaveTypeForm.clearErrors("confirm_zero_allowance");
+                                  }
+                                }}
+                              />
+                            </FormControl>
+                            <Label
+                              htmlFor={isPaidCheckboxId}
+                              className="cursor-pointer text-[11px] font-semibold text-foreground"
+                            >
+                              Paid leave type
+                            </Label>
+                          </div>
+                        </FormItem>
+                      )}
+                    />
+
+                    {requiresZeroConfirm && (
+                      <FormField
+                        control={leaveTypeForm.control}
+                        name="confirm_zero_allowance"
+                        render={({ field }) => (
+                          <FormItem className="rounded-small border border-warning/40 bg-warning/10 p-2.5">
+                            <div className="flex items-center gap-2">
+                              <FormControl>
+                                <Checkbox
+                                  id={confirmZeroCheckboxId}
+                                  checked={field.value}
+                                  onCheckedChange={(checked) => field.onChange(checked === true)}
+                                />
+                              </FormControl>
+                              <Label
+                                htmlFor={confirmZeroCheckboxId}
+                                required
+                                className="cursor-pointer text-[11px] font-semibold text-foreground"
+                              >
+                                This leave type intentionally has no annual allowance
+                              </Label>
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={createLeaveType.isPending || isOffline}
+                    className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add Type
+                  </Button>
+                </div>
+              </form>
+            </Form>
           )}
         </CardContent>
       </Card>
@@ -670,72 +1140,108 @@ export function LeaveAttendanceConfigPanel({
                 Pakistan gazetted holidays are seeded automatically; customize dates per tenant.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              <label htmlFor={holidayYearId} className="font-semibold text-foreground">
-                Year:
-              </label>
-              <input
-                id={holidayYearId}
-                type="number"
-                min={2020}
-                max={2050}
-                value={holidayYear}
-                onChange={(e) => setHolidayYear(Number(e.target.value) || 2026)}
-                className="w-20 rounded-small border border-border bg-background px-2 py-1 text-xs text-foreground"
-              />
-            </div>
+            <Field className="w-28 gap-1">
+              <div className="flex items-center gap-2 text-xs">
+                <FieldLabel className="font-semibold text-foreground shrink-0">Year:</FieldLabel>
+                <FieldControl>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    value={holidayYearInput}
+                    onChange={(e) => handleHolidayYearChange(e.target.value)}
+                    className="h-8 bg-background px-2 py-1 text-xs text-foreground"
+                  />
+                </FieldControl>
+              </div>
+              <FieldError>{holidayYearError}</FieldError>
+            </Field>
           </div>
         </CardHeader>
         <CardContent className="space-y-4 text-xs">
           {canManage && (
-            <form
-              onSubmit={handleAddHoliday}
-              className="grid grid-cols-1 gap-2 sm:grid-cols-5 items-end rounded-small border border-border bg-background p-3"
-            >
-              <div>
-                <label htmlFor={newHolidayDateId} className="block text-[11px] font-semibold mb-1">
-                  Holiday Date
-                </label>
-                <input
-                  id={newHolidayDateId}
-                  type="date"
-                  value={newHolidayDate}
-                  onChange={(e) => setNewHolidayDate(e.target.value)}
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor={newHolidayNameId} className="block text-[11px] font-semibold mb-1">
-                  Holiday Name
-                </label>
-                <input
-                  id={newHolidayNameId}
-                  type="text"
-                  value={newHolidayName}
-                  onChange={(e) => setNewHolidayName(e.target.value)}
-                  placeholder="e.g. Company Foundation Day"
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                />
-              </div>
-              <label className="inline-flex items-center gap-1.5 pb-1.5 text-[11px] font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newHolidayOptional}
-                  onChange={(e) => setNewHolidayOptional(e.target.checked)}
-                  className="accent-primary"
-                />
-                Optional Holiday
-              </label>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={createHoliday.isPending || isOffline}
-                className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
+            <Form {...holidayForm}>
+              <form
+                noValidate
+                data-add-holiday-form="true"
+                onSubmit={holidayForm.handleSubmit(handleAddHoliday, handleHolidayInvalid)}
+                className="space-y-3 rounded-small border border-border bg-background p-3"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Holiday
-              </Button>
-            </form>
+                <ErrorSummary items={holSummaryItems} submitAttempt={holSubmitAttempt} />
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-5 items-end">
+                  <FormField
+                    control={holidayForm.control}
+                    name="holiday_date"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required className="text-[11px]">
+                          Holiday Date
+                        </FormLabel>
+                        <FormControl>
+                          <Input {...field} type="date" required className="h-8 bg-card text-xs" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <div className="sm:col-span-2">
+                    <FormField
+                      control={holidayForm.control}
+                      name="name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel required className="text-[11px]">
+                            Holiday Name
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type="text"
+                              required
+                              placeholder="e.g. Company Foundation Day"
+                              className="h-8 bg-card text-xs"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <FormField
+                    control={holidayForm.control}
+                    name="is_optional"
+                    render={({ field }) => (
+                      <FormItem className="pb-2">
+                        <div className="flex items-center gap-2">
+                          <FormControl>
+                            <Checkbox
+                              id={optionalHolidayCheckboxId}
+                              checked={field.value}
+                              onCheckedChange={(checked) => field.onChange(checked === true)}
+                            />
+                          </FormControl>
+                          <Label
+                            htmlFor={optionalHolidayCheckboxId}
+                            className="cursor-pointer text-[11px] font-semibold text-foreground"
+                          >
+                            Optional Holiday
+                          </Label>
+                        </div>
+                      </FormItem>
+                    )}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={createHoliday.isPending || isOffline}
+                    className="bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add Holiday
+                  </Button>
+                </div>
+              </form>
+            </Form>
           )}
 
           <div className="overflow-x-auto rounded-medium border border-border">
@@ -776,23 +1282,39 @@ export function LeaveAttendanceConfigPanel({
                       </td>
                       <th scope="row" className="px-3 py-2 font-semibold text-foreground text-left">
                         {editingHolidayId === hol.id ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              aria-label={`Edit holiday name for ${hol.holiday_date}`}
-                              value={editHolidayName}
-                              onChange={(e) => setEditHolidayName(e.target.value)}
-                              className="rounded-small border border-input px-2 py-1 text-xs"
-                            />
+                          <form
+                            noValidate
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleSaveHolidayEdit(hol.id);
+                            }}
+                            className="flex items-start gap-1.5"
+                          >
+                            <Field className="gap-1">
+                              <FieldLabel className="sr-only">
+                                {`Edit holiday name for ${hol.holiday_date}`}
+                              </FieldLabel>
+                              <FieldControl>
+                                <Input
+                                  type="text"
+                                  value={editHolidayName}
+                                  onChange={(e) => {
+                                    setEditHolidayName(e.target.value);
+                                    setEditHolidayError(null);
+                                  }}
+                                  className="h-7 px-2 py-1 text-xs"
+                                />
+                              </FieldControl>
+                              <FieldError announce="assertive">{editHolidayError}</FieldError>
+                            </Field>
                             <Button
-                              type="button"
+                              type="submit"
                               size="sm"
-                              onClick={() => void handleSaveHolidayEdit(hol.id)}
-                              className="bg-primary text-primary-foreground text-[11px] px-2 py-1 h-auto"
+                              className="bg-primary text-primary-foreground text-[11px] px-2 py-1 h-7"
                             >
                               Save
                             </Button>
-                          </div>
+                          </form>
                         ) : (
                           hol.name
                         )}
@@ -814,6 +1336,7 @@ export function LeaveAttendanceConfigPanel({
                             onClick={() => {
                               setEditingHolidayId(hol.id);
                               setEditHolidayName(hol.name);
+                              setEditHolidayError(null);
                             }}
                             className="text-[11px] px-2 py-1 h-auto"
                           >

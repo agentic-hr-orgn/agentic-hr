@@ -20,6 +20,10 @@ import type { PolicyDocumentItem } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { StandbyBanner } from "@/components/ui/standby-banner";
 import { PolicyReviewQueue } from "@/components/policies/policy-review-queue";
 import { PolicySearchPanel } from "@/components/policies/policy-search-panel";
@@ -369,98 +373,95 @@ export default function PoliciesPage() {
 
                 {/* Library Filters */}
                 <div role="search" aria-label="Filter corporate policies">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
-                    <div>
-                      <label
-                        htmlFor={filterTypeId}
-                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
-                      >
-                        Type
-                      </label>
-                      <select
-                        id={filterTypeId}
-                        value={docTypeFilter}
-                        onChange={(e) => setDocTypeFilter(e.target.value)}
-                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                      >
-                        <option value="">All Types</option>
-                        <option value="company_policy">Company Policy</option>
-                        <option value="labour_law">Labour Law</option>
-                        <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
-                      </select>
+                  <fieldset>
+                    <legend className="sr-only">Filter corporate policies</legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                      <Field controlId={filterTypeId} className="gap-1">
+                        <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                          Type
+                        </FieldLabel>
+                        <FieldControl>
+                          <Select
+                            value={docTypeFilter}
+                            onChange={(e) => setDocTypeFilter(e.target.value)}
+                            className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                          >
+                            <option value="">All Types</option>
+                            <option value="company_policy">Company Policy</option>
+                            <option value="labour_law">Labour Law</option>
+                            <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
+                          </Select>
+                        </FieldControl>
+                      </Field>
+
+                      <Field controlId={filterVisibilityId} className="gap-1">
+                        <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                          Visibility
+                        </FieldLabel>
+                        <FieldControl>
+                          <Select
+                            value={visibilityFilter}
+                            onChange={(e) => setVisibilityFilter(e.target.value)}
+                            className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                          >
+                            <option value="">All Visibilities</option>
+                            <option value="all">All Employees</option>
+                            <option value="managers">Managers+</option>
+                            <option value="hr_only">HR Only</option>
+                          </Select>
+                        </FieldControl>
+                      </Field>
+
+                      <Field controlId={filterStatusId} className="gap-1">
+                        <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                          Lifecycle Status
+                        </FieldLabel>
+                        <FieldControl>
+                          <Select
+                            value={lifecycleFilter}
+                            onChange={(e) => setLifecycleFilter(e.target.value)}
+                            className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                          >
+                            <option value="">All Lifecycle States</option>
+                            <option value="draft">Draft</option>
+                            <option value="review">In Review</option>
+                            <option value="active">Active</option>
+                            <option value="superseded">Superseded</option>
+                            <option value="archived">Archived</option>
+                          </Select>
+                        </FieldControl>
+                      </Field>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor={filterVisibilityId}
-                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
-                      >
-                        Visibility
-                      </label>
-                      <select
-                        id={filterVisibilityId}
-                        value={visibilityFilter}
-                        onChange={(e) => setVisibilityFilter(e.target.value)}
-                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                      >
-                        <option value="">All Visibilities</option>
-                        <option value="all">All Employees</option>
-                        <option value="managers">Managers+</option>
-                        <option value="hr_only">HR Only</option>
-                      </select>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-foreground">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Checkbox
+                          id={filterReviewId}
+                          checked={needsReviewOnly}
+                          onCheckedChange={(checked) => setNeedsReviewOnly(checked === true)}
+                        />
+                        <Label
+                          htmlFor={filterReviewId}
+                          className="cursor-pointer text-[11px] font-medium"
+                        >
+                          Needs review / failed only
+                        </Label>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5">
+                        <Checkbox
+                          id={filterArchivedId}
+                          checked={includeArchived}
+                          onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+                        />
+                        <Label
+                          htmlFor={filterArchivedId}
+                          className="cursor-pointer text-[11px] font-medium"
+                        >
+                          Show archived versions
+                        </Label>
+                      </div>
                     </div>
-
-                    <div>
-                      <label
-                        htmlFor={filterStatusId}
-                        className="block text-[11px] font-semibold text-muted-foreground mb-1"
-                      >
-                        Lifecycle Status
-                      </label>
-                      <select
-                        id={filterStatusId}
-                        value={lifecycleFilter}
-                        onChange={(e) => setLifecycleFilter(e.target.value)}
-                        className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                      >
-                        <option value="">All Lifecycle States</option>
-                        <option value="draft">Draft</option>
-                        <option value="review">In Review</option>
-                        <option value="active">Active</option>
-                        <option value="superseded">Superseded</option>
-                        <option value="archived">Archived</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-foreground">
-                    <label
-                      htmlFor={filterReviewId}
-                      className="inline-flex items-center gap-1.5 cursor-pointer font-medium"
-                    >
-                      <input
-                        id={filterReviewId}
-                        type="checkbox"
-                        checked={needsReviewOnly}
-                        onChange={(e) => setNeedsReviewOnly(e.target.checked)}
-                        className="rounded border-border accent-primary"
-                      />
-                      Needs review / failed only
-                    </label>
-                    <label
-                      htmlFor={filterArchivedId}
-                      className="inline-flex items-center gap-1.5 cursor-pointer font-medium"
-                    >
-                      <input
-                        id={filterArchivedId}
-                        type="checkbox"
-                        checked={includeArchived}
-                        onChange={(e) => setIncludeArchived(e.target.checked)}
-                        className="rounded border-border accent-primary"
-                      />
-                      Show archived versions
-                    </label>
-                  </div>
+                  </fieldset>
                 </div>
               </CardHeader>
 

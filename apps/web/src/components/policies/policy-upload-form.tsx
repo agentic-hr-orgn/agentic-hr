@@ -1,16 +1,31 @@
 "use client";
 
-import React, { useId, useRef, useState } from "react";
-import { UploadCloud, XCircle } from "lucide-react";
+import React, { useId, useMemo, useState } from "react";
+import { useForm, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { UploadCloud } from "lucide-react";
 import type { PolicyDocumentItem } from "@agentic-hr/contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { FileField } from "@/components/ui/file-field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useUploadPolicy } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
+import { mapErrorToForm } from "@/lib/form-utils";
+import { countCodePoints } from "@/lib/limits";
+import { POLICY_UPLOAD_RULES } from "@/lib/upload-validation";
 import { useToastStore } from "@/stores/toast-store";
-
-const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".txt"];
-const MAX_POLICY_BYTES = 10 * 1024 * 1024;
 
 interface PolicyUploadFormProps {
   canManage: boolean;
@@ -18,93 +33,137 @@ interface PolicyUploadFormProps {
   onUploaded?: (doc: PolicyDocumentItem) => void;
 }
 
+const policyUploadSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .refine((v) => countCodePoints(v) <= 255, "Title must be at most 255 characters."),
+  doc_type: z.enum(["company_policy", "labour_law", "helpdesk_knowledge"]),
+  visibility: z.enum(["all", "managers", "hr_only"]),
+  language: z.enum(["auto", "en", "ur", "mixed"]),
+  effective_date: z
+    .string()
+    .refine((v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v), "Enter a valid YYYY-MM-DD date."),
+  source: z
+    .string()
+    .trim()
+    .refine((v) => countCodePoints(v) <= 64, "Source must be at most 64 characters."),
+});
+
+type PolicyUploadFormValues = z.infer<typeof policyUploadSchema>;
+
+const FIELD_NAMES: readonly (keyof PolicyUploadFormValues)[] = [
+  "title",
+  "doc_type",
+  "visibility",
+  "language",
+  "effective_date",
+  "source",
+];
+
+const FIELD_LABELS: Record<keyof PolicyUploadFormValues, string> = {
+  title: "Policy Title (Optional)",
+  doc_type: "Document Type",
+  visibility: "Visibility",
+  language: "Language",
+  effective_date: "Effective Date (Optional)",
+  source: "Source",
+};
+
 export function PolicyUploadForm({
   canManage,
   isOffline = false,
   onUploaded,
 }: PolicyUploadFormProps) {
   const headingId = useId();
-  const titleId = useId();
-  const docTypeId = useId();
-  const visibilityId = useId();
-  const languageId = useId();
-  const effectiveDateId = useId();
-  const sourceId = useId();
-  const fileId = useId();
-  const errorId = useId();
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputId = useId();
   const uploadPolicy = useUploadPolicy();
   const pushToast = useToastStore((s) => s.pushToast);
 
-  const [title, setTitle] = useState("");
-  const [docType, setDocType] = useState("company_policy");
-  const [visibility, setVisibility] = useState("all");
-  const [language, setLanguage] = useState("auto");
-  const [effectiveDate, setEffectiveDate] = useState("");
-  const [source, setSource] = useState("upload");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileFieldKey, setFileFieldKey] = useState(0);
+  const [serverErrors, setServerErrors] = useState<string[]>([]);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
 
-  const validateFile = (file: File | null): string | null => {
-    if (!file) {
-      return "Please select a policy document (PDF, DOCX, or TXT).";
+  const form = useForm<PolicyUploadFormValues>({
+    resolver: zodResolver(policyUploadSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      title: "",
+      doc_type: "company_policy",
+      visibility: "all",
+      language: "auto",
+      effective_date: "",
+      source: "upload",
+    },
+  });
+
+  const summaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of FIELD_NAMES) {
+      const err = form.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-policy-upload-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: FIELD_LABELS[key],
+        message: String(err.message),
+      });
     }
-    const lowerName = file.name.toLowerCase();
-    if (!ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
-      return `Unsupported file format '${file.name}'. Allowed formats: PDF, DOCX, TXT.`;
+    if (fileError) {
+      items.push({
+        fieldId: fileInputId,
+        label: "Document File",
+        message: fileError,
+      });
     }
-    if (file.size <= 0) {
-      return "Uploaded policy file cannot be empty.";
+    for (const msg of serverErrors) {
+      items.push({ message: msg });
     }
-    if (file.size > MAX_POLICY_BYTES) {
-      return "Policy file exceeds the 10MB upload limit.";
+    return items;
+  }, [form.formState.errors, fileError, serverErrors, fileInputId]);
+
+  const handleInvalid = (_errors: FieldErrors<PolicyUploadFormValues>) => {
+    if (!selectedFile && !fileError) {
+      setFileError("Please select a policy document (PDF, DOCX, or TXT).");
     }
-    return null;
+    setSubmitAttempt((c) => c + 1);
   };
 
-  const handleFileChange = (file: File | null) => {
-    setSelectedFile(file);
-    if (file) {
-      const err = validateFile(file);
-      setFormError(err);
-    } else {
-      setFormError(null);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmit = async (values: PolicyUploadFormValues) => {
     if (!canManage) return;
-
-    const validationError = validateFile(selectedFile);
-    if (validationError || !selectedFile) {
-      setFormError(validationError || "Please select a policy document.");
-      fileInputRef.current?.focus();
+    if (!selectedFile) {
+      setFileError(fileError || "Please select a policy document (PDF, DOCX, or TXT).");
+      setSubmitAttempt((c) => c + 1);
       return;
     }
 
-    setFormError(null);
+    setServerErrors([]);
     try {
       const uploaded = await uploadPolicy.mutateAsync({
         file: selectedFile,
-        title: title.trim() || undefined,
-        docType,
-        visibility,
-        language: language === "auto" ? undefined : language,
-        effectiveDate: effectiveDate.trim() || undefined,
-        source: source.trim() || "upload",
+        title: values.title || undefined,
+        docType: values.doc_type,
+        visibility: values.visibility,
+        language: values.language === "auto" ? undefined : values.language,
+        effectiveDate: values.effective_date || undefined,
+        source: values.source || "upload",
       });
 
-      setTitle("");
-      setEffectiveDate("");
-      setLanguage("auto");
-      setSource("upload");
+      form.reset({
+        title: "",
+        doc_type: "company_policy",
+        visibility: "all",
+        language: "auto",
+        effective_date: "",
+        source: "upload",
+      });
       setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
+      setFileError(null);
+      setFileFieldKey((k) => k + 1);
 
       pushToast({
         variant: "success",
@@ -113,12 +172,21 @@ export function PolicyUploadForm({
       });
       onUploaded?.(uploaded);
     } catch (err: unknown) {
+      if (isOfflineError(err)) {
+        setServerErrors(["FastAPI backend is offline; policy upload cannot proceed."]);
+      } else {
+        const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to upload policy document.");
+        for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+          form.setError(field as keyof PolicyUploadFormValues, { message: msg });
+        }
+        setServerErrors(mapped.formErrors);
+      }
+      setSubmitAttempt((c) => c + 1);
       const message = isOfflineError(err)
         ? "FastAPI backend is offline; policy upload cannot proceed."
         : err instanceof Error
           ? err.message
           : "Failed to upload policy document.";
-      setFormError(message);
       pushToast({ variant: "error", title: "Policy upload failed", description: message });
     }
   };
@@ -138,187 +206,155 @@ export function PolicyUploadForm({
       </CardHeader>
       <CardContent>
         {canManage ? (
-          <form
-            aria-labelledby={headingId}
-            onSubmit={(e) => void handleSubmit(e)}
-            noValidate
-            className="space-y-3 text-xs"
-          >
-            {formError && (
-              <div
-                id={errorId}
-                role="alert"
-                className="flex items-start justify-between gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-              >
-                <div className="flex items-start gap-1.5">
-                  <XCircle
-                    className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <span className="font-medium">{formError}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFormError(null)}
-                  aria-label="Dismiss upload validation error"
-                  className="font-bold text-destructive hover:text-destructive"
-                >
-                  &times;
-                </button>
-              </div>
-            )}
+          <Form {...form}>
+            <form
+              aria-labelledby={headingId}
+              data-policy-upload-form="true"
+              onSubmit={form.handleSubmit(handleSubmit, handleInvalid)}
+              noValidate
+              className="space-y-3 text-xs"
+            >
+              <ErrorSummary items={summaryItems} submitAttempt={submitAttempt} />
 
-            <div>
-              <label htmlFor={titleId} className="block font-semibold text-foreground mb-1">
-                Policy Title (Optional)
-              </label>
-              <input
-                id={titleId}
+              <FormField
+                control={form.control}
                 name="title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., 2026 Leave & Attendance Handbook"
-                className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Policy Title (Optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="text"
+                        placeholder="e.g., 2026 Leave & Attendance Handbook"
+                        className="h-9 bg-card text-xs"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor={docTypeId} className="block font-semibold text-foreground mb-1">
-                  Document Type
-                </label>
-                <select
-                  id={docTypeId}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField
+                  control={form.control}
                   name="doc_type"
-                  value={docType}
-                  onChange={(e) => setDocType(e.target.value)}
-                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="company_policy">Company Policy</option>
-                  <option value="labour_law">Labour Law</option>
-                  <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
-                </select>
-              </div>
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Document Type</FormLabel>
+                      <FormControl>
+                        <Select {...field} className="h-9 bg-card text-xs">
+                          <option value="company_policy">Company Policy</option>
+                          <option value="labour_law">Labour Law</option>
+                          <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
+                        </Select>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
-              <div>
-                <label htmlFor={visibilityId} className="block font-semibold text-foreground mb-1">
-                  Visibility
-                </label>
-                <select
-                  id={visibilityId}
+                <FormField
+                  control={form.control}
                   name="visibility"
-                  value={visibility}
-                  onChange={(e) => setVisibility(e.target.value)}
-                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="all">All Employees</option>
-                  <option value="managers">Managers+</option>
-                  <option value="hr_only">HR Only</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor={languageId} className="block font-semibold text-foreground mb-1">
-                  Language
-                </label>
-                <select
-                  id={languageId}
-                  name="language"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="auto">Auto-detect (EN / UR)</option>
-                  <option value="en">English (en)</option>
-                  <option value="ur">Urdu (ur)</option>
-                  <option value="mixed">Bilingual (mixed)</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor={effectiveDateId}
-                  className="block font-semibold text-foreground mb-1"
-                >
-                  Effective Date (Optional)
-                </label>
-                <input
-                  id={effectiveDateId}
-                  name="effective_date"
-                  type="date"
-                  value={effectiveDate}
-                  onChange={(e) => setEffectiveDate(e.target.value)}
-                  className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Visibility</FormLabel>
+                      <FormControl>
+                        <Select {...field} className="h-9 bg-card text-xs">
+                          <option value="all">All Employees</option>
+                          <option value="managers">Managers+</option>
+                          <option value="hr_only">HR Only</option>
+                        </Select>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
               </div>
-            </div>
 
-            <div>
-              <label htmlFor={sourceId} className="block font-semibold text-foreground mb-1">
-                Source
-              </label>
-              <input
-                id={sourceId}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField
+                  control={form.control}
+                  name="language"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Language</FormLabel>
+                      <FormControl>
+                        <Select {...field} className="h-9 bg-card text-xs">
+                          <option value="auto">Auto-detect (EN / UR)</option>
+                          <option value="en">English (en)</option>
+                          <option value="ur">Urdu (ur)</option>
+                          <option value="mixed">Bilingual (mixed)</option>
+                        </Select>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="effective_date"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Effective Date (Optional)</FormLabel>
+                      <FormControl>
+                        <Input {...field} type="date" className="h-9 bg-card text-xs" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+
+              <FormField
+                control={form.control}
                 name="source"
-                type="text"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-                placeholder="upload"
-                className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Source</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="text"
+                        placeholder="upload"
+                        className="h-9 bg-card text-xs"
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
 
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragActive(true);
-              }}
-              onDragLeave={() => setIsDragActive(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragActive(false);
-                handleFileChange(e.dataTransfer.files?.[0] ?? null);
-              }}
-              className={`rounded-medium border-2 border-dashed p-3.5 transition-colors ${
-                isDragActive
-                  ? "border-primary bg-primary/5"
-                  : "border-input bg-background hover:border-primary/60"
-              }`}
-            >
-              <label htmlFor={fileId} className="block font-semibold text-foreground mb-1.5">
-                Document File <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id={fileId}
-                ref={fileInputRef}
+              <FileField
+                key={fileFieldKey}
+                id={fileInputId}
                 name="file"
-                type="file"
-                accept=".pdf,.docx,.txt"
+                label="Document File"
+                buttonLabel="Select Policy File"
+                dropzoneTitle="Upload Policy File"
+                dropzoneSubtitle="Drag & drop PDF, DOCX, or TXT (max 10 MB)"
+                variant="dropzone"
                 required
-                aria-invalid={formError ? "true" : undefined}
-                aria-describedby={formError ? errorId : undefined}
-                onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                className="w-full text-xs text-muted-foreground file:mr-3 file:rounded-small file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary hover:file:bg-primary/20"
+                rules={POLICY_UPLOAD_RULES}
+                file={selectedFile}
+                error={fileError}
+                onFileChange={setSelectedFile}
+                onErrorChange={setFileError}
+                disabled={uploadPolicy.isPending || isOffline}
               />
-              {selectedFile && (
-                <p className="mt-1.5 text-[11px] font-medium text-foreground truncate">
-                  Selected: {selectedFile.name}
-                </p>
-              )}
-            </div>
 
-            <Button
-              type="submit"
-              disabled={uploadPolicy.isPending || isOffline}
-              className="w-full bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center justify-center gap-1.5"
-            >
-              <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
-              {uploadPolicy.isPending ? "Uploading Policy..." : "Upload Policy"}
-            </Button>
-          </form>
+              <Button
+                type="submit"
+                disabled={uploadPolicy.isPending || isOffline}
+                className="w-full bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                {uploadPolicy.isPending ? "Uploading Policy..." : "Upload Policy"}
+              </Button>
+            </form>
+          </Form>
         ) : (
           <p className="text-xs text-muted-foreground">
             Uploading, editing, or publishing corporate policy documents requires Owner or HR Head

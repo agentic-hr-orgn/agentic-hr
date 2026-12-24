@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useRef, useState } from "react";
-import { CheckCircle2, Download, FileSpreadsheet, UploadCloud, XCircle } from "lucide-react";
+import { CheckCircle2, Download, FileSpreadsheet, XCircle } from "lucide-react";
 import type {
   AttendanceImportCommitResponse,
   AttendanceImportValidationResult,
@@ -9,8 +9,10 @@ import type {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FileField } from "@/components/ui/file-field";
 import { useCommitAttendanceImport, useValidateAttendanceImport } from "@/hooks/use-attendance";
 import { triggerBrowserBlobDownload } from "@/lib/api-request";
+import { ATTENDANCE_IMPORT_RULES } from "@/lib/upload-validation";
 import { useToastStore } from "@/stores/toast-store";
 
 interface AttendanceImportTabProps {
@@ -42,7 +44,7 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
   );
   const [commitResult, setCommitResult] = useState<AttendanceImportCommitResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const canCommitBatch =
     Boolean(validationResult) &&
@@ -160,55 +162,34 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
         </CardHeader>
 
         <CardContent className="space-y-5">
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragActive(true);
+          <FileField
+            id={fileInputId}
+            label="Upload attendance Excel workbook"
+            buttonLabel={
+              validateMutation.isPending ? "Validating Workbook..." : "Select Attendance .xlsx"
+            }
+            dropzoneTitle="Drag & Drop Attendance Workbook (.xlsx)"
+            dropzoneSubtitle="Validates magic bytes, employee directory membership, valid statuses, and unlocked months before commit."
+            variant="dropzone"
+            rules={ATTENDANCE_IMPORT_RULES}
+            file={null}
+            error={fileError}
+            onErrorChange={(err) => {
+              setFileError(err);
+              if (err) {
+                setValidationResult(null);
+                setCommitResult(null);
+              }
             }}
-            onDragLeave={() => setIsDragActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragActive(false);
-              void handleUpload(e.dataTransfer.files?.[0]);
+            onFileChange={(picked) => {
+              if (picked) {
+                void handleUpload(picked);
+              }
             }}
-            className={`rounded-medium border-2 border-dashed p-6 text-center transition-colors ${
-              isDragActive
-                ? "border-primary bg-primary/5"
-                : "border-input bg-background hover:border-primary/60"
-            }`}
-          >
-            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden="true" />
-            <p className="text-sm font-semibold text-foreground">
-              Drag &amp; Drop Attendance Workbook (.xlsx)
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Validates magic bytes, employee directory membership, valid statuses, and unlocked
-              months before commit.
-            </p>
-            <div className="mt-4">
-              <label
-                htmlFor={fileInputId}
-                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors ${
-                  canManage && !validateMutation.isPending && !isOffline
-                    ? "cursor-pointer bg-primary hover:bg-primary-hover"
-                    : "cursor-not-allowed bg-primary/50"
-                }`}
-              >
-                <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
-                {validateMutation.isPending ? "Validating Workbook..." : "Select Attendance .xlsx"}
-              </label>
-              <input
-                ref={fileInputRef}
-                id={fileInputId}
-                type="file"
-                accept=".xlsx"
-                aria-label="Upload attendance Excel workbook"
-                disabled={!canManage || validateMutation.isPending || isOffline}
-                onChange={(e) => void handleUpload(e.target.files?.[0])}
-                className="sr-only"
-              />
-            </div>
-          </div>
+            disabled={!canManage || validateMutation.isPending || isOffline}
+            inputRef={fileInputRef}
+            announceError="assertive"
+          />
 
           {validationResult && (
             <div className="space-y-4">

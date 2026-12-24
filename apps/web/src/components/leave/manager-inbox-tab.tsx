@@ -5,6 +5,9 @@ import { AlertTriangle, CheckCircle2, Inbox, XCircle } from "lucide-react";
 import type { LeaveRequestResponse } from "@agentic-hr/contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   LeaveStatusBadge,
   PolicyCheckBadge,
@@ -12,6 +15,7 @@ import {
   formatDays,
 } from "@/components/leave/leave-status-badges";
 import { useDecideLeaveRequest } from "@/hooks/use-leave";
+import { countCodePoints, MAX_LEAVE_DECISION_NOTE_CHARS } from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 interface ManagerInboxTabProps {
@@ -29,6 +33,14 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
   const handleDecision = async (req: LeaveRequestResponse, decision: "approved" | "rejected") => {
     if (decideMutation.isPending || isOffline) return;
     const noteVal = (notesById[req.id] || "").trim();
+    if (countCodePoints(noteVal) > MAX_LEAVE_DECISION_NOTE_CHARS) {
+      pushToast({
+        variant: "error",
+        title: "Decision Note Too Long",
+        description: `Decision note must be at most ${MAX_LEAVE_DECISION_NOTE_CHARS.toLocaleString("en-US")} characters.`,
+      });
+      return;
+    }
     setPendingId(req.id);
     try {
       const updated = await decideMutation.mutateAsync({
@@ -130,26 +142,45 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                     </div>
                   )}
 
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-                    <label htmlFor={`note-${req.id}`} className="sr-only">
-                      Decision note for {req.employee_name}
-                    </label>
-                    <input
-                      id={`note-${req.id}`}
-                      type="text"
-                      value={notesById[req.id] ?? ""}
-                      onChange={(e) =>
-                        setNotesById((prev) => ({ ...prev, [req.id]: e.target.value }))
-                      }
-                      placeholder="Optional approval / rejection note..."
-                      disabled={decideMutation.isPending || isOffline}
-                      className="flex-1 rounded-small border border-input bg-card px-3 py-1.5 text-xs text-foreground"
-                    />
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-2 pt-1">
+                    <Field controlId={`note-${req.id}`} className="flex-1 gap-1">
+                      <FieldLabel className="sr-only">
+                        Decision note for {req.employee_name}
+                      </FieldLabel>
+                      <FieldControl>
+                        <Input
+                          type="text"
+                          dir="auto"
+                          value={notesById[req.id] ?? ""}
+                          onChange={(e) =>
+                            setNotesById((prev) => ({ ...prev, [req.id]: e.target.value }))
+                          }
+                          placeholder="Optional approval / rejection note..."
+                          disabled={decideMutation.isPending || isOffline}
+                          className="h-8 bg-card px-3 py-1.5 text-xs text-foreground"
+                        />
+                      </FieldControl>
+                      <div className="flex items-center justify-between gap-2">
+                        <FieldError announce="assertive">
+                          {countCodePoints(notesById[req.id] ?? "") > MAX_LEAVE_DECISION_NOTE_CHARS
+                            ? `Note must be at most ${MAX_LEAVE_DECISION_NOTE_CHARS.toLocaleString("en-US")} characters.`
+                            : null}
+                        </FieldError>
+                        <CharacterCounter
+                          current={countCodePoints(notesById[req.id] ?? "")}
+                          max={MAX_LEAVE_DECISION_NOTE_CHARS}
+                        />
+                      </div>
+                    </Field>
+                    <div className="flex items-center gap-2 shrink-0">
                       <Button
                         type="button"
                         size="sm"
-                        disabled={decideMutation.isPending || isOffline}
+                        disabled={
+                          decideMutation.isPending ||
+                          isOffline ||
+                          countCodePoints(notesById[req.id] ?? "") > MAX_LEAVE_DECISION_NOTE_CHARS
+                        }
                         onClick={() => void handleDecision(req, "approved")}
                         className="bg-success hover:bg-success/90 text-success-foreground text-xs inline-flex items-center gap-1"
                       >
@@ -160,7 +191,11 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={decideMutation.isPending || isOffline}
+                        disabled={
+                          decideMutation.isPending ||
+                          isOffline ||
+                          countCodePoints(notesById[req.id] ?? "") > MAX_LEAVE_DECISION_NOTE_CHARS
+                        }
                         onClick={() => void handleDecision(req, "rejected")}
                         className="text-destructive border-destructive/30 hover:bg-destructive/10 text-xs inline-flex items-center gap-1"
                       >

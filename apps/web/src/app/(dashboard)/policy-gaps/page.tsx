@@ -15,6 +15,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { StandbyBanner } from "@/components/ui/standby-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { usePolicyGaps } from "@/hooks/use-chat";
@@ -228,18 +230,22 @@ export default function PolicyGapsPage() {
 
                 <div role="search" className="relative w-full md:w-72">
                   <Search
-                    className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
                     aria-hidden="true"
                   />
-                  <input
-                    type="search"
-                    dir="auto"
-                    aria-label="Filter policy gap topics"
-                    placeholder="Filter topics, questions, or tickets..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full rounded-small border border-border bg-card pl-8 pr-3 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                  />
+                  <Field className="gap-0">
+                    <FieldLabel className="sr-only">Filter policy gap topics</FieldLabel>
+                    <FieldControl>
+                      <Input
+                        type="search"
+                        dir="auto"
+                        placeholder="Filter topics, questions, or tickets..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="h-8 bg-card pl-8 pr-3 py-1.5 text-xs"
+                      />
+                    </FieldControl>
+                  </Field>
                 </div>
               </div>
             </CardHeader>

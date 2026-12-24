@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useState } from "react";
 import { AlertTriangle, Bell, CheckCheck, Info, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -16,8 +17,6 @@ import { isOfflineError } from "@/lib/api-request";
 import { formatPKT } from "@/lib/format";
 
 export function NotificationBell() {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const dialogId = useId();
   const titleId = useId();
 
   const hydrated = useHydrated();
@@ -38,26 +37,6 @@ export function NotificationBell() {
 
   const userRole = hydrated ? currentUser?.role?.toLowerCase() || "employee" : "employee";
   const canTriggerScan = hydrated && (userRole === "owner" || currentUser?.is_hr_head === true);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-      }
-    };
-    const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [isOpen]);
 
   const handleMarkItemRead = async (notificationId: string) => {
     setActionError(null);
@@ -105,37 +84,43 @@ export function NotificationBell() {
   };
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => {
-          setActionError(null);
-          setActionSuccess(null);
-          setIsOpen((prev) => !prev);
+    <div className="relative shrink-0">
+      <Popover
+        modal={false}
+        open={isOpen}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            setActionError(null);
+            setActionSuccess(null);
+          }
+          setIsOpen(nextOpen);
         }}
-        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-        aria-controls={isOpen ? dialogId : undefined}
-        className="relative flex h-8 w-8 items-center justify-center rounded-small border border-border bg-background text-foreground hover:bg-muted transition-colors"
       >
-        <Bell className="h-4 w-4" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span
-            data-testid="notification-unread-badge"
-            className="absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground"
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            className="relative flex h-8 w-8 items-center justify-center rounded-small border border-border bg-background text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
-      </button>
+            <Bell className="h-4 w-4" aria-hidden="true" />
+            {unreadCount > 0 && (
+              <span
+                data-testid="notification-unread-badge"
+                className="absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 py-0.5 text-[10px] font-bold leading-none text-destructive-foreground"
+              >
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+        </PopoverTrigger>
 
-      {isOpen && (
-        <div
-          id={dialogId}
+        <PopoverContent
+          align="end"
           role="dialog"
           aria-labelledby={titleId}
-          className="absolute right-0 mt-2 z-50 w-80 sm:w-96 rounded-medium border border-border bg-card shadow-xl"
+          className="w-80 sm:w-96 p-0 bg-card text-card-foreground shadow-xl overflow-hidden"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border bg-background px-4 py-3">
@@ -153,7 +138,7 @@ export function NotificationBell() {
               type="button"
               onClick={() => setIsOpen(false)}
               aria-label="Close notifications panel"
-              className="rounded p-1 text-muted-foreground hover:bg-accent/70"
+              className="rounded p-1 text-muted-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -277,8 +262,8 @@ export function NotificationBell() {
               ))
             )}
           </div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

@@ -23,7 +23,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { StandbyBanner } from "@/components/ui/standby-banner";
+import { Textarea } from "@/components/ui/textarea";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -35,6 +38,22 @@ import {
   useRequestChangesMutation,
 } from "@/hooks/use-approvals";
 import { formatPKT } from "@/lib/format";
+import {
+  countCodePoints,
+  MAX_APPROVAL_CHANGES_REASON_CHARS,
+  MAX_APPROVAL_DECISION_REASON_CHARS,
+} from "@/lib/limits";
+
+interface RevisionSummaryView {
+  id?: string;
+  revision_number: number;
+  submitted_at?: string;
+  submitter_name?: string | null;
+  decision?: string | null;
+  decision_reason?: string | null;
+  decider_name?: string | null;
+  decided_at?: string | null;
+}
 
 export default function ApprovalsPage() {
   const hydrated = useHydrated();
@@ -779,7 +798,7 @@ export default function ApprovalsPage() {
                               decided_at: activeApproval.decided_at,
                             },
                           ]
-                      ).map((rev: any) => (
+                      ).map((rev: RevisionSummaryView) => (
                         <div
                           key={rev.id || rev.revision_number}
                           className="rounded-lg border border-border bg-card p-3 text-xs space-y-1.5 shadow-xs"
@@ -895,30 +914,79 @@ export default function ApprovalsPage() {
 
                           {/* Decision Form Prompt */}
                           {decisionMode && (
-                            <div className="rounded-md border p-4 bg-muted space-y-3">
-                              <label className="text-xs font-semibold text-muted-foreground">
-                                {decisionMode === "approve" && "Approval Remarks (Optional):"}
-                                {decisionMode === "changes" &&
-                                  "Correction Instructions (Required):"}
-                                {decisionMode === "reject" && "Rejection Reason (Required):"}
-                              </label>
-
-                              <textarea
-                                value={decisionReason}
-                                onChange={(e) => setDecisionReason(e.target.value)}
-                                placeholder={
-                                  decisionMode === "approve"
-                                    ? "Add optional comments for the applicant..."
-                                    : decisionMode === "changes"
-                                      ? "Specify what changes or corrections must be made before this can be approved..."
-                                      : "Explain why this request is being permanently rejected..."
+                            <form
+                              noValidate
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const maxLen =
+                                  decisionMode === "changes"
+                                    ? MAX_APPROVAL_CHANGES_REASON_CHARS
+                                    : MAX_APPROVAL_DECISION_REASON_CHARS;
+                                if (countCodePoints(decisionReason) > maxLen) return;
+                                if (decisionMode === "approve") {
+                                  handleApprove(activeApproval.id);
+                                } else if (decisionMode === "changes" && decisionReason.trim()) {
+                                  handleRequestChanges(activeApproval.id);
+                                } else if (decisionMode === "reject" && decisionReason.trim()) {
+                                  handleReject(activeApproval.id);
                                 }
-                                rows={3}
-                                className="w-full rounded-md border border-input p-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                              />
+                              }}
+                              className="rounded-md border p-4 bg-muted space-y-3"
+                            >
+                              <Field className="gap-1.5">
+                                <FieldLabel
+                                  required={decisionMode !== "approve"}
+                                  className="text-xs font-semibold text-muted-foreground"
+                                >
+                                  {decisionMode === "approve" && "Approval Remarks (Optional):"}
+                                  {decisionMode === "changes" &&
+                                    "Correction Instructions (Required):"}
+                                  {decisionMode === "reject" && "Rejection Reason (Required):"}
+                                </FieldLabel>
+
+                                <FieldControl>
+                                  <Textarea
+                                    dir="auto"
+                                    required={decisionMode !== "approve"}
+                                    value={decisionReason}
+                                    onChange={(e) => setDecisionReason(e.target.value)}
+                                    placeholder={
+                                      decisionMode === "approve"
+                                        ? "Add optional comments for the applicant..."
+                                        : decisionMode === "changes"
+                                          ? "Specify what changes or corrections must be made before this can be approved..."
+                                          : "Explain why this request is being permanently rejected..."
+                                    }
+                                    rows={3}
+                                    className="bg-card p-2.5 text-xs text-foreground"
+                                  />
+                                </FieldControl>
+                                <div className="flex items-start justify-between gap-2">
+                                  <FieldError announce="assertive">
+                                    {countCodePoints(decisionReason) >
+                                    (decisionMode === "changes"
+                                      ? MAX_APPROVAL_CHANGES_REASON_CHARS
+                                      : MAX_APPROVAL_DECISION_REASON_CHARS)
+                                      ? `Remarks must be at most ${(decisionMode === "changes"
+                                          ? MAX_APPROVAL_CHANGES_REASON_CHARS
+                                          : MAX_APPROVAL_DECISION_REASON_CHARS
+                                        ).toLocaleString("en-US")} characters.`
+                                      : null}
+                                  </FieldError>
+                                  <CharacterCounter
+                                    current={countCodePoints(decisionReason)}
+                                    max={
+                                      decisionMode === "changes"
+                                        ? MAX_APPROVAL_CHANGES_REASON_CHARS
+                                        : MAX_APPROVAL_DECISION_REASON_CHARS
+                                    }
+                                  />
+                                </div>
+                              </Field>
 
                               <div className="flex justify-end gap-2">
                                 <Button
+                                  type="button"
                                   variant="outline"
                                   size="sm"
                                   onClick={() => {
@@ -931,9 +999,13 @@ export default function ApprovalsPage() {
 
                                 {decisionMode === "approve" && (
                                   <Button
+                                    type="submit"
                                     size="sm"
-                                    onClick={() => handleApprove(activeApproval.id)}
-                                    disabled={approveMutation.isPending}
+                                    disabled={
+                                      approveMutation.isPending ||
+                                      countCodePoints(decisionReason) >
+                                        MAX_APPROVAL_DECISION_REASON_CHARS
+                                    }
                                     className="bg-success text-success-foreground hover:bg-success/90"
                                   >
                                     Confirm Approval
@@ -942,10 +1014,13 @@ export default function ApprovalsPage() {
 
                                 {decisionMode === "changes" && (
                                   <Button
+                                    type="submit"
                                     size="sm"
-                                    onClick={() => handleRequestChanges(activeApproval.id)}
                                     disabled={
-                                      requestChangesMutation.isPending || !decisionReason.trim()
+                                      requestChangesMutation.isPending ||
+                                      !decisionReason.trim() ||
+                                      countCodePoints(decisionReason) >
+                                        MAX_APPROVAL_CHANGES_REASON_CHARS
                                     }
                                     className="bg-warning text-warning-foreground hover:bg-warning/90"
                                   >
@@ -955,16 +1030,21 @@ export default function ApprovalsPage() {
 
                                 {decisionMode === "reject" && (
                                   <Button
+                                    type="submit"
                                     size="sm"
-                                    onClick={() => handleReject(activeApproval.id)}
-                                    disabled={rejectMutation.isPending || !decisionReason.trim()}
+                                    disabled={
+                                      rejectMutation.isPending ||
+                                      !decisionReason.trim() ||
+                                      countCodePoints(decisionReason) >
+                                        MAX_APPROVAL_DECISION_REASON_CHARS
+                                    }
                                     className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                                   >
                                     Confirm Permanent Rejection
                                   </Button>
                                 )}
                               </div>
-                            </div>
+                            </form>
                           )}
                         </>
                       ) : (

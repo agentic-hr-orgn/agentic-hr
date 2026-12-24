@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { FileField } from "@/components/ui/file-field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   IngestionStatusBadge,
   LifecycleStatusBadge,
@@ -25,15 +29,13 @@ import {
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDeletePolicy, usePolicies, useUploadPolicy } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
+import { POLICY_UPLOAD_RULES } from "@/lib/upload-validation";
 
 interface Step2UploadPoliciesProps {
   isSavingStep: boolean;
   onBack: () => void;
   onSaveAndContinue: () => void;
 }
-
-const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".txt"];
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 export function Step2UploadPolicies({
   isSavingStep,
@@ -56,8 +58,8 @@ export function Step2UploadPolicies({
   const [docType, setDocType] = useState("company_policy");
   const [visibility, setVisibility] = useState("all");
   const [language, setLanguage] = useState("auto");
-  const [isDragActive, setIsDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const canManage = canManagePolicies(currentUser);
@@ -68,23 +70,6 @@ export function Step2UploadPolicies({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const lowerName = file.name.toLowerCase();
-    const validExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-    if (!validExt) {
-      setErrorMessage(
-        `Unsupported file format '${file.name}'. Please upload PDF, DOCX, or TXT files.`
-      );
-      return;
-    }
-    if (file.size <= 0) {
-      setErrorMessage("Uploaded policy file cannot be empty.");
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      setErrorMessage("Policy file exceeds maximum 10MB size limit.");
-      return;
-    }
-
     try {
       const uploaded = await uploadMutation.mutateAsync({
         file,
@@ -94,6 +79,7 @@ export function Step2UploadPolicies({
         language: language === "auto" ? undefined : language,
       });
       setPolicyTitle("");
+      setFileError(null);
       setSuccessMessage(
         `Uploaded '${uploaded.title}' (${formatBytes(uploaded.size_bytes)}) — status: ${uploaded.ingestion_status}.`
       );
@@ -165,135 +151,99 @@ export function Step2UploadPolicies({
         <CardContent className="space-y-5">
           {/* Metadata Controls */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="md:col-span-1 space-y-1">
-              <label htmlFor={titleInputId} className="block text-xs font-semibold text-foreground">
+            <Field controlId={titleInputId} className="md:col-span-1 gap-1">
+              <FieldLabel className="text-xs font-semibold text-foreground">
                 Document Title (Optional)
-              </label>
-              <input
-                id={titleInputId}
-                name="policy_title"
-                type="text"
-                value={policyTitle}
-                onChange={(e) => setPolicyTitle(e.target.value)}
-                placeholder="e.g. Leave Handbook 2026"
-                disabled={!canManage || uploadMutation.isPending}
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-              />
-            </div>
+              </FieldLabel>
+              <FieldControl>
+                <Input
+                  name="policy_title"
+                  type="text"
+                  value={policyTitle}
+                  onChange={(e) => setPolicyTitle(e.target.value)}
+                  placeholder="e.g. Leave Handbook 2026"
+                  disabled={!canManage || uploadMutation.isPending}
+                  className="h-9 bg-card text-xs"
+                />
+              </FieldControl>
+            </Field>
 
-            <div className="space-y-1">
-              <label
-                htmlFor={docTypeInputId}
-                className="block text-xs font-semibold text-foreground"
-              >
+            <Field controlId={docTypeInputId} className="gap-1">
+              <FieldLabel className="text-xs font-semibold text-foreground">
                 Document Type
-              </label>
-              <select
-                id={docTypeInputId}
-                name="doc_type"
-                value={docType}
-                onChange={(e) => setDocType(e.target.value)}
-                disabled={!canManage || uploadMutation.isPending}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-              >
-                <option value="company_policy">Company Policy</option>
-                <option value="labour_law">Labour Law</option>
-                <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
-              </select>
-            </div>
+              </FieldLabel>
+              <FieldControl>
+                <Select
+                  name="doc_type"
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value)}
+                  disabled={!canManage || uploadMutation.isPending}
+                  className="h-9 bg-card text-xs"
+                >
+                  <option value="company_policy">Company Policy</option>
+                  <option value="labour_law">Labour Law</option>
+                  <option value="helpdesk_knowledge">Helpdesk Knowledge</option>
+                </Select>
+              </FieldControl>
+            </Field>
 
-            <div className="space-y-1">
-              <label
-                htmlFor={visibilityInputId}
-                className="block text-xs font-semibold text-foreground"
-              >
-                Visibility
-              </label>
-              <select
-                id={visibilityInputId}
-                name="visibility"
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value)}
-                disabled={!canManage || uploadMutation.isPending}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-              >
-                <option value="all">All Employees</option>
-                <option value="managers">Managers+</option>
-                <option value="hr_only">HR Only</option>
-              </select>
-            </div>
+            <Field controlId={visibilityInputId} className="gap-1">
+              <FieldLabel className="text-xs font-semibold text-foreground">Visibility</FieldLabel>
+              <FieldControl>
+                <Select
+                  name="visibility"
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value)}
+                  disabled={!canManage || uploadMutation.isPending}
+                  className="h-9 bg-card text-xs"
+                >
+                  <option value="all">All Employees</option>
+                  <option value="managers">Managers+</option>
+                  <option value="hr_only">HR Only</option>
+                </Select>
+              </FieldControl>
+            </Field>
 
-            <div className="space-y-1">
-              <label
-                htmlFor={languageInputId}
-                className="block text-xs font-semibold text-foreground"
-              >
-                Language
-              </label>
-              <select
-                id={languageInputId}
-                name="language"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                disabled={!canManage || uploadMutation.isPending}
-                className="w-full rounded-small border border-input bg-card px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-              >
-                <option value="auto">Auto-detect (EN / UR)</option>
-                <option value="en">English (en)</option>
-                <option value="ur">Urdu (ur)</option>
-                <option value="mixed">Bilingual (mixed)</option>
-              </select>
-            </div>
+            <Field controlId={languageInputId} className="gap-1">
+              <FieldLabel className="text-xs font-semibold text-foreground">Language</FieldLabel>
+              <FieldControl>
+                <Select
+                  name="language"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  disabled={!canManage || uploadMutation.isPending}
+                  className="h-9 bg-card text-xs"
+                >
+                  <option value="auto">Auto-detect (EN / UR)</option>
+                  <option value="en">English (en)</option>
+                  <option value="ur">Urdu (ur)</option>
+                  <option value="mixed">Bilingual (mixed)</option>
+                </Select>
+              </FieldControl>
+            </Field>
           </div>
 
           {/* Drag-and-Drop / File Picker */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragActive(true);
+          <FileField
+            id={fileInputId}
+            label="Policy document file"
+            buttonLabel={uploadMutation.isPending ? "Uploading Policy..." : "Select Policy File"}
+            dropzoneTitle="Drag & drop a policy document here, or browse from disk"
+            dropzoneSubtitle="Supported: PDF (.pdf), Word (.docx), Plain Text (.txt) — Max 10MB"
+            variant="dropzone"
+            rules={POLICY_UPLOAD_RULES}
+            file={null}
+            error={fileError}
+            onErrorChange={setFileError}
+            onFileChange={(picked) => {
+              if (picked) {
+                void handleFileSelected(picked);
+              }
             }}
-            onDragLeave={() => setIsDragActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragActive(false);
-              void handleFileSelected(e.dataTransfer.files?.[0]);
-            }}
-            className={`rounded-medium border-2 border-dashed p-6 text-center transition-colors ${
-              isDragActive
-                ? "border-primary bg-primary/5"
-                : "border-input bg-background hover:border-primary/60"
-            }`}
-          >
-            <UploadCloud className="mx-auto h-8 w-8 text-primary mb-2" aria-hidden="true" />
-            <p className="text-sm font-semibold text-foreground">
-              Drag &amp; drop a policy document here, or browse from disk
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Supported: PDF (.pdf), Word (.docx), Plain Text (.txt) — Max 10MB
-            </p>
-            <div className="mt-4">
-              <label
-                htmlFor={fileInputId}
-                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors ${
-                  canManage && !uploadMutation.isPending
-                    ? "cursor-pointer bg-primary hover:bg-primary-hover"
-                    : "cursor-not-allowed bg-primary/50"
-                }`}
-              >
-                <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
-                {uploadMutation.isPending ? "Uploading Policy..." : "Select Policy File"}
-              </label>
-              <input
-                ref={fileInputRef}
-                id={fileInputId}
-                type="file"
-                accept=".pdf,.docx,.txt"
-                disabled={!canManage || uploadMutation.isPending}
-                onChange={(e) => void handleFileSelected(e.target.files?.[0])}
-                className="sr-only"
-              />
-            </div>
-          </div>
+            disabled={!canManage || uploadMutation.isPending}
+            inputRef={fileInputRef}
+            announceError="assertive"
+          />
 
           {/* Uploaded Policies List */}
           <div className="space-y-2.5">

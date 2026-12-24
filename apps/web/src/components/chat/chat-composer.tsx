@@ -3,6 +3,10 @@
 import React from "react";
 import { SendHorizontal, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { countCodePoints, MAX_CHAT_MESSAGE_CHARS } from "@/lib/limits";
 
 const STARTER_PROMPTS: Array<{ label: string; prompt: string }> = [
   {
@@ -42,10 +46,15 @@ export function ChatComposer({
   isBusy,
   isOffline,
 }: ChatComposerProps) {
-  const canSend = !isStreaming && !isBusy && !isOffline && value.trim().length > 0;
+  const charCount = countCodePoints(value);
+  const isOverLimit = charCount > MAX_CHAT_MESSAGE_CHARS;
+  const limitError = isOverLimit
+    ? `Message exceeds the ${MAX_CHAT_MESSAGE_CHARS.toLocaleString("en-US")}-character limit (${charCount.toLocaleString("en-US")} entered).`
+    : null;
+  const canSend = !isStreaming && !isBusy && !isOffline && !isOverLimit && value.trim().length > 0;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       if (canSend) {
         onSend();
@@ -70,30 +79,41 @@ export function ChatComposer({
       </div>
 
       <form
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) onSend();
         }}
         className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end"
       >
-        <textarea
-          dir="auto"
-          rows={2}
-          aria-label="Ask Policy Brain a question"
-          placeholder="Ask about HR policies in English, اردو, or Roman Urdu... (Enter to send, Shift+Enter for newline)"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={isOffline}
-          className="flex-1 resize-none rounded-medium border border-border bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none disabled:bg-muted"
-        />
+        <Field className="flex-1 min-w-0">
+          <FieldLabel className="sr-only">Ask Policy Brain a question</FieldLabel>
+          <FieldControl>
+            <Textarea
+              dir="auto"
+              rows={2}
+              placeholder="Ask about HR policies in English, اردو, or Roman Urdu... (Enter to send, Shift+Enter for newline)"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              disabled={isOffline}
+              className="min-h-[60px] resize-none bg-card text-xs"
+            />
+          </FieldControl>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <FieldError announce="assertive">{limitError}</FieldError>
+            </div>
+            <CharacterCounter current={charCount} max={MAX_CHAT_MESSAGE_CHARS} />
+          </div>
+        </Field>
 
         {isStreaming ? (
           <Button
             type="button"
             onClick={onAbort}
             variant="outline"
-            className="h-10 px-4 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 inline-flex items-center gap-1.5 shrink-0"
+            className="h-10 px-4 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 inline-flex items-center gap-1.5 shrink-0 sm:mb-6"
           >
             <Square className="h-3.5 w-3.5" aria-hidden="true" />
             Stop
@@ -102,7 +122,7 @@ export function ChatComposer({
           <Button
             type="submit"
             disabled={!canSend}
-            className="h-10 px-4 text-xs bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 shrink-0"
+            className="h-10 px-4 text-xs bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 shrink-0 sm:mb-6"
           >
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Send

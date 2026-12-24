@@ -17,7 +17,11 @@ import type { ChatMessage, FeedbackRating } from "@agentic-hr/contracts";
 import { CitationChips } from "@/components/chat/citation-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { formatPKT } from "@/lib/format";
+import { countCodePoints, MAX_FEEDBACK_COMMENT_CHARS } from "@/lib/limits";
 
 const STREAMING_NODE_LABELS: Record<string, string> = {
   classify: "Understanding your question...",
@@ -116,9 +120,15 @@ export function ChatMessageBubble({
     ? STREAMING_NODE_LABELS[streamingNode] || `Running ${streamingNode}...`
     : "Connecting to Policy Brain...";
 
+  const commentChars = countCodePoints(downComment);
+  const isCommentOverLimit = commentChars > MAX_FEEDBACK_COMMENT_CHARS;
+  const commentError = isCommentOverLimit
+    ? `Comment must be ${MAX_FEEDBACK_COMMENT_CHARS.toLocaleString("en-US")} characters or fewer.`
+    : null;
+
   const handleDownSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onFeedback) return;
+    if (!onFeedback || isCommentOverLimit) return;
     await onFeedback(message.id, "down", downComment.trim() || undefined);
     setShowDownComment(false);
     setDownComment("");
@@ -339,22 +349,31 @@ export function ChatMessageBubble({
 
         {showDownComment && !isStreaming && onFeedback && (
           <form
+            noValidate
             onSubmit={handleDownSubmit}
-            className="flex flex-wrap items-center gap-2 rounded-small border border-border bg-background p-2"
+            className="flex flex-wrap items-start gap-2 rounded-small border border-border bg-background p-2"
           >
-            <input
-              type="text"
-              dir="auto"
-              aria-label="Feedback comment"
-              placeholder="What was missing or unclear? (optional)"
-              value={downComment}
-              onChange={(e) => setDownComment(e.target.value)}
-              className="flex-1 min-w-[180px] rounded-small border border-border bg-card px-2.5 py-1 text-xs text-foreground focus:border-primary focus:outline-none"
-            />
+            <Field className="flex-1 min-w-[180px] gap-1">
+              <FieldLabel className="sr-only">Feedback comment</FieldLabel>
+              <FieldControl>
+                <Input
+                  type="text"
+                  dir="auto"
+                  placeholder="What was missing or unclear? (optional)"
+                  value={downComment}
+                  onChange={(e) => setDownComment(e.target.value)}
+                  className="h-7 bg-card px-2.5 py-1 text-xs"
+                />
+              </FieldControl>
+              <div className="flex items-center justify-between gap-2">
+                <FieldError announce="assertive">{commentError}</FieldError>
+                <CharacterCounter current={commentChars} max={MAX_FEEDBACK_COMMENT_CHARS} />
+              </div>
+            </Field>
             <Button
               type="submit"
               size="sm"
-              disabled={isFeedbackPending || isOffline}
+              disabled={isFeedbackPending || isOffline || isCommentOverLimit}
               className="h-7 px-2.5 text-[11px] bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground"
             >
               Submit Feedback

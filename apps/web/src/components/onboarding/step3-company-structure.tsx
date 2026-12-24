@@ -15,6 +15,10 @@ import type { OnboardingState, OnboardingStepSaveRequest } from "@agentic-hr/con
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   LeaveAttendanceConfigPanel,
   type LeaveConfigWizardSnapshot,
@@ -22,6 +26,11 @@ import {
 import { useCreateDepartment, useDeleteDepartment, useDepartments } from "@/hooks/use-departments";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { isOfflineError } from "@/lib/api-request";
+import {
+  countCodePoints,
+  MAX_DEPARTMENT_CODE_CHARS,
+  MAX_DEPARTMENT_NAME_CHARS,
+} from "@/lib/limits";
 
 interface Step3CompanyStructureProps {
   onboardingState?: OnboardingState;
@@ -111,6 +120,9 @@ export function Step3CompanyStructure({
   );
   const [deptName, setDeptName] = useState("");
   const [deptCode, setDeptCode] = useState("");
+  const [deptNameError, setDeptNameError] = useState<string | null>(null);
+  const [deptCodeError, setDeptCodeError] = useState<string | null>(null);
+  const [deptSubmitAttempt, setDeptSubmitAttempt] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [leaveSnapshot, setLeaveSnapshot] = useState<LeaveConfigWizardSnapshot | null>(null);
@@ -132,20 +144,50 @@ export function Step3CompanyStructure({
     setLeaveSnapshot(snapshot);
   }, []);
 
+  const deptSummaryItems: ErrorSummaryItem[] = [
+    ...(deptNameError
+      ? [{ fieldId: deptNameInputId, label: "Department Name", message: deptNameError }]
+      : []),
+    ...(deptCodeError
+      ? [{ fieldId: deptCodeInputId, label: "Code (Optional)", message: deptCodeError }]
+      : []),
+  ];
+
   const handleAddDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManage) return;
     const cleanName = deptName.trim();
+    const cleanCode = deptCode.trim();
+    let hasError = false;
+
     if (!cleanName) {
-      setErrorMessage("Department name is required.");
+      setDeptNameError("Department name is required.");
+      hasError = true;
+    } else if (countCodePoints(cleanName) > MAX_DEPARTMENT_NAME_CHARS) {
+      setDeptNameError(`Department name must be at most ${MAX_DEPARTMENT_NAME_CHARS} characters.`);
+      hasError = true;
+    } else {
+      setDeptNameError(null);
+    }
+
+    if (cleanCode && countCodePoints(cleanCode) > MAX_DEPARTMENT_CODE_CHARS) {
+      setDeptCodeError(`Code must be at most ${MAX_DEPARTMENT_CODE_CHARS} characters.`);
+      hasError = true;
+    } else {
+      setDeptCodeError(null);
+    }
+
+    if (hasError) {
+      setDeptSubmitAttempt((c) => c + 1);
       return;
     }
+
     setErrorMessage(null);
     setSuccessMessage(null);
     try {
       const created = await createDepartment.mutateAsync({
         name: cleanName,
-        code: deptCode.trim() ? deptCode.trim().toUpperCase() : null,
+        code: cleanCode ? cleanCode.toUpperCase() : null,
       });
       setDeptName("");
       setDeptCode("");
@@ -246,71 +288,78 @@ export function Step3CompanyStructure({
             </div>
           </CardHeader>
           <CardContent className="space-y-5">
-            <div className="space-y-1.5">
-              <label
-                htmlFor={businessSelectId}
-                className="block text-xs font-semibold text-foreground"
-              >
+            <Field controlId={businessSelectId} className="gap-1.5">
+              <FieldLabel className="text-xs font-semibold text-foreground">
                 Business Type
-              </label>
-              <select
-                id={businessSelectId}
-                name="business_type"
-                value={businessType}
-                onChange={(e) => setBusinessType(e.target.value)}
-                disabled={!canManage}
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-              >
-                {BUSINESS_TYPES.map((bt) => (
-                  <option key={bt} value={bt}>
-                    {bt}
-                  </option>
-                ))}
-              </select>
-            </div>
+              </FieldLabel>
+              <FieldControl>
+                <Select
+                  name="business_type"
+                  value={businessType}
+                  onChange={(e) => setBusinessType(e.target.value)}
+                  disabled={!canManage}
+                  className="h-9 bg-card text-xs font-medium text-foreground"
+                >
+                  {BUSINESS_TYPES.map((bt) => (
+                    <option key={bt} value={bt}>
+                      {bt}
+                    </option>
+                  ))}
+                </Select>
+              </FieldControl>
+            </Field>
 
-            <form onSubmit={handleAddDepartment} className="space-y-3 border-t border-border pt-4">
+            <form
+              noValidate
+              onSubmit={handleAddDepartment}
+              className="space-y-3 border-t border-border pt-4"
+            >
               <p className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Add Department
               </p>
+              <ErrorSummary items={deptSummaryItems} submitAttempt={deptSubmitAttempt} />
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <div className="sm:col-span-2 space-y-1">
-                  <label
-                    htmlFor={deptNameInputId}
-                    className="block text-[11px] font-semibold text-muted-foreground"
-                  >
+                <Field controlId={deptNameInputId} className="sm:col-span-2 gap-1">
+                  <FieldLabel required className="text-[11px] font-semibold text-muted-foreground">
                     Department Name
-                  </label>
-                  <input
-                    id={deptNameInputId}
-                    name="department_name"
-                    type="text"
-                    value={deptName}
-                    onChange={(e) => setDeptName(e.target.value)}
-                    placeholder="e.g. Engineering"
-                    disabled={!canManage || createDepartment.isPending}
-                    className="w-full rounded-small border border-input bg-card px-3 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label
-                    htmlFor={deptCodeInputId}
-                    className="block text-[11px] font-semibold text-muted-foreground"
-                  >
+                  </FieldLabel>
+                  <FieldControl>
+                    <Input
+                      name="department_name"
+                      type="text"
+                      required
+                      value={deptName}
+                      onChange={(e) => {
+                        setDeptName(e.target.value);
+                        if (deptNameError) setDeptNameError(null);
+                      }}
+                      placeholder="e.g. Engineering"
+                      disabled={!canManage || createDepartment.isPending}
+                      className="h-8 bg-card px-3 py-1.5 text-xs text-foreground"
+                    />
+                  </FieldControl>
+                  <FieldError>{deptNameError}</FieldError>
+                </Field>
+                <Field controlId={deptCodeInputId} className="gap-1">
+                  <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
                     Code (Optional)
-                  </label>
-                  <input
-                    id={deptCodeInputId}
-                    name="department_code"
-                    type="text"
-                    maxLength={12}
-                    value={deptCode}
-                    onChange={(e) => setDeptCode(e.target.value)}
-                    placeholder="ENG"
-                    disabled={!canManage || createDepartment.isPending}
-                    className="w-full rounded-small border border-input bg-card px-3 py-1.5 text-xs uppercase text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                  />
-                </div>
+                  </FieldLabel>
+                  <FieldControl>
+                    <Input
+                      name="department_code"
+                      type="text"
+                      value={deptCode}
+                      onChange={(e) => {
+                        setDeptCode(e.target.value);
+                        if (deptCodeError) setDeptCodeError(null);
+                      }}
+                      placeholder="ENG"
+                      disabled={!canManage || createDepartment.isPending}
+                      className="h-8 bg-card px-3 py-1.5 text-xs uppercase text-foreground"
+                    />
+                  </FieldControl>
+                  <FieldError>{deptCodeError}</FieldError>
+                </Field>
               </div>
               <Button
                 type="submit"

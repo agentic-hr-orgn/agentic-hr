@@ -29,6 +29,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import {
   useAddTicketMessage,
   useRateTicket,
@@ -38,6 +45,13 @@ import {
 } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
 import { formatPKT } from "@/lib/format";
+import {
+  countCodePoints,
+  MAX_TICKET_MESSAGE_CHARS,
+  MAX_TICKET_RATING_COMMENT_CHARS,
+  MAX_TICKET_REOPEN_REASON_CHARS,
+  MIN_TICKET_REOPEN_REASON_CHARS,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 interface TicketDetailDrawerProps {
@@ -142,7 +156,14 @@ function TicketDetailBody({
   const handlePostReply = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = replyBody.trim();
-    if (!clean || addMessage.isPending || isOffline) return;
+    if (
+      !clean ||
+      countCodePoints(replyBody) > MAX_TICKET_MESSAGE_CHARS ||
+      addMessage.isPending ||
+      isOffline
+    ) {
+      return;
+    }
     setActionError(null);
     try {
       await addMessage.mutateAsync({
@@ -163,7 +184,13 @@ function TicketDetailBody({
 
   const handleRateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (rateTicket.isPending || isOffline) return;
+    if (
+      rateTicket.isPending ||
+      isOffline ||
+      countCodePoints(ratingComment) > MAX_TICKET_RATING_COMMENT_CHARS
+    ) {
+      return;
+    }
     setActionError(null);
     try {
       await rateTicket.mutateAsync({
@@ -188,7 +215,16 @@ function TicketDetailBody({
   const handleReopenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanReason = reopenReason.trim();
-    if (cleanReason.length < 3 || reopenTicket.isPending || isOffline || isReopenExpired) return;
+    const reasonLen = countCodePoints(cleanReason);
+    if (
+      reasonLen < MIN_TICKET_REOPEN_REASON_CHARS ||
+      countCodePoints(reopenReason) > MAX_TICKET_REOPEN_REASON_CHARS ||
+      reopenTicket.isPending ||
+      isOffline ||
+      isReopenExpired
+    ) {
+      return;
+    }
     setActionError(null);
     try {
       await reopenTicket.mutateAsync({
@@ -266,75 +302,71 @@ function TicketDetailBody({
           onSubmit={handleSaveStaffControls}
           className="rounded-small border border-primary/30 bg-info/10 p-3 space-y-2.5"
         >
-          <p className="text-xs font-bold text-foreground">Helpdesk Staff Controls</p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div>
-              <label
-                htmlFor={statusSelectId}
-                className="block text-[11px] font-semibold text-foreground mb-1"
-              >
-                Status
-              </label>
-              <select
-                id={statusSelectId}
-                value={staffStatus}
-                onChange={(e) => setStaffStatus(e.target.value as TicketStatus)}
-                disabled={isOffline}
-                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-              >
-                {TICKET_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {STATUS_LABELS[st]}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-bold text-foreground">Helpdesk Staff Controls</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Field controlId={statusSelectId} className="gap-1">
+                <FieldLabel className="text-[11px] font-semibold text-foreground">
+                  Status
+                </FieldLabel>
+                <FieldControl>
+                  <Select
+                    value={staffStatus}
+                    onChange={(e) => setStaffStatus(e.target.value as TicketStatus)}
+                    disabled={isOffline}
+                    className="h-8 bg-card px-2 py-1.5 text-xs text-foreground"
+                  >
+                    {TICKET_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {STATUS_LABELS[st]}
+                      </option>
+                    ))}
+                  </Select>
+                </FieldControl>
+              </Field>
 
-            <div>
-              <label
-                htmlFor={prioritySelectId}
-                className="block text-[11px] font-semibold text-foreground mb-1"
-              >
-                Priority
-              </label>
-              <select
-                id={prioritySelectId}
-                value={staffPriority}
-                onChange={(e) => setStaffPriority(e.target.value as TicketPriority)}
-                disabled={isOffline}
-                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-              >
-                {TICKET_PRIORITIES.map((pri) => (
-                  <option key={pri} value={pri}>
-                    {PRIORITY_LABELS[pri]}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <Field controlId={prioritySelectId} className="gap-1">
+                <FieldLabel className="text-[11px] font-semibold text-foreground">
+                  Priority
+                </FieldLabel>
+                <FieldControl>
+                  <Select
+                    value={staffPriority}
+                    onChange={(e) => setStaffPriority(e.target.value as TicketPriority)}
+                    disabled={isOffline}
+                    className="h-8 bg-card px-2 py-1.5 text-xs text-foreground"
+                  >
+                    {TICKET_PRIORITIES.map((pri) => (
+                      <option key={pri} value={pri}>
+                        {PRIORITY_LABELS[pri]}
+                      </option>
+                    ))}
+                  </Select>
+                </FieldControl>
+              </Field>
 
-            <div>
-              <label
-                htmlFor={assigneeSelectId}
-                className="block text-[11px] font-semibold text-foreground mb-1"
-              >
-                Assignee
-              </label>
-              <select
-                id={assigneeSelectId}
-                value={staffAssignee}
-                onChange={(e) => setStaffAssignee(e.target.value)}
-                disabled={isOffline}
-                className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-              >
-                <option value="">Unassigned</option>
-                {staffOptions.map((emp) => (
-                  <option key={emp.user_id} value={emp.user_id}>
-                    {emp.full_name}
-                  </option>
-                ))}
-              </select>
+              <Field controlId={assigneeSelectId} className="gap-1">
+                <FieldLabel className="text-[11px] font-semibold text-foreground">
+                  Assignee
+                </FieldLabel>
+                <FieldControl>
+                  <Select
+                    value={staffAssignee}
+                    onChange={(e) => setStaffAssignee(e.target.value)}
+                    disabled={isOffline}
+                    className="h-8 bg-card px-2 py-1.5 text-xs text-foreground"
+                  >
+                    <option value="">Unassigned</option>
+                    {staffOptions.map((emp) => (
+                      <option key={emp.user_id} value={emp.user_id}>
+                        {emp.full_name}
+                      </option>
+                    ))}
+                  </Select>
+                </FieldControl>
+              </Field>
             </div>
-          </div>
+          </fieldset>
 
           <div className="flex justify-end">
             <Button
@@ -392,40 +424,52 @@ function TicketDetailBody({
           </div>
         )}
 
-        <form onSubmit={handlePostReply} className="space-y-2 pt-1">
-          <label htmlFor={replyInputId} className="sr-only">
-            Ticket reply message
-          </label>
-          <textarea
-            id={replyInputId}
-            dir="auto"
-            rows={2}
-            placeholder={
-              canHandleTickets && isInternalNote
-                ? "Write an internal staff-only note (hidden from requester)..."
-                : "Write a reply..."
-            }
-            value={replyBody}
-            onChange={(e) => setReplyBody(e.target.value)}
-            disabled={isOffline}
-            className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
-          />
+        <form noValidate onSubmit={handlePostReply} className="space-y-2 pt-1">
+          <Field controlId={replyInputId} className="gap-1">
+            <FieldLabel className="sr-only">Ticket reply message</FieldLabel>
+            <FieldControl>
+              <Textarea
+                dir="auto"
+                rows={2}
+                placeholder={
+                  canHandleTickets && isInternalNote
+                    ? "Write an internal staff-only note (hidden from requester)..."
+                    : "Write a reply..."
+                }
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                disabled={isOffline}
+                className="min-h-[60px] bg-card px-3 py-2 text-xs text-foreground"
+              />
+            </FieldControl>
+            <div className="flex items-center justify-between gap-2">
+              <FieldError announce="assertive">
+                {countCodePoints(replyBody) > MAX_TICKET_MESSAGE_CHARS
+                  ? `Reply must be at most ${MAX_TICKET_MESSAGE_CHARS.toLocaleString("en-US")} characters.`
+                  : null}
+              </FieldError>
+              <CharacterCounter
+                current={countCodePoints(replyBody)}
+                max={MAX_TICKET_MESSAGE_CHARS}
+              />
+            </div>
+          </Field>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {canHandleTickets ? (
-              <label
-                htmlFor={internalNoteCheckId}
-                className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer"
-              >
-                <input
+              <div className="inline-flex items-center gap-2">
+                <Checkbox
                   id={internalNoteCheckId}
-                  type="checkbox"
                   checked={isInternalNote}
-                  onChange={(e) => setIsInternalNote(e.target.checked)}
-                  className="rounded border-border accent-warning"
+                  onCheckedChange={(checked) => setIsInternalNote(checked === true)}
                 />
-                Internal Note (Staff Only)
-              </label>
+                <Label
+                  htmlFor={internalNoteCheckId}
+                  className="cursor-pointer text-xs text-foreground"
+                >
+                  Internal Note (Staff Only)
+                </Label>
+              </div>
             ) : (
               <span />
             )}
@@ -433,7 +477,12 @@ function TicketDetailBody({
             <Button
               type="submit"
               size="sm"
-              disabled={addMessage.isPending || isOffline || !replyBody.trim()}
+              disabled={
+                addMessage.isPending ||
+                isOffline ||
+                !replyBody.trim() ||
+                countCodePoints(replyBody) > MAX_TICKET_MESSAGE_CHARS
+              }
               className="h-8 px-3 text-xs bg-sidebar text-sidebar-foreground hover:bg-primary hover:text-primary-foreground inline-flex items-center gap-1"
             >
               <Send className="h-3 w-3" aria-hidden="true" />
@@ -463,45 +512,69 @@ function TicketDetailBody({
             </div>
           ) : (
             <form
+              noValidate
               onSubmit={handleRateSubmit}
               className="rounded-small border border-border bg-background p-3 space-y-2.5"
             >
-              <p className="text-xs font-bold text-foreground">Rate Support Experience (1–5)</p>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
-                    aria-pressed={selectedRating === star}
-                    onClick={() => setSelectedRating(star)}
-                    className={`rounded-small p-1.5 transition-colors ${
-                      star <= selectedRating
-                        ? "text-warning bg-warning/10 border border-warning/30"
-                        : "text-muted-foreground/60 bg-card border border-border"
-                    }`}
-                  >
-                    <Star className="h-4 w-4 fill-current" aria-hidden="true" />
-                  </button>
-                ))}
-                <span className="ml-2 text-xs font-semibold text-foreground">
-                  {selectedRating} / 5
-                </span>
-              </div>
-              <input
-                type="text"
-                dir="auto"
-                aria-label="Satisfaction comment"
-                placeholder="Optional feedback comment..."
-                value={ratingComment}
-                onChange={(e) => setRatingComment(e.target.value)}
-                disabled={isOffline}
-                className="w-full rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-              />
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-bold text-foreground">
+                  Rate Support Experience (1–5)
+                </legend>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                      aria-pressed={selectedRating === star}
+                      onClick={() => setSelectedRating(star)}
+                      className={`rounded-small p-1.5 transition-colors ${
+                        star <= selectedRating
+                          ? "text-warning bg-warning/10 border border-warning/30"
+                          : "text-muted-foreground/60 bg-card border border-border"
+                      }`}
+                    >
+                      <Star className="h-4 w-4 fill-current" aria-hidden="true" />
+                    </button>
+                  ))}
+                  <span className="ml-2 text-xs font-semibold text-foreground">
+                    {selectedRating} / 5
+                  </span>
+                </div>
+              </fieldset>
+              <Field className="gap-1">
+                <FieldLabel className="sr-only">Satisfaction comment</FieldLabel>
+                <FieldControl>
+                  <Input
+                    type="text"
+                    dir="auto"
+                    placeholder="Optional feedback comment..."
+                    value={ratingComment}
+                    onChange={(e) => setRatingComment(e.target.value)}
+                    disabled={isOffline}
+                    className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                  />
+                </FieldControl>
+                <div className="flex items-center justify-between gap-2">
+                  <FieldError announce="assertive">
+                    {countCodePoints(ratingComment) > MAX_TICKET_RATING_COMMENT_CHARS
+                      ? `Comment must be at most ${MAX_TICKET_RATING_COMMENT_CHARS.toLocaleString("en-US")} characters.`
+                      : null}
+                  </FieldError>
+                  <CharacterCounter
+                    current={countCodePoints(ratingComment)}
+                    max={MAX_TICKET_RATING_COMMENT_CHARS}
+                  />
+                </div>
+              </Field>
               <Button
                 type="submit"
                 size="sm"
-                disabled={rateTicket.isPending || isOffline}
+                disabled={
+                  rateTicket.isPending ||
+                  isOffline ||
+                  countCodePoints(ratingComment) > MAX_TICKET_RATING_COMMENT_CHARS
+                }
                 className="h-7 px-3 text-xs bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {rateTicket.isPending ? "Submitting..." : "Submit Rating"}
@@ -510,6 +583,7 @@ function TicketDetailBody({
           )}
 
           <form
+            noValidate
             onSubmit={handleReopenSubmit}
             className="rounded-small border border-border bg-card p-3 space-y-2"
           >
@@ -527,20 +601,32 @@ function TicketDetailBody({
                 The reopen window for this ticket has expired. Please open a new ticket instead.
               </p>
             ) : (
-              <div className="flex flex-col sm:flex-row gap-2">
-                <label htmlFor={reopenReasonId} className="sr-only">
-                  Reopen reason
-                </label>
-                <input
-                  id={reopenReasonId}
-                  type="text"
-                  dir="auto"
-                  placeholder="Reason for reopening (min 3 chars)..."
-                  value={reopenReason}
-                  onChange={(e) => setReopenReason(e.target.value)}
-                  disabled={isOffline}
-                  className="flex-1 rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-                />
+              <div className="flex flex-col sm:flex-row items-start gap-2">
+                <Field controlId={reopenReasonId} className="flex-1 w-full gap-1">
+                  <FieldLabel className="sr-only">Reopen reason</FieldLabel>
+                  <FieldControl>
+                    <Input
+                      type="text"
+                      dir="auto"
+                      placeholder="Reason for reopening (min 3 chars)..."
+                      value={reopenReason}
+                      onChange={(e) => setReopenReason(e.target.value)}
+                      disabled={isOffline}
+                      className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </FieldControl>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldError announce="assertive">
+                      {countCodePoints(reopenReason) > MAX_TICKET_REOPEN_REASON_CHARS
+                        ? `Reason must be at most ${MAX_TICKET_REOPEN_REASON_CHARS.toLocaleString("en-US")} characters.`
+                        : null}
+                    </FieldError>
+                    <CharacterCounter
+                      current={countCodePoints(reopenReason)}
+                      max={MAX_TICKET_REOPEN_REASON_CHARS}
+                    />
+                  </div>
+                </Field>
                 <Button
                   type="submit"
                   variant="outline"
@@ -549,9 +635,10 @@ function TicketDetailBody({
                     reopenTicket.isPending ||
                     isOffline ||
                     isReopenExpired ||
-                    reopenReason.trim().length < 3
+                    countCodePoints(reopenReason.trim()) < MIN_TICKET_REOPEN_REASON_CHARS ||
+                    countCodePoints(reopenReason) > MAX_TICKET_REOPEN_REASON_CHARS
                   }
-                  className="h-8 px-3 text-xs inline-flex items-center gap-1"
+                  className="h-8 px-3 text-xs inline-flex items-center gap-1 shrink-0"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   {reopenTicket.isPending ? "Reopening..." : "Reopen Ticket"}

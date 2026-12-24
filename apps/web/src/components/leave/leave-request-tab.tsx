@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import {
   AlertTriangle,
   Bot,
@@ -15,8 +18,31 @@ import type { LeaveIntakeResponse, LeaveTypeResponse } from "@agentic-hr/contrac
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { PolicyCheckBadge, formatDays } from "@/components/leave/leave-status-badges";
 import { useLeaveIntake, useSubmitLeaveRequest } from "@/hooks/use-leave";
+import { mapErrorToForm } from "@/lib/form-utils";
+import {
+  countCodePoints,
+  MAX_LEAVE_INTAKE_MESSAGE_CHARS,
+  MAX_LEAVE_REASON_CHARS,
+  MIN_LEAVE_REASON_CHARS,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 interface LeaveRequestTabProps {
@@ -27,52 +53,155 @@ interface LeaveRequestTabProps {
 
 type RequestMode = "assistant" | "form";
 
-export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveRequestTabProps) {
-  const aiInputId = useId();
-  const typeSelectId = useId();
-  const startDateId = useId();
-  const endDateId = useId();
-  const halfDayId = useId();
-  const halfDayPeriodId = useId();
-  const reasonId = useId();
-  const documentIdInput = useId();
+const leaveRequestSchema = z
+  .object({
+    leave_type_code: z.string().min(1, "Select a leave type."),
+    is_half_day: z.boolean(),
+    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
+    end_date: z.string(),
+    half_day_period: z.enum(["morning", "afternoon"]),
+    document_id: z.string().trim(),
+    reason: z
+      .string()
+      .trim()
+      .refine(
+        (v) => countCodePoints(v) >= MIN_LEAVE_REASON_CHARS,
+        `Reason must be at least ${MIN_LEAVE_REASON_CHARS} characters.`
+      )
+      .refine(
+        (v) => countCodePoints(v) <= MAX_LEAVE_REASON_CHARS,
+        `Reason must be at most ${MAX_LEAVE_REASON_CHARS.toLocaleString("en-US")} characters.`
+      ),
+  })
+  .superRefine((vals, ctx) => {
+    if (!vals.is_half_day) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(vals.end_date)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["end_date"],
+          message: "End date is required.",
+        });
+      } else if (vals.start_date && vals.end_date < vals.start_date) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["end_date"],
+          message: "End date cannot be earlier than start date.",
+        });
+      }
+    }
+  });
 
+type LeaveRequestFormValues = z.infer<typeof leaveRequestSchema>;
+
+const LEAVE_REQUEST_FIELDS: readonly (keyof LeaveRequestFormValues)[] = [
+  "leave_type_code",
+  "start_date",
+  "end_date",
+  "is_half_day",
+  "half_day_period",
+  "document_id",
+  "reason",
+];
+
+const LEAVE_REQUEST_LABELS: Record<keyof LeaveRequestFormValues, string> = {
+  leave_type_code: "Leave Type",
+  start_date: "Start Date",
+  end_date: "End Date",
+  is_half_day: "Half-Day Leave",
+  half_day_period: "Half-Day Period",
+  document_id: "Supporting Document ID",
+  reason: "Reason",
+};
+
+export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveRequestTabProps) {
+  const halfDayId = useId();
   const [mode, setMode] = useState<RequestMode>("assistant");
   const [actionError, setActionError] = useState<string | null>(null);
 
   // AI Leave Intake state
   const [chatInput, setChatInput] = useState("");
+  const [intakeError, setIntakeError] = useState<string | null>(null);
   const [conversationContext, setConversationContext] = useState<Record<string, unknown> | null>(
     null
   );
   const [intakeResult, setIntakeResult] = useState<LeaveIntakeResponse | null>(null);
 
-  // Plain Form state
-  const [leaveTypeCode, setLeaveTypeCode] = useState<string>(leaveTypes[0]?.code || "annual");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [isHalfDay, setIsHalfDay] = useState(false);
-  const [halfDayPeriod, setHalfDayPeriod] = useState<"morning" | "afternoon">("morning");
-  const [reason, setReason] = useState("");
-  const [documentId, setDocumentId] = useState("");
+  const [formServerErrors, setFormServerErrors] = useState<string[]>([]);
+  const [formSubmitAttempt, setFormSubmitAttempt] = useState(0);
 
   const intakeMutation = useLeaveIntake();
   const submitMutation = useSubmitLeaveRequest();
   const pushToast = useToastStore((s) => s.pushToast);
 
   const activeLeaveTypes = leaveTypes.filter((lt) => lt.is_active);
+  const defaultLeaveTypeCode = activeLeaveTypes[0]?.code || "annual";
+
+  const form = useForm<LeaveRequestFormValues>({
+    resolver: zodResolver(leaveRequestSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      leave_type_code: defaultLeaveTypeCode,
+      is_half_day: false,
+      start_date: "",
+      end_date: "",
+      half_day_period: "morning",
+      document_id: "",
+      reason: "",
+    },
+  });
+
+  const watchedIsHalfDay = useWatch({ control: form.control, name: "is_half_day" });
+  const watchedStartDate = useWatch({ control: form.control, name: "start_date" });
+  const watchedReason = useWatch({ control: form.control, name: "reason" });
+  const watchedTypeCode = useWatch({ control: form.control, name: "leave_type_code" });
   const selectedLeaveTypeCode =
-    activeLeaveTypes.find((lt) => lt.code === leaveTypeCode)?.code ??
+    activeLeaveTypes.find((lt) => lt.code === watchedTypeCode)?.code ??
     activeLeaveTypes[0]?.code ??
-    leaveTypeCode;
+    watchedTypeCode;
+
+  const intakeChars = countCodePoints(chatInput);
+  const isIntakeOverLimit = intakeChars > MAX_LEAVE_INTAKE_MESSAGE_CHARS;
+  const reasonChars = countCodePoints(watchedReason);
+
+  const summaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of LEAVE_REQUEST_FIELDS) {
+      const err = form.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-leave-request-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: LEAVE_REQUEST_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    for (const msg of formServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [form.formState.errors, formServerErrors]);
 
   const handleRunIntake = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || intakeMutation.isPending || isOffline) return;
+    const trimmed = chatInput.trim();
+    if (!trimmed) {
+      setIntakeError("Describe your leave request before analyzing.");
+      return;
+    }
+    if (isIntakeOverLimit) {
+      setIntakeError(
+        `Message must be at most ${MAX_LEAVE_INTAKE_MESSAGE_CHARS.toLocaleString("en-US")} characters.`
+      );
+      return;
+    }
+    if (intakeMutation.isPending || isOffline) return;
     setActionError(null);
+    setIntakeError(null);
     try {
       const res = await intakeMutation.mutateAsync({
-        message: chatInput.trim(),
+        message: trimmed,
         conversation_context: conversationContext,
       });
       setIntakeResult(res);
@@ -118,28 +247,30 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
     }
   };
 
-  const handlePlainFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePlainFormSubmit = async (values: LeaveRequestFormValues) => {
     if (submitMutation.isPending || isOffline) return;
-    if (!startDate || !endDate || reason.trim().length < 2) {
-      setActionError("Start date, end date, and a brief reason (2+ chars) are required.");
-      return;
-    }
     setActionError(null);
+    setFormServerErrors([]);
     try {
       const created = await submitMutation.mutateAsync({
         leave_type_code: selectedLeaveTypeCode,
-        start_date: startDate,
-        end_date: isHalfDay ? startDate : endDate,
-        is_half_day: isHalfDay,
-        half_day_period: isHalfDay ? halfDayPeriod : undefined,
-        reason: reason.trim(),
-        document_id: documentId.trim() ? documentId.trim() : undefined,
+        start_date: values.start_date,
+        end_date: values.is_half_day ? values.start_date : values.end_date,
+        is_half_day: values.is_half_day,
+        half_day_period: values.is_half_day ? values.half_day_period : undefined,
+        reason: values.reason,
+        document_id: values.document_id || undefined,
         start_workflow: true,
       });
-      setReason("");
-      setDocumentId("");
-      setIsHalfDay(false);
+      form.reset({
+        leave_type_code: selectedLeaveTypeCode,
+        is_half_day: false,
+        start_date: "",
+        end_date: "",
+        half_day_period: "morning",
+        document_id: "",
+        reason: "",
+      });
       pushToast({
         variant: "success",
         title: "Leave Request Submitted",
@@ -147,10 +278,19 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
       });
       onSubmitted?.();
     } catch (err: unknown) {
+      const mapped = mapErrorToForm(err, LEAVE_REQUEST_FIELDS, "Failed to submit leave request.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        form.setError(field as keyof LeaveRequestFormValues, { message: msg });
+      }
+      setFormServerErrors(mapped.formErrors);
+      setFormSubmitAttempt((c) => c + 1);
       const msg = err instanceof Error ? err.message : "Failed to submit leave request.";
-      setActionError(msg);
       pushToast({ variant: "error", title: "Submission Failed", description: msg });
     }
+  };
+
+  const handlePlainFormInvalid = (_errors: FieldErrors<LeaveRequestFormValues>) => {
+    setFormSubmitAttempt((c) => c + 1);
   };
 
   const confirmCard = intakeResult?.confirm_card ?? null;
@@ -229,29 +369,44 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                   </div>
                 )}
 
-              <form onSubmit={handleRunIntake} className="space-y-3">
-                <div>
-                  <label
-                    htmlFor={aiInputId}
-                    className="block text-xs font-semibold text-foreground mb-1.5"
-                  >
+              <form noValidate onSubmit={handleRunIntake} className="space-y-3">
+                <Field>
+                  <FieldLabel required className="text-xs">
                     Leave Request Message
-                  </label>
-                  <textarea
-                    id={aiInputId}
-                    dir="auto"
-                    rows={3}
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    disabled={intakeMutation.isPending || isOffline}
-                    placeholder="e.g. Need annual leave from 2026-12-07 to 2026-12-08 for family wedding"
-                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                  />
-                </div>
+                  </FieldLabel>
+                  <FieldControl>
+                    <Textarea
+                      dir="auto"
+                      rows={3}
+                      required
+                      value={chatInput}
+                      onChange={(e) => {
+                        setChatInput(e.target.value);
+                        if (intakeError) setIntakeError(null);
+                      }}
+                      disabled={intakeMutation.isPending || isOffline}
+                      placeholder="e.g. Need annual leave from 2026-12-07 to 2026-12-08 for family wedding"
+                      className="bg-card text-xs"
+                    />
+                  </FieldControl>
+                  <div className="flex items-start justify-between gap-2">
+                    <FieldError announce="assertive">
+                      {isIntakeOverLimit
+                        ? `Message exceeds the ${MAX_LEAVE_INTAKE_MESSAGE_CHARS.toLocaleString("en-US")}-character limit.`
+                        : intakeError}
+                    </FieldError>
+                    <CharacterCounter current={intakeChars} max={MAX_LEAVE_INTAKE_MESSAGE_CHARS} />
+                  </div>
+                </Field>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="submit"
-                    disabled={intakeMutation.isPending || !chatInput.trim() || isOffline}
+                    disabled={
+                      intakeMutation.isPending ||
+                      !chatInput.trim() ||
+                      isIntakeOverLimit ||
+                      isOffline
+                    }
                     className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,6 +420,7 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                         setIntakeResult(null);
                         setConversationContext(null);
                         setChatInput("");
+                        setIntakeError(null);
                       }}
                       className="text-xs"
                     >
@@ -410,148 +566,196 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handlePlainFormSubmit} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor={typeSelectId}
-                    className="block font-semibold text-foreground mb-1"
-                  >
-                    Leave Type
-                  </label>
-                  <select
-                    id={typeSelectId}
-                    value={selectedLeaveTypeCode}
-                    onChange={(e) => setLeaveTypeCode(e.target.value)}
-                    disabled={submitMutation.isPending || isOffline}
-                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-                  >
-                    {activeLeaveTypes.length === 0 ? (
-                      <option value="annual">Annual Leave</option>
-                    ) : (
-                      activeLeaveTypes.map((lt) => (
-                        <option key={lt.id} value={lt.code}>
-                          {lt.name} ({lt.code})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div className="flex items-end gap-4">
-                  <label
-                    htmlFor={halfDayId}
-                    className="inline-flex items-center gap-2 font-semibold text-foreground cursor-pointer pb-2"
-                  >
-                    <input
-                      id={halfDayId}
-                      type="checkbox"
-                      checked={isHalfDay}
-                      onChange={(e) => {
-                        setIsHalfDay(e.target.checked);
-                        if (e.target.checked && startDate) setEndDate(startDate);
-                      }}
-                      className="rounded border-border accent-primary"
-                    />
-                    Half-Day Leave (0.5 day)
-                  </label>
-                </div>
-
-                <div>
-                  <label htmlFor={startDateId} className="block font-semibold text-foreground mb-1">
-                    Start Date
-                  </label>
-                  <input
-                    id={startDateId}
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => {
-                      setStartDate(e.target.value);
-                      if (isHalfDay || !endDate) setEndDate(e.target.value);
-                    }}
-                    required
-                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor={endDateId} className="block font-semibold text-foreground mb-1">
-                    End Date
-                  </label>
-                  <input
-                    id={endDateId}
-                    type="date"
-                    value={isHalfDay ? startDate : endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    disabled={isHalfDay}
-                    required={!isHalfDay}
-                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground disabled:bg-muted"
-                  />
-                </div>
-
-                {isHalfDay && (
-                  <div>
-                    <label
-                      htmlFor={halfDayPeriodId}
-                      className="block font-semibold text-foreground mb-1"
-                    >
-                      Half-Day Period
-                    </label>
-                    <select
-                      id={halfDayPeriodId}
-                      value={halfDayPeriod}
-                      onChange={(e) => setHalfDayPeriod(e.target.value as "morning" | "afternoon")}
-                      className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-                    >
-                      <option value="morning">Morning (First Half)</option>
-                      <option value="afternoon">Afternoon (Second Half)</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className={isHalfDay ? "" : "sm:col-span-2"}>
-                  <label
-                    htmlFor={documentIdInput}
-                    className="block font-semibold text-foreground mb-1"
-                  >
-                    Supporting Document ID (Optional Vault UUID)
-                  </label>
-                  <input
-                    id={documentIdInput}
-                    type="text"
-                    value={documentId}
-                    onChange={(e) => setDocumentId(e.target.value)}
-                    placeholder="Optional employee document UUID for medical leave"
-                    className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor={reasonId} className="block font-semibold text-foreground mb-1">
-                  Reason
-                </label>
-                <textarea
-                  id={reasonId}
-                  rows={3}
-                  dir="auto"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  required
-                  placeholder="Provide reason for leave..."
-                  className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                disabled={submitMutation.isPending || isOffline}
-                className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
+            <Form {...form}>
+              <form
+                noValidate
+                data-leave-request-form="true"
+                onSubmit={form.handleSubmit(handlePlainFormSubmit, handlePlainFormInvalid)}
+                className="space-y-4 text-xs"
               >
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                {submitMutation.isPending ? "Submitting..." : "Submit Leave Request"}
-              </Button>
-            </form>
+                <ErrorSummary items={summaryItems} submitAttempt={formSubmitAttempt} />
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="leave_type_code"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required>Leave Type</FormLabel>
+                        <FormControl>
+                          <Select
+                            {...field}
+                            value={selectedLeaveTypeCode}
+                            disabled={submitMutation.isPending || isOffline}
+                            className="bg-card text-xs"
+                          >
+                            {activeLeaveTypes.length === 0 ? (
+                              <option value="annual">Annual Leave</option>
+                            ) : (
+                              activeLeaveTypes.map((lt) => (
+                                <option key={lt.id} value={lt.code}>
+                                  {lt.name} ({lt.code})
+                                </option>
+                              ))
+                            )}
+                          </Select>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="is_half_day"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-col justify-end pb-2">
+                        <div className="flex items-center gap-2">
+                          <FormControl>
+                            <Checkbox
+                              id={halfDayId}
+                              checked={field.value}
+                              onCheckedChange={(checked) => {
+                                const next = checked === true;
+                                field.onChange(next);
+                                if (next && watchedStartDate) {
+                                  form.setValue("end_date", watchedStartDate);
+                                }
+                              }}
+                            />
+                          </FormControl>
+                          <Label
+                            htmlFor={halfDayId}
+                            className="cursor-pointer font-semibold text-foreground"
+                          >
+                            Half-Day Leave (0.5 day)
+                          </Label>
+                        </div>
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="start_date"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required>Start Date</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="date"
+                            required
+                            onChange={(e) => {
+                              field.onChange(e);
+                              if (watchedIsHalfDay || !form.getValues("end_date")) {
+                                form.setValue("end_date", e.target.value);
+                              }
+                            }}
+                            className="bg-card text-xs"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="end_date"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required={!watchedIsHalfDay}>End Date</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="date"
+                            value={watchedIsHalfDay ? watchedStartDate : field.value}
+                            disabled={watchedIsHalfDay}
+                            required={!watchedIsHalfDay}
+                            className="bg-card text-xs"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  {watchedIsHalfDay && (
+                    <FormField
+                      control={form.control}
+                      name="half_day_period"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Half-Day Period</FormLabel>
+                          <FormControl>
+                            <Select {...field} className="bg-card text-xs">
+                              <option value="morning">Morning (First Half)</option>
+                              <option value="afternoon">Afternoon (Second Half)</option>
+                            </Select>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+
+                  <div className={watchedIsHalfDay ? "" : "sm:col-span-2"}>
+                    <FormField
+                      control={form.control}
+                      name="document_id"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Supporting Document ID (Optional Vault UUID)</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type="text"
+                              placeholder="Optional employee document UUID for medical leave"
+                              className="bg-card text-xs"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name="reason"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel required>Reason</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          {...field}
+                          rows={3}
+                          dir="auto"
+                          required
+                          placeholder="Provide reason for leave..."
+                          className="bg-card text-xs"
+                        />
+                      </FormControl>
+                      <div className="flex items-start justify-between gap-2">
+                        <FormMessage />
+                        <CharacterCounter current={reasonChars} max={MAX_LEAVE_REASON_CHARS} />
+                      </div>
+                    </FormItem>
+                  )}
+                />
+
+                <Button
+                  type="submit"
+                  disabled={submitMutation.isPending || isOffline}
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 text-xs"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  {submitMutation.isPending ? "Submitting..." : "Submit Leave Request"}
+                </Button>
+              </form>
+            </Form>
           </CardContent>
         </Card>
       )}

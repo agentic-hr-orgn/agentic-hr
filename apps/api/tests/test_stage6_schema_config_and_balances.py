@@ -854,7 +854,7 @@ async def test_04_leave_config_crud_rbac_and_wizard_step3_sync(
         dup_lt = await async_client.post(
             "/api/v1/leave/config/types",
             headers=owner_headers,
-            json={"code": "STUDY", "name": "Duplicate Study"},
+            json={"code": "STUDY", "name": "Duplicate Study", "annual_allowance_days": "5.00"},
         )
         assert dup_lt.status_code == 409
 

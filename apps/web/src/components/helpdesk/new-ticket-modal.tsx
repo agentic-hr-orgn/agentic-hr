@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useEffect, useId, useState } from "react";
-import { PlusCircle, X, XCircle } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { PlusCircle } from "lucide-react";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import type { TicketCategory, TicketPriority } from "@agentic-hr/contracts";
 import {
   CATEGORY_LABELS,
@@ -10,8 +13,37 @@ import {
   TICKET_PRIORITIES,
 } from "@/components/helpdesk/ticket-status-badges";
 import { Button } from "@/components/ui/button";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useCreateTicket } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
+import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
+import {
+  MAX_TICKET_DESCRIPTION_CHARS,
+  MAX_TICKET_SUBJECT_CHARS,
+  MIN_TICKET_DESCRIPTION_CHARS,
+  MIN_TICKET_SUBJECT_CHARS,
+  countCodePoints,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 interface NewTicketModalProps {
@@ -21,49 +53,110 @@ interface NewTicketModalProps {
   onCreated: (ticketId: string) => void;
 }
 
+const newTicketSchema = z.object({
+  category: z.enum(TICKET_CATEGORIES),
+  priority: z.enum(TICKET_PRIORITIES),
+  subject: z
+    .string()
+    .trim()
+    .refine(
+      (v) => countCodePoints(v) >= MIN_TICKET_SUBJECT_CHARS,
+      `Subject must be at least ${MIN_TICKET_SUBJECT_CHARS} characters.`
+    )
+    .refine(
+      (v) => countCodePoints(v) <= MAX_TICKET_SUBJECT_CHARS,
+      `Subject must be at most ${MAX_TICKET_SUBJECT_CHARS} characters.`
+    ),
+  description: z
+    .string()
+    .trim()
+    .refine(
+      (v) => countCodePoints(v) >= MIN_TICKET_DESCRIPTION_CHARS,
+      `Description must be at least ${MIN_TICKET_DESCRIPTION_CHARS} characters.`
+    )
+    .refine(
+      (v) => countCodePoints(v) <= MAX_TICKET_DESCRIPTION_CHARS,
+      `Description must be at most ${MAX_TICKET_DESCRIPTION_CHARS.toLocaleString("en-US")} characters.`
+    ),
+});
+
+type NewTicketFormValues = {
+  category: TicketCategory;
+  priority: TicketPriority;
+  subject: string;
+  description: string;
+};
+
+const FIELD_NAMES: readonly (keyof NewTicketFormValues)[] = [
+  "category",
+  "priority",
+  "subject",
+  "description",
+];
+
+const FIELD_LABELS: Record<keyof NewTicketFormValues, string> = {
+  category: "Category",
+  priority: "Priority",
+  subject: "Subject",
+  description: "Description",
+};
+
 export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTicketModalProps) {
-  const titleId = useId();
-  const categoryId = useId();
-  const priorityId = useId();
-  const subjectId = useId();
-  const descId = useId();
+  useReturnFocus(isOpen);
 
   const createTicket = useCreateTicket();
   const pushToast = useToastStore((s) => s.pushToast);
+  const firstSelectRef = useRef<HTMLSelectElement | null>(null);
+  const [serverErrors, setServerErrors] = useState<string[]>([]);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
 
-  const [category, setCategory] = useState<TicketCategory>("hr_policy");
-  const [priority, setPriority] = useState<TicketPriority>("medium");
-  const [subject, setSubject] = useState("");
-  const [description, setDescription] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const form = useForm<NewTicketFormValues>({
+    resolver: zodResolver(newTicketSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      category: "hr_policy",
+      priority: "medium",
+      subject: "",
+      description: "",
+    },
+  });
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+  const isSubmitting = createTicket.isPending || form.formState.isSubmitting;
+  const subjectValue = useWatch({ control: form.control, name: "subject" });
+  const descValue = useWatch({ control: form.control, name: "description" });
 
-  if (!isOpen) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (createTicket.isPending || isOffline) return;
-    setErrorMessage(null);
-
-    if (subject.trim().length < 3 || description.trim().length < 3) {
-      setErrorMessage("Subject and description must each be at least 3 characters.");
-      return;
+  const summaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of FIELD_NAMES) {
+      const err = form.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(`[name="${key}"]`);
+      items.push({
+        fieldId: el?.id || undefined,
+        label: FIELD_LABELS[key],
+        message: String(err.message),
+      });
     }
+    for (const msg of serverErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [form.formState.errors, serverErrors]);
+
+  const handleInvalid = (_errors: FieldErrors<NewTicketFormValues>) => {
+    setSubmitAttempt((c) => c + 1);
+  };
+
+  const handleValidSubmit = async (values: NewTicketFormValues) => {
+    if (isOffline) return;
+    setServerErrors([]);
 
     try {
       const created = await createTicket.mutateAsync({
-        category,
-        priority,
-        subject: subject.trim(),
-        description: description.trim(),
+        category: values.category,
+        priority: values.priority,
+        subject: values.subject.trim(),
+        description: values.description.trim(),
         source: "manual",
       });
       pushToast({
@@ -71,142 +164,192 @@ export function NewTicketModal({ isOpen, isOffline, onClose, onCreated }: NewTic
         title: `Ticket Created (${created.ticket_number})`,
         description: `Routed to ${CATEGORY_LABELS[created.category]} support.`,
       });
-      setSubject("");
-      setDescription("");
+      form.reset();
       onCreated(created.id);
       onClose();
     } catch (err: unknown) {
-      if (!isOfflineError(err)) {
-        setErrorMessage(err instanceof Error ? err.message : "Failed to create ticket.");
+      if (isOfflineError(err)) {
+        setServerErrors(["FastAPI backend is offline; ticket could not be created."]);
       } else {
-        setErrorMessage("FastAPI backend is offline; ticket could not be created.");
+        const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to create ticket.");
+        for (const [field, message] of Object.entries(mapped.fieldErrors)) {
+          if (message) {
+            form.setError(field as keyof NewTicketFormValues, { message });
+          }
+        }
+        setServerErrors(mapped.formErrors);
       }
+      setSubmitAttempt((c) => c + 1);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/50 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="w-full max-w-lg rounded-medium border border-border bg-card shadow-xl overflow-hidden"
+    <Dialog
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isSubmitting) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        closeLabel="Close modal"
+        closeDisabled={isSubmitting}
+        onOpenAutoFocus={(e) => {
+          if (firstSelectRef.current) {
+            e.preventDefault();
+            firstSelectRef.current.focus();
+          }
+        }}
+        onEscapeKeyDown={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (isSubmitting || form.formState.isDirty) e.preventDefault();
+        }}
+        className="max-w-lg p-0 gap-0"
       >
-        <div className="flex items-center justify-between border-b border-border bg-background px-5 py-3.5">
-          <h2 id={titleId} className="text-sm font-bold text-foreground flex items-center gap-2">
+        <DialogHeader className="border-b border-border bg-background px-5 py-3.5">
+          <DialogTitle className="text-sm font-bold flex items-center gap-2">
             <PlusCircle className="h-4 w-4 text-primary" aria-hidden="true" />
             Create Support Ticket
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="rounded-small p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          </DialogTitle>
+          <DialogDescription className="text-[11px]">
+            Submit an HR, IT, or Facilities request with automatic SLA tracking and routing.
+          </DialogDescription>
+        </DialogHeader>
+
+        <Form {...form}>
+          <form
+            noValidate
+            onSubmit={form.handleSubmit(handleValidSubmit, handleInvalid)}
+            className="p-5 space-y-4 text-xs"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+            <ErrorSummary items={summaryItems} submitAttempt={submitAttempt} />
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {errorMessage && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
-              <span>{errorMessage}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField
+                control={form.control}
+                name="category"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Category</FormLabel>
+                    <FormControl>
+                      <Select
+                        {...field}
+                        ref={(el) => {
+                          field.ref(el);
+                          firstSelectRef.current = el;
+                        }}
+                      >
+                        {TICKET_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="priority"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Priority</FormLabel>
+                    <FormControl>
+                      <Select {...field}>
+                        {TICKET_PRIORITIES.map((pri) => (
+                          <option key={pri} value={pri}>
+                            {PRIORITY_LABELS[pri]}
+                          </option>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
-          )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor={categoryId}
-                className="block text-xs font-semibold text-foreground mb-1"
-              >
-                Category
-              </label>
-              <select
-                id={categoryId}
-                value={category}
-                onChange={(e) => setCategory(e.target.value as TicketCategory)}
-                className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground"
-              >
-                {TICKET_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {CATEGORY_LABELS[cat]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor={priorityId}
-                className="block text-xs font-semibold text-foreground mb-1"
-              >
-                Priority
-              </label>
-              <select
-                id={priorityId}
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                className="w-full rounded-small border border-border bg-card px-2.5 py-2 text-xs text-foreground"
-              >
-                {TICKET_PRIORITIES.map((pri) => (
-                  <option key={pri} value={pri}>
-                    {PRIORITY_LABELS[pri]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor={subjectId} className="block text-xs font-semibold text-foreground mb-1">
-              Subject
-            </label>
-            <input
-              id={subjectId}
-              type="text"
-              dir="auto"
-              placeholder="Brief summary of your issue..."
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+            <FormField
+              control={form.control}
+              name="subject"
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel required>Subject</FormLabel>
+                    <CharacterCounter
+                      current={countCodePoints(subjectValue)}
+                      max={MAX_TICKET_SUBJECT_CHARS}
+                    />
+                  </div>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      type="text"
+                      dir="auto"
+                      required
+                      placeholder="Brief summary of your issue..."
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div>
-            <label htmlFor={descId} className="block text-xs font-semibold text-foreground mb-1">
-              Description
-            </label>
-            <textarea
-              id={descId}
-              dir="auto"
-              rows={4}
-              placeholder="Provide full context so our HR/IT team can resolve this quickly..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel required>Description</FormLabel>
+                    <CharacterCounter
+                      current={countCodePoints(descValue)}
+                      max={MAX_TICKET_DESCRIPTION_CHARS}
+                    />
+                  </div>
+                  <FormControl>
+                    <Textarea
+                      {...field}
+                      dir="auto"
+                      rows={4}
+                      required
+                      placeholder="Provide full context so our HR/IT team can resolve this quickly..."
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="outline" size="sm" onClick={onClose} className="text-xs">
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={createTicket.isPending || isOffline}
-              className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs"
-            >
-              {createTicket.isPending ? "Submitting..." : "Submit Ticket"}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <DialogFooter className="border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSubmitting || isOffline}
+                className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs"
+              >
+                {isSubmitting ? "Submitting..." : "Submit Ticket"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }

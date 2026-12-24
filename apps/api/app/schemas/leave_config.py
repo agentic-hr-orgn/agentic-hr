@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 VALID_WEEKDAYS: tuple[str, ...] = (
     "Monday",
@@ -139,6 +139,20 @@ class LeaveTypeCreateRequest(BaseModel):
     allow_half_day: bool = True
     is_paid: bool = True
     is_active: bool = True
+    confirm_zero_allowance: bool = False
+
+    @model_validator(mode="after")
+    def validate_zero_allowance_confirmation(self) -> "LeaveTypeCreateRequest":
+        if (
+            self.is_paid is True
+            and self.annual_allowance_days == Decimal("0.00")
+            and not self.confirm_zero_allowance
+        ):
+            raise ValueError(
+                "ZERO_ALLOWANCE_NOT_CONFIRMED: Paid leave types with 0 annual_allowance_days "
+                "require confirm_zero_allowance=true."
+            )
+        return self
 
     @field_validator("code")
     @classmethod
@@ -181,6 +195,21 @@ class LeaveTypeUpdateRequest(BaseModel):
     allow_half_day: bool | None = None
     is_paid: bool | None = None
     is_active: bool | None = None
+    confirm_zero_allowance: bool = False
+
+    @model_validator(mode="after")
+    def validate_explicit_zero_allowance(self) -> "LeaveTypeUpdateRequest":
+        if (
+            self.is_paid is True
+            and self.annual_allowance_days is not None
+            and self.annual_allowance_days == Decimal("0.00")
+            and not self.confirm_zero_allowance
+        ):
+            raise ValueError(
+                "ZERO_ALLOWANCE_NOT_CONFIRMED: Setting a paid leave type to 0 "
+                "annual_allowance_days requires confirm_zero_allowance=true."
+            )
+        return self
 
     @field_validator("name")
     @classmethod

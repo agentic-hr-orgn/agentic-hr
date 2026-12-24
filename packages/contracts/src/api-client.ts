@@ -5108,6 +5108,11 @@ export interface components {
              * @default true
              */
             is_active: boolean;
+            /**
+             * Confirm Zero Allowance
+             * @default false
+             */
+            confirm_zero_allowance: boolean;
         };
         /**
          * LeaveTypeDeleteResponse
@@ -5209,6 +5214,11 @@ export interface components {
             is_paid?: boolean | null;
             /** Is Active */
             is_active?: boolean | null;
+            /**
+             * Confirm Zero Allowance
+             * @default false
+             */
+            confirm_zero_allowance: boolean;
         };
         /**
          * MarkAllReadResponse

@@ -4,6 +4,8 @@ import React, { useId, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, BarChart3, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import {
   LeaveStatusBadge,
   PolicyCheckBadge,
@@ -101,23 +103,24 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
             </div>
 
             <div role="search" aria-label="Filter tenant leave requests" className="w-48">
-              <label htmlFor={filterId} className="sr-only">
-                Filter by status
-              </label>
-              <select
-                id={filterId}
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
-              >
-                <option value="">All Statuses</option>
-                <option value="pending">Pending</option>
-                <option value="pending_hr_exception">Pending HR Exception</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="cancelled">Cancelled</option>
-                <option value="expired">Expired</option>
-              </select>
+              <Field controlId={filterId} className="gap-0">
+                <FieldLabel className="sr-only">Filter by status</FieldLabel>
+                <FieldControl>
+                  <Select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="pending_hr_exception">Pending HR Exception</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="cancelled">Cancelled</option>
+                    <option value="expired">Expired</option>
+                  </Select>
+                </FieldControl>
+              </Field>
             </div>
           </div>
         </CardHeader>
