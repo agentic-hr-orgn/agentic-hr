@@ -24,7 +24,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { PolicyReviewQueue } from "@/components/policies/policy-review-queue";
 import { PolicySearchPanel } from "@/components/policies/policy-search-panel";
 import {
@@ -36,8 +37,10 @@ import {
   formatDocType,
 } from "@/components/policies/policy-status-badges";
 import { PolicyUploadForm } from "@/components/policies/policy-upload-form";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import {
   useDeletePolicy,
@@ -47,7 +50,6 @@ import {
   useReingestPolicy,
 } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
 
 type PolicyWorkspaceTab = "library" | "search" | "review";
@@ -71,8 +73,10 @@ export default function PoliciesPage() {
   const isHydrated = useHydrated();
 
   const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
+  const { formatDateTime } = useFormatters();
   const canManage = isHydrated && canManagePolicies(currentUser);
-  const userRole = isHydrated ? currentUser?.role?.toLowerCase() || "employee" : "employee";
+  const isHrHeadOrOwner = isHydrated && access.isHrAdmin;
 
   const [activeTab, setActiveTab] = useState<PolicyWorkspaceTab>("library");
   const [docTypeFilter, setDocTypeFilter] = useState("");
@@ -87,7 +91,7 @@ export default function PoliciesPage() {
   const [pendingArchiveId, setPendingArchiveId] = useState<string | null>(null);
 
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -125,7 +129,7 @@ export default function PoliciesPage() {
 
   const isOffline =
     isHydrated &&
-    (isBackendStandby || isOfflineError(policiesError) || isOfflineError(reviewQueueError));
+    (isBackendOffline || isOfflineError(policiesError) || isOfflineError(reviewQueueError));
   const liveHttpError =
     isHydrated && policiesError && !isOfflineError(policiesError) ? policiesError.message : null;
   const displayedError = actionError || liveHttpError;
@@ -274,7 +278,7 @@ export default function PoliciesPage() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Policy uploads, publishing, and live bilingual search require an active backend connection."
           onRetry={() => {
             refetchHealth();
@@ -363,7 +367,7 @@ export default function PoliciesPage() {
                     </CardTitle>
                   </div>
                   <Badge variant={isOffline ? "warning" : "success"}>
-                    {isOffline ? "Standby" : "Postgres + pgvector Live"}
+                    {isOffline ? "Offline" : "Postgres + pgvector Live"}
                   </Badge>
                 </div>
                 <CardDescription className="text-xs">
@@ -561,13 +565,13 @@ export default function PoliciesPage() {
                                     href={`/policies/${policy.id}/preview`}
                                     className="font-bold text-foreground hover:text-primary hover:underline block"
                                   >
-                                    {policy.title}
+                                    <LangText>{policy.title}</LangText>
                                   </Link>
                                   <p className="text-[11px] text-muted-foreground truncate max-w-[230px]">
                                     {policy.file_name} • {formatBytes(policy.size_bytes)}
                                   </p>
                                   <p className="text-[10px] text-muted-foreground">
-                                    Uploaded {formatPKT(policy.created_at)}
+                                    Uploaded {formatDateTime(policy.created_at)}
                                   </p>
                                 </div>
                               </th>
@@ -708,8 +712,8 @@ export default function PoliciesPage() {
 
         {resolvedActiveTab === "search" && (
           <PolicySearchPanel
-            userRole={userRole}
-            isHrHead={currentUser?.is_hr_head === true}
+            userRole={access.role ?? "employee"}
+            isHrHead={isHrHeadOrOwner}
             isBackendOffline={isOffline}
           />
         )}

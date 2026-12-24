@@ -18,9 +18,16 @@ import type {
   DailyAttendanceUpsertRequest,
   DailyAttendanceUpsertResponse,
 } from "@agentic-hr/contracts";
-import { ApiHttpError, ApiOfflineError, apiRequest } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { useQueryScope } from "@/hooks/use-query-scope";
+import {
+  ApiHttpError,
+  ApiOfflineError,
+  apiRequest,
+  UPLOAD_DOWNLOAD_TIMEOUT_MS,
+} from "@/lib/api-request";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function buildAuthHeaders(authHeader: string | null, json = false): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -45,21 +52,23 @@ function unwrapApiResult<T>(
 }
 
 export function useMyTodayAttendance(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<AttendanceTodayResponse, Error>({
-    queryKey: ["attendance", "me-today", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.attendance.meToday(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<AttendanceTodayResponse>(
         `${API_BASE_URL}/api/v1/attendance/me/today`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load today's attendance status"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -92,29 +101,31 @@ export function useCheckIn() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
 
 export function useDailyAttendanceGrid(targetDate: string, departmentId?: string, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<DailyAttendanceGridResponse, Error>({
-    queryKey: ["attendance", "daily", orgId, targetDate, departmentId ?? "all"],
-    queryFn: async () => {
+    queryKey: queryKeys.attendance.daily(scope, targetDate, departmentId),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const sp = new URLSearchParams({ target_date: targetDate });
       if (departmentId) sp.set("department_id", departmentId);
       const res = await apiRequest<DailyAttendanceGridResponse>(
         `${API_BASE_URL}/api/v1/attendance/daily?${sp.toString()}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load daily attendance grid"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled && Boolean(targetDate),
+    enabled: ready && enabled && Boolean(targetDate),
     staleTime: 1000 * 20,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -141,7 +152,7 @@ export function useUpsertDailyAttendanceGrid() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
@@ -161,7 +172,8 @@ export function useValidateAttendanceImport() {
           headers: buildAuthHeaders(authHeader, false),
           body: formData,
         },
-        "Attendance Excel validation failed"
+        "Attendance Excel validation failed",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
       return unwrapApiResult(
         res,
@@ -192,7 +204,7 @@ export function useCommitAttendanceImport() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
@@ -220,27 +232,29 @@ export function useAutoFillMonthAttendance() {
       return unwrapApiResult(res, "OFFLINE: FastAPI backend is offline; auto-fill could not run.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
 
 export function useMonthAttendanceReview(yearMonth: string, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<AttendanceMonthReviewResponse, Error>({
-    queryKey: ["attendance", "review", orgId, yearMonth],
-    queryFn: async () => {
+    queryKey: queryKeys.attendance.review(scope, yearMonth),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<AttendanceMonthReviewResponse>(
         `${API_BASE_URL}/api/v1/attendance/months/${yearMonth}/review`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load attendance month review"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled && Boolean(yearMonth),
+    enabled: ready && enabled && Boolean(yearMonth),
     staleTime: 1000 * 15,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -266,7 +280,7 @@ export function useLockMonthAttendance() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
@@ -305,8 +319,8 @@ export function useRequestPostLockEdit() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
     },
   });
 }

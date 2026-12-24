@@ -22,7 +22,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { formatPKT } from "@/lib/format";
+import { LangText } from "@/components/ui/lang-text";
+import { useFormatters } from "@/hooks/use-formatters";
 
 export interface StaffQueueFilters {
   status: TicketStatus | "";
@@ -48,6 +49,7 @@ export function StaffQueueTab({
   onFiltersChange,
   onSelectTicket,
 }: StaffQueueTabProps) {
+  const { formatDateTime } = useFormatters();
   const nowMs = useClientNowMs();
 
   const filteredTickets = useMemo(() => {
@@ -202,10 +204,10 @@ export function StaffQueueTab({
                       )}
                     </div>
                     <p dir="auto" className="text-xs font-bold text-foreground truncate">
-                      {ticket.subject}
+                      <LangText as="span">{ticket.subject}</LangText>
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      SLA Due: {formatPKT(ticket.sla_due_at)}
+                      SLA Due: {formatDateTime(ticket.sla_due_at)}
                     </p>
                   </div>
 

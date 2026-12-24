@@ -13,7 +13,7 @@ import {
   useLockMonthAttendance,
   useMonthAttendanceReview,
 } from "@/hooks/use-attendance";
-import { formatPKT, getTodayPKTDateString } from "@/lib/format";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useToastStore } from "@/stores/toast-store";
 
 interface MonthReviewTabProps {
@@ -25,11 +25,12 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
   const monthInputId = useId();
   const tableCaptionId = useId();
 
+  const { formatDateTime, getTodayDateString } = useFormatters();
   // Deterministic SSR initial month synced after mount to prevent hydration #418
   const [yearMonth, setYearMonth] = useState("2026-11");
   useEffect(() => {
-    setYearMonth(getTodayPKTDateString().slice(0, 7));
-  }, []);
+    setYearMonth(getTodayDateString().slice(0, 7));
+  }, [getTodayDateString]);
 
   const [showPostLockModal, setShowPostLockModal] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -146,8 +147,8 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
             <span>
               <strong>{review.year_month} is Locked for Payroll</strong>
               {review.locked_by ? ` (Locked by ${review.locked_by}` : " ("}
-              {review.locked_at ? ` at ${formatPKT(review.locked_at)})` : ")"}. Direct edits are
-              blocked.
+              {review.locked_at ? ` at ${formatDateTime(review.locked_at)})` : ")"}. Direct edits
+              are blocked.
             </span>
           </div>
           <Button

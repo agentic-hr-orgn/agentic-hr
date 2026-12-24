@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CalendarCheck2, Info, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { AttendanceImportTab } from "@/components/attendance/attendance-import-tab";
 import {
   canAccessDailyGrid,
@@ -37,14 +37,14 @@ export default function AttendanceWorkspacePage() {
   const canManage = isHydrated && canManageAttendance(currentUser);
 
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
 
   const { data: todayData, error: todayError, refetch: refetchToday } = useMyTodayAttendance();
 
-  const isOffline = isHydrated && (isBackendStandby || isOfflineError(todayError));
+  const isOffline = isHydrated && (isBackendOffline || isOfflineError(todayError));
   const liveHttpError =
     isHydrated && todayError && !isOfflineError(todayError) ? todayError.message : null;
 
@@ -114,7 +114,7 @@ export default function AttendanceWorkspacePage() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Attendance check-in, daily grids, imports, and month locking require an active backend connection."
           onRetry={() => {
             refetchHealth();

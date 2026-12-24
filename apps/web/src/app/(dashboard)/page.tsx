@@ -18,38 +18,47 @@ import {
   Rocket,
   Settings,
   Activity,
-  AlertTriangle,
   XCircle,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { useAuth } from "@clerk/nextjs";
-import { ApiHttpError } from "@/lib/api-request";
+import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
 import { sendTestEmail, type TestEmailResult } from "@/lib/api-client";
+import { FEATURES } from "@/lib/features";
 import { PLATFORM_STAGE } from "@/lib/platform";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useOnboardingReadiness } from "@/hooks/use-onboarding";
 
 type EmailOutcome =
   | { kind: "live"; payload: TestEmailResult }
-  | { kind: "standby-simulator"; payload: TestEmailResult }
-  | { kind: "error"; status: number; code: string; message: string };
+  | { kind: "error"; status: number | null; code: string; message: string };
 
 export default function DashboardPage() {
   const [emailOutcome, setEmailOutcome] = useState<EmailOutcome | null>(null);
   const [isSending, setIsSending] = useState(false);
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
-  // Live backend telemetry powered by TanStack Query & generated OpenAPI client
   const hydrated = useHydrated();
-  const { health, isStandby, useFakeIntegrations, refetch, isFetching } = useBackendStatus();
-  const { data: readiness } = useOnboardingReadiness();
-  const hasLiveCounts = hydrated && !isStandby && Boolean(readiness?.counts);
+  const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
+  const { health, isLive, isOffline, useFakeIntegrations, refetch, isFetching } =
+    useBackendStatus();
+  const { data: readiness, isLoading: isReadinessLoading } = useOnboardingReadiness();
+
+  const hasLiveCounts = hydrated && isLive && Boolean(readiness?.counts);
+  const recruitmentEnabled = FEATURES.recruitment;
+  const recipientEmail = currentUser?.email?.trim() || "";
+  const canSendTestEmail =
+    hydrated && !isOffline && Boolean(recipientEmail) && access.canManageConnectors;
 
   const handleTestEmail = async () => {
+    if (!canSendTestEmail) return;
     setIsSending(true);
     setEmailOutcome(null);
     try {
@@ -58,20 +67,17 @@ export default function DashboardPage() {
         try {
           token = await getToken();
         } catch {
-          // Token extraction error fallback
+          token = null;
         }
       }
 
       const res = await sendTestEmail(
-        "agentic.hr.test.ubaid.owner@gmail.com",
-        "Gmail Connector Test",
-        "Test email dispatched through the least-privilege Gmail connector (USE_FAKE_INTEGRATIONS).",
+        recipientEmail,
+        "Gmail Connector Verification Email",
+        "Test email dispatched through the least-privilege Gmail connector.",
         token
       );
-      setEmailOutcome({
-        kind: res.source === "live" ? "live" : "standby-simulator",
-        payload: res,
-      });
+      setEmailOutcome({ kind: "live", payload: res });
     } catch (err: unknown) {
       if (err instanceof ApiHttpError) {
         setEmailOutcome({
@@ -80,10 +86,17 @@ export default function DashboardPage() {
           code: err.code,
           message: err.message,
         });
+      } else if (err instanceof ApiOfflineError) {
+        setEmailOutcome({
+          kind: "error",
+          status: null,
+          code: "OFFLINE",
+          message: err.message,
+        });
       } else {
         setEmailOutcome({
           kind: "error",
-          status: 500,
+          status: null,
           code: "CLIENT_ERROR",
           message: err instanceof Error ? err.message : "Unexpected error sending test email.",
         });
@@ -106,12 +119,21 @@ export default function DashboardPage() {
               >
                 {PLATFORM_STAGE}
               </Badge>
-              <Badge
-                variant="primary"
-                className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border"
-              >
-                USE_FAKE_INTEGRATIONS={String(useFakeIntegrations)}
-              </Badge>
+              {isLive ? (
+                <Badge
+                  variant="primary"
+                  className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border"
+                >
+                  USE_FAKE_INTEGRATIONS={String(useFakeIntegrations)}
+                </Badge>
+              ) : (
+                <Badge
+                  variant="secondary"
+                  className="bg-sidebar-foreground/15 text-sidebar-foreground border-sidebar-border"
+                >
+                  {isOffline ? "Backend Offline" : "Checking Backend..."}
+                </Badge>
+              )}
               {health && (
                 <Badge
                   variant="outline"
@@ -134,23 +156,23 @@ export default function DashboardPage() {
             <Button
               variant="primary"
               onClick={handleTestEmail}
-              disabled={isSending}
+              disabled={isSending || !canSendTestEmail}
               className="bg-card text-foreground hover:bg-muted font-semibold shadow-button text-xs md:text-sm whitespace-nowrap shrink-0"
             >
-              <Mail className="h-4 w-4 mr-2 text-primary shrink-0" />
-              {isSending ? "Simulating..." : "Test Fake Email"}
+              <Mail className="h-4 w-4 mr-2 text-primary shrink-0" aria-hidden="true" />
+              {isSending ? "Sending..." : "Send Test Email"}
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Live Backend Telemetry or Standby Banner */}
+      {/* Live Backend Telemetry or Offline Banner */}
       {health ? (
         <Card className="border-success/30 bg-success/10">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-success animate-pulse" />
+                <Activity className="h-4 w-4 text-success animate-pulse" aria-hidden="true" />
                 <CardTitle className="text-sm font-bold text-foreground">
                   Live Backend Health Telemetry (TanStack Query + OpenAPI Client)
                 </CardTitle>
@@ -178,76 +200,57 @@ export default function DashboardPage() {
               </div>
               <div className="p-2.5 rounded-small bg-card border border-success/30">
                 <span className="text-muted-foreground block text-[10px]">Strong Model</span>
-                <span className="font-semibold text-foreground">{health.models?.strong}</span>
+                <span className="font-semibold text-foreground">
+                  {health.models?.strong || "—"}
+                </span>
               </div>
               <div className="p-2.5 rounded-small bg-card border border-success/30">
                 <span className="text-muted-foreground block text-[10px]">Fast Model</span>
-                <span className="font-semibold text-foreground">{health.models?.cheap}</span>
+                <span className="font-semibold text-foreground">{health.models?.cheap || "—"}</span>
               </div>
             </div>
           </CardContent>
         </Card>
-      ) : isStandby ? (
-        <StandbyBanner
-          message="FastAPI backend is offline. Dashboard telemetry is paused and Test Fake Email will run in local standby simulator mode."
-          onRetry={() => refetch()}
-          isRetrying={isFetching}
-        />
+      ) : isOffline ? (
+        <OfflineBanner onRetry={() => refetch()} isRetrying={isFetching} />
       ) : null}
 
-      {/* Verification Output Banner (3 explicit states: live / standby-simulator / error) */}
+      {/* Verification Output Banner (2 explicit states: live / error) */}
       {emailOutcome && (
         <Card
           className={
             emailOutcome.kind === "error"
               ? "border-destructive/30 bg-destructive/10"
-              : emailOutcome.kind === "standby-simulator"
-                ? "border-warning/30 bg-warning/10"
-                : "border-primary/40 bg-primary/5"
+              : "border-primary/40 bg-primary/5"
           }
         >
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between gap-2">
               <CardTitle
                 className={`text-sm font-semibold flex items-center gap-2 ${
-                  emailOutcome.kind === "error"
-                    ? "text-destructive"
-                    : emailOutcome.kind === "standby-simulator"
-                      ? "text-warning"
-                      : "text-primary"
+                  emailOutcome.kind === "error" ? "text-destructive" : "text-primary"
                 }`}
               >
                 {emailOutcome.kind === "error" ? (
                   <>
-                    <XCircle className="h-4 w-4 text-destructive" />
-                    Connector Email Error (HTTP {emailOutcome.status} · {emailOutcome.code})
-                  </>
-                ) : emailOutcome.kind === "standby-simulator" ? (
-                  <>
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                    Integration Verification Result (Standby Simulator — FastAPI Offline):
+                    <XCircle className="h-4 w-4 text-destructive" aria-hidden="true" />
+                    {emailOutcome.status
+                      ? `Connector Email Error (HTTP ${emailOutcome.status} · ${emailOutcome.code})`
+                      : `Connector Email Unavailable (${emailOutcome.code})`}
                   </>
                 ) : (
                   <>
-                    <CheckCircle2 className="h-4 w-4 text-success" />
-                    Integration Verification Result (Live FastAPI Connector):
+                    <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+                    Integration Verification Result (Live FastAPI Connector)
                   </>
                 )}
               </CardTitle>
-              <Badge
-                variant={
-                  emailOutcome.kind === "error"
-                    ? "outline"
-                    : emailOutcome.kind === "standby-simulator"
-                      ? "warning"
-                      : "success"
-                }
-              >
+              <Badge variant={emailOutcome.kind === "error" ? "outline" : "success"}>
                 {emailOutcome.kind === "error"
-                  ? `HTTP ${emailOutcome.status}`
-                  : emailOutcome.kind === "standby-simulator"
-                    ? "Standby Simulator"
-                    : "Live FastAPI"}
+                  ? emailOutcome.status
+                    ? `HTTP ${emailOutcome.status}`
+                    : emailOutcome.code
+                  : "Live FastAPI"}
               </Badge>
             </div>
           </CardHeader>
@@ -269,14 +272,18 @@ export default function DashboardPage() {
       )}
 
       {/* Quick Navigation Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div
+        className={`grid grid-cols-2 md:grid-cols-3 ${
+          recruitmentEnabled ? "lg:grid-cols-7" : "lg:grid-cols-5"
+        } gap-3`}
+      >
         <Link
           href="/onboarding"
           className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
-            <Rocket className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <Rocket className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div>
             <p className="text-xs font-bold text-foreground leading-none">Onboarding</p>
@@ -289,8 +296,8 @@ export default function DashboardPage() {
           className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div>
             <p className="text-xs font-bold text-foreground leading-none">Approvals</p>
@@ -298,41 +305,45 @@ export default function DashboardPage() {
           </div>
         </Link>
 
-        <Link
-          href="/candidates"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between text-primary mb-2">
-            <Users2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
-          </div>
-          <div>
-            <p className="text-xs font-bold text-foreground leading-none">Candidates</p>
-            <p className="text-[10px] text-muted-foreground mt-1">DocuVerify & Screener</p>
-          </div>
-        </Link>
+        {recruitmentEnabled && (
+          <Link
+            href="/candidates"
+            className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
+          >
+            <div className="flex items-center justify-between text-primary mb-2">
+              <Users2 className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-foreground leading-none">Candidates</p>
+              <p className="text-[10px] text-muted-foreground mt-1">DocuVerify &amp; Screener</p>
+            </div>
+          </Link>
+        )}
 
-        <Link
-          href="/assessments"
-          className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between text-primary mb-2">
-            <TerminalSquare className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
-          </div>
-          <div>
-            <p className="text-xs font-bold text-foreground leading-none">Assessments</p>
-            <p className="text-[10px] text-muted-foreground mt-1">E2B Sandboxes</p>
-          </div>
-        </Link>
+        {recruitmentEnabled && (
+          <Link
+            href="/assessments"
+            className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
+          >
+            <div className="flex items-center justify-between text-primary mb-2">
+              <TerminalSquare className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-foreground leading-none">Assessments</p>
+              <p className="text-[10px] text-muted-foreground mt-1">E2B Sandboxes</p>
+            </div>
+          </Link>
+        )}
 
         <Link
           href="/policies"
           className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
-            <BookOpenCheck className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div>
             <p className="text-xs font-bold text-foreground leading-none">Policy Brain</p>
@@ -345,8 +356,8 @@ export default function DashboardPage() {
           className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
-            <FolderGit2 className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <FolderGit2 className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div>
             <p className="text-xs font-bold text-foreground leading-none">Directory</p>
@@ -359,12 +370,12 @@ export default function DashboardPage() {
           className="flex flex-col justify-between p-3.5 rounded-medium border border-border bg-card hover:border-primary/60 hover:shadow-sm transition-all"
         >
           <div className="flex items-center justify-between text-primary mb-2">
-            <Settings className="h-4 w-4" />
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <Settings className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div>
             <p className="text-xs font-bold text-foreground leading-none">Settings</p>
-            <p className="text-[10px] text-muted-foreground mt-1">Tenant & Connectors</p>
+            <p className="text-[10px] text-muted-foreground mt-1">Tenant &amp; Connectors</p>
           </div>
         </Link>
       </div>
@@ -375,13 +386,13 @@ export default function DashboardPage() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold text-foreground">Frontend</CardTitle>
-              <Layers className="h-4 w-4 text-primary" />
+              <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
             </div>
             <CardDescription className="text-xs">Next.js 16 + TanStack Query</CardDescription>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground space-y-1">
             <p className="font-semibold text-foreground">React 18/19 + Zustand</p>
-            <p>Theme: Navy Blue & Royal Blue</p>
+            <p>Theme: Navy Blue &amp; Royal Blue</p>
             <p>Generated OpenAPI TypeScript Client</p>
           </CardContent>
         </Card>
@@ -390,9 +401,9 @@ export default function DashboardPage() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold text-foreground">Backend API</CardTitle>
-              <Cpu className="h-4 w-4 text-primary" />
+              <Cpu className="h-4 w-4 text-primary" aria-hidden="true" />
             </div>
-            <CardDescription className="text-xs">FastAPI & Python 3.13</CardDescription>
+            <CardDescription className="text-xs">FastAPI &amp; Python 3.13</CardDescription>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground space-y-1">
             <p className="font-semibold text-foreground">uv-managed virtualenv</p>
@@ -407,7 +418,7 @@ export default function DashboardPage() {
               <CardTitle className="text-sm font-bold text-foreground">
                 Database (ADR 002)
               </CardTitle>
-              <Database className="h-4 w-4 text-primary" />
+              <Database className="h-4 w-4 text-primary" aria-hidden="true" />
             </div>
             <CardDescription className="text-xs">PostgreSQL 16 + pgvector</CardDescription>
           </CardHeader>
@@ -422,12 +433,12 @@ export default function DashboardPage() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold text-foreground">OAuth (ADR 006)</CardTitle>
-              <ShieldCheck className="h-4 w-4 text-primary" />
+              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
             </div>
             <CardDescription className="text-xs">Least-Privilege Scopes</CardDescription>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground space-y-1">
-            <p className="font-semibold text-foreground">6 Gmail Test Users</p>
+            <p className="font-semibold text-foreground">Minimal OAuth Scopes</p>
             <p>gmail.send, drive.file, calendar</p>
             <p className="text-destructive font-medium">No inbox-reading scopes</p>
           </CardContent>
@@ -450,7 +461,7 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <FileCheck2 className="h-5 w-5" />
+                  <FileCheck2 className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <Badge variant="primary">DocuVerify</Badge>
               </div>
@@ -469,7 +480,7 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <Users2 className="h-5 w-5" />
+                  <Users2 className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <Badge variant="primary">Screener</Badge>
               </div>
@@ -488,7 +499,7 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <TerminalSquare className="h-5 w-5" />
+                  <TerminalSquare className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <Badge variant="secondary">Code Tester</Badge>
               </div>
@@ -507,7 +518,7 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between mb-2">
                 <div className="h-9 w-9 rounded-medium bg-primary/10 flex items-center justify-center text-primary">
-                  <BookOpenCheck className="h-5 w-5" />
+                  <BookOpenCheck className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <Badge variant="primary">Policy Brain</Badge>
               </div>
@@ -524,23 +535,25 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Tenant Workspace Metrics (Live PostgreSQL with Standby Synthetic Fallback) */}
+      {/* Tenant Workspace Metrics — truthful live counts or em-dash unavailable */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <span>
+            <span>Tenant Workforce Overview</span>
+            <Badge variant={hasLiveCounts ? "success" : "secondary"}>
               {hasLiveCounts
-                ? "Live Tenant Workforce Overview"
-                : "Synthetic Dataset (Acme Tech Solutions)"}
-            </span>
-            <Badge variant={hasLiveCounts ? "success" : "outline"}>
-              {hasLiveCounts ? "Live Postgres" : "Standby Preview (ADR 006)"}
+                ? "Live Postgres"
+                : isOffline
+                  ? "Unavailable (Offline)"
+                  : isReadinessLoading
+                    ? "Loading..."
+                    : "Unavailable"}
             </Badge>
           </CardTitle>
           <CardDescription className="text-xs">
             {hasLiveCounts
               ? "Authoritative multi-tenant counts queried live from PostgreSQL 16 via /api/v1/onboarding/readiness."
-              : "Standby baseline matching docs/synthetic-data-plan.md and docs/adr/006-workspace-workaround.md."}
+              : "Can't load live counts right now. Showing nothing rather than stale or sample data."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -548,39 +561,37 @@ export default function DashboardPage() {
             <div className="p-3 bg-background rounded-small border border-border">
               <span className="text-muted-foreground block">Total Employees</span>
               <span className="text-base font-bold text-foreground">
-                {hasLiveCounts ? readiness!.counts.employees : 40}
+                {hasLiveCounts ? readiness!.counts.employees : "—"}
               </span>
               <span className="text-[10px] text-muted-foreground block">
-                {hasLiveCounts
-                  ? "PostgreSQL Active & Invited"
-                  : "HR(5), Eng(15), Sales(10), Ops(10)"}
+                {hasLiveCounts ? "PostgreSQL Active & Invited" : "Unavailable"}
               </span>
             </div>
             <div className="p-3 bg-background rounded-small border border-border">
               <span className="text-muted-foreground block">Departments</span>
               <span className="text-base font-bold text-foreground">
-                {hasLiveCounts ? readiness!.counts.departments : 4}
+                {hasLiveCounts ? readiness!.counts.departments : "—"}
               </span>
               <span className="text-[10px] text-muted-foreground block">
-                {hasLiveCounts ? "Tenant Org Structure" : "HR, Engineering, Sales, Ops"}
+                {hasLiveCounts ? "Tenant Org Structure" : "Unavailable"}
               </span>
             </div>
             <div className="p-3 bg-background rounded-small border border-border">
               <span className="text-muted-foreground block">Policy Documents</span>
               <span className="text-base font-bold text-foreground">
-                {hasLiveCounts ? `${readiness!.counts.policies} Uploaded` : "6 Policies"}
+                {hasLiveCounts ? `${readiness!.counts.policies} Uploaded` : "—"}
               </span>
               <span className="text-[10px] text-muted-foreground block">
-                English & Urdu Leave, Code of Conduct
+                {hasLiveCounts ? "Indexed Tenant Policies" : "Unavailable"}
               </span>
             </div>
             <div className="p-3 bg-background rounded-small border border-border">
               <span className="text-muted-foreground block">Google Connectors</span>
               <span className="text-base font-bold text-foreground">
-                {hasLiveCounts ? `${readiness!.counts.connectors} Connected` : "6 Accounts"}
+                {hasLiveCounts ? `${readiness!.counts.connectors} Connected` : "—"}
               </span>
               <span className="text-[10px] text-muted-foreground block">
-                Least-Privilege Scopes (ADR 006)
+                {hasLiveCounts ? "Least-Privilege Scopes (ADR 006)" : "Unavailable"}
               </span>
             </div>
           </div>

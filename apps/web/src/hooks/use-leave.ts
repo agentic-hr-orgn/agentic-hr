@@ -23,9 +23,11 @@ import type {
   WorkWeekResponse,
   WorkWeekUpdateRequest,
 } from "@agentic-hr/contracts";
+import { useQueryScope } from "@/hooks/use-query-scope";
 import { ApiHttpError, ApiOfflineError, apiRequest } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function buildAuthHeaders(authHeader: string | null, json = false): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -54,21 +56,23 @@ function unwrapApiResult<T>(
 // ============================================================================
 
 export function useWorkWeek(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<WorkWeekResponse, Error>({
-    queryKey: ["leave", "work-week", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.workWeek(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<WorkWeekResponse>(
         `${API_BASE_URL}/api/v1/leave/config/work-week`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load work-week settings"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 60,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -95,29 +99,32 @@ export function useUpdateWorkWeek() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "work-week"] });
-      queryClient.invalidateQueries({ queryKey: ["attendance", "me-today"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.workWeekAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.meTodayAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.auth.all() });
     },
   });
 }
 
 export function useLeaveTypes(includeInactive = false, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<LeaveTypeResponse[], Error>({
-    queryKey: ["leave", "types", orgId, includeInactive],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.types(scope, includeInactive),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const qs = includeInactive ? "?include_inactive=true" : "";
       const res = await apiRequest<LeaveTypeResponse[]>(
         `${API_BASE_URL}/api/v1/leave/config/types${qs}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load leave types"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 60,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -144,8 +151,8 @@ export function useCreateLeaveType() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "types"] });
-      queryClient.invalidateQueries({ queryKey: ["leave", "balances"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.typesAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.balancesAll() });
     },
   });
 }
@@ -176,8 +183,8 @@ export function useUpdateLeaveType() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "types"] });
-      queryClient.invalidateQueries({ queryKey: ["leave", "balances"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.typesAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.balancesAll() });
     },
   });
 }
@@ -203,28 +210,30 @@ export function useDeleteLeaveType() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "types"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.typesAll() });
     },
   });
 }
 
 export function useHolidays(year?: number, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<HolidayResponse[], Error>({
-    queryKey: ["leave", "holidays", orgId, year ?? "all"],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.holidays(scope, year),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const qs = year ? `?year=${year}` : "";
       const res = await apiRequest<HolidayResponse[]>(
         `${API_BASE_URL}/api/v1/leave/config/holidays${qs}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load public holidays"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 60,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -251,7 +260,7 @@ export function useCreateHoliday() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "holidays"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.holidaysAll() });
     },
   });
 }
@@ -278,7 +287,7 @@ export function useUpdateHoliday() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "holidays"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.holidaysAll() });
     },
   });
 }
@@ -304,7 +313,7 @@ export function useDeleteHoliday() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave", "holidays"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.holidaysAll() });
     },
   });
 }
@@ -314,22 +323,24 @@ export function useDeleteHoliday() {
 // ============================================================================
 
 export function useMyLeaveBalances(year?: number, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<LeaveBalanceItemResponse[], Error>({
-    queryKey: ["leave", "balances", "me", orgId, year ?? "current"],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.myBalances(scope, year),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const qs = year ? `?year=${year}` : "";
       const res = await apiRequest<LeaveBalanceItemResponse[]>(
         `${API_BASE_URL}/api/v1/leave/balances/me${qs}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load your leave balances"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -338,13 +349,14 @@ export function useAllLeaveBalances(
   params?: { employeeId?: string; year?: number },
   enabled = true
 ) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const employeeId = params?.employeeId;
   const year = params?.year;
 
   return useQuery<LeaveBalanceItemResponse[], Error>({
-    queryKey: ["leave", "balances", "all", orgId, { employeeId, year }],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.allBalances(scope, { employeeId, year }),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const sp = new URLSearchParams();
       if (employeeId) sp.set("employee_id", employeeId);
@@ -352,53 +364,58 @@ export function useAllLeaveBalances(
       const qs = sp.toString();
       const res = await apiRequest<LeaveBalanceItemResponse[]>(
         `${API_BASE_URL}/api/v1/leave/balances${qs ? `?${qs}` : ""}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load tenant leave balances"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function useMyLeaveRequests(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<LeaveRequestResponse[], Error>({
-    queryKey: ["leave", "requests", "me", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.myRequests(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<LeaveRequestResponse[]>(
         `${API_BASE_URL}/api/v1/leave/requests/me`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load your leave requests"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 20,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function useLeaveInbox(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<LeaveRequestResponse[], Error>({
-    queryKey: ["leave", "inbox", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.inbox(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<LeaveRequestResponse[]>(
         `${API_BASE_URL}/api/v1/leave/inbox`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load manager leave inbox"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 20,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -407,14 +424,15 @@ export function useTeamLeaveCalendar(
   params?: { startDate?: string; endDate?: string; departmentId?: string },
   enabled = true
 ) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const startDate = params?.startDate;
   const endDate = params?.endDate;
   const departmentId = params?.departmentId;
 
   return useQuery<TeamCalendarItemResponse[], Error>({
-    queryKey: ["leave", "calendar", orgId, { startDate, endDate, departmentId }],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.calendar(scope, { startDate, endDate, departmentId }),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const sp = new URLSearchParams();
       if (startDate) sp.set("start_date", startDate);
@@ -423,34 +441,37 @@ export function useTeamLeaveCalendar(
       const qs = sp.toString();
       const res = await apiRequest<TeamCalendarItemResponse[]>(
         `${API_BASE_URL}/api/v1/leave/calendar${qs ? `?${qs}` : ""}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load team leave calendar"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function useLeaveOverview(statusFilter?: string, enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<LeaveOverviewResponse, Error>({
-    queryKey: ["leave", "overview", orgId, statusFilter || "all"],
-    queryFn: async () => {
+    queryKey: queryKeys.leave.overview(scope, statusFilter),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
       const res = await apiRequest<LeaveOverviewResponse>(
         `${API_BASE_URL}/api/v1/leave/overview${qs}`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load HR leave overview"
       );
       return unwrapApiResult(res);
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -540,8 +561,8 @@ export function useSubmitLeaveRequest() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave"] });
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
     },
   });
 }
@@ -576,9 +597,9 @@ export function useDecideLeaveRequest() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave"] });
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }
@@ -611,8 +632,8 @@ export function useCancelLeaveRequest() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave"] });
-      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
     },
   });
 }

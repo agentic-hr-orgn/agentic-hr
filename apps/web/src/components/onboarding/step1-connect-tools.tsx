@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Lock,
@@ -10,20 +9,21 @@ import {
   RefreshCw,
   ToggleLeft,
   ToggleRight,
-  XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatePanel } from "@/components/ui/state-panel";
+import { useAccess } from "@/hooks/use-access";
 import {
+  selectPrimaryConnector,
   useConnectors,
+  useGoogleAuthorize,
   useReconnectConnector,
   useRefreshConnector,
   useToggleReadOnly,
 } from "@/hooks/use-connectors";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import { isOfflineError } from "@/lib/api-request";
-import { useConnectorStore } from "@/stores/connector-store";
+import { ApiHttpError, isOfflineError } from "@/lib/api-request";
 
 interface Step1ConnectToolsProps {
   isSavingStep: boolean;
@@ -31,52 +31,49 @@ interface Step1ConnectToolsProps {
 }
 
 export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1ConnectToolsProps) {
-  const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
   const { data: connectors, isLoading, error: connectorsError, refetch } = useConnectors();
   const toggleReadOnly = useToggleReadOnly();
   const refreshConnector = useRefreshConnector();
   const reconnectConnector = useReconnectConnector();
+  const googleAuthorize = useGoogleAuthorize();
 
-  const connector = useConnectorStore((s) => s.connector);
-  const setConnector = useConnectorStore((s) => s.setConnector);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (connectors && connectors.length > 0) {
-      const primary =
-        connectors.find((c) => c.account_email === "agentic.hr.test.ubaid.owner@gmail.com") ||
-        connectors[0];
-      setConnector(primary);
-    }
-  }, [connectors, setConnector]);
+  const canManage = access.canManageConnectors;
+  const connector = selectPrimaryConnector(connectors);
+  const isOffline = Boolean(connectorsError && isOfflineError(connectorsError));
+  const httpError = connectorsError && !isOfflineError(connectorsError) ? connectorsError : null;
 
-  const userRole = currentUser?.role?.toLowerCase() || "owner";
-  const canManage =
-    userRole === "owner" || userRole === "manager" || currentUser?.is_hr_head === true;
-
-  const isReadOnly = connector.is_read_only;
-  const status = connector.status;
-  const isNeedsReconnect = status === "needs_reconnect" || connector.jobs_paused;
-  const liveConnectorHttpError =
-    connectorsError && !isOfflineError(connectorsError) ? connectorsError.message : null;
+  const handleStartOAuth = () => {
+    if (!canManage) return;
+    setActionError(null);
+    googleAuthorize.mutate(undefined, {
+      onSuccess: (res) => {
+        if (res.authorization_url && typeof window !== "undefined") {
+          window.location.assign(res.authorization_url);
+        }
+      },
+      onError: (err) => {
+        setActionError(err.message || "Failed to start Google Workspace authorization.");
+      },
+    });
+  };
 
   const handleToggleReadOnly = () => {
-    if (!canManage) return;
+    if (!canManage || !connector) return;
     setActionError(null);
     setActionSuccess(null);
     toggleReadOnly.mutate(
-      { credentialId: connector.id, isReadOnly: !isReadOnly },
+      { credentialId: connector.id, isReadOnly: !connector.is_read_only },
       {
-        onSuccess: (res) => {
-          if (res?.data) {
-            setConnector(res.data);
-            setActionSuccess(
-              res.data.is_read_only
-                ? "Read-Only Mode enabled. Outbound writes are safely blocked."
-                : "Read-Only Mode disabled. Outbound Gmail, Drive, and Calendar writes are active."
-            );
-          }
+        onSuccess: (updated) => {
+          setActionSuccess(
+            updated.is_read_only
+              ? "Read-Only Mode enabled. Outbound writes are safely blocked."
+              : "Read-Only Mode disabled. Outbound Gmail, Drive, and Calendar writes are active."
+          );
         },
         onError: (err) => {
           setActionError(err.message || "Failed to update Read-Only Mode.");
@@ -86,15 +83,12 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
   };
 
   const handleRefreshToken = () => {
-    if (!canManage) return;
+    if (!canManage || !connector) return;
     setActionError(null);
     setActionSuccess(null);
     refreshConnector.mutate(connector.id, {
-      onSuccess: (res) => {
-        if (res?.data) {
-          setConnector(res.data);
-          setActionSuccess("OAuth access token refreshed (+1h expiry).");
-        }
+      onSuccess: () => {
+        setActionSuccess("OAuth access token refreshed (+1h expiry).");
       },
       onError: (err) => {
         setActionError(err.message || "Failed to refresh OAuth token.");
@@ -103,15 +97,12 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
   };
 
   const handleReconnect = () => {
-    if (!canManage) return;
+    if (!canManage || !connector) return;
     setActionError(null);
     setActionSuccess(null);
     reconnectConnector.mutate(connector.id, {
-      onSuccess: (res) => {
-        if (res?.data) {
-          setConnector(res.data);
-          setActionSuccess("Google Workspace connector reconnected.");
-        }
+      onSuccess: () => {
+        setActionSuccess("Google Workspace connector reconnected.");
       },
       onError: (err) => {
         setActionError(err.message || "Failed to reconnect Google Workspace.");
@@ -119,26 +110,175 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
     });
   };
 
+  const renderContent = () => {
+    if (isLoading) {
+      return (
+        <StatePanel
+          variant="loading"
+          title="Loading connector status..."
+          description="Fetching Google Workspace connection state from PostgreSQL."
+        />
+      );
+    }
+
+    if (isOffline) {
+      return <StatePanel variant="offline" actionLabel="Retry" onAction={() => refetch()} />;
+    }
+
+    if (httpError) {
+      return (
+        <StatePanel
+          variant="http_error"
+          title="Failed to load connector"
+          description={httpError.message}
+          statusCode={httpError instanceof ApiHttpError ? httpError.status : undefined}
+          errorCode={httpError instanceof ApiHttpError ? httpError.code : undefined}
+          actionLabel="Retry"
+          onAction={() => refetch()}
+        />
+      );
+    }
+
+    if (!connector) {
+      return (
+        <StatePanel
+          variant="not_connected"
+          description="Connect Google Workspace to verify least-privilege scopes before launching your workspace."
+          actionLabel={canManage ? "Connect Google Workspace" : undefined}
+          onAction={canManage ? handleStartOAuth : undefined}
+          actionLoading={googleAuthorize.isPending}
+        />
+      );
+    }
+
+    const isReadOnly = connector.is_read_only;
+    const isNeedsReconnect =
+      connector.status === "needs_reconnect" || connector.status === "expired";
+    const isRevoked = connector.status === "revoked";
+    const isPaused = Boolean(connector.jobs_paused) && !isNeedsReconnect && !isRevoked;
+
+    return (
+      <>
+        {isNeedsReconnect && (
+          <StatePanel
+            variant="needs_reconnect"
+            description="Automated emails and sync jobs are paused until Google Workspace is reconnected."
+            actionLabel={canManage ? "Reconnect OAuth" : undefined}
+            onAction={canManage ? handleReconnect : undefined}
+            actionLoading={reconnectConnector.isPending}
+          />
+        )}
+        {isRevoked && (
+          <StatePanel
+            variant="revoked"
+            actionLabel={canManage ? "Reconnect OAuth" : undefined}
+            onAction={canManage ? handleReconnect : undefined}
+            actionLoading={reconnectConnector.isPending}
+          />
+        )}
+        {isPaused && (
+          <StatePanel
+            variant="paused"
+            actionLabel={canManage ? "Refresh Token" : undefined}
+            onAction={canManage ? handleRefreshToken : undefined}
+            actionLoading={refreshConnector.isPending}
+          />
+        )}
+
+        <div className="border-b border-border pb-3">
+          <span className="block text-[11px] text-muted-foreground">Connected Account Email</span>
+          <span className="font-mono font-semibold text-foreground">{connector.account_email}</span>
+        </div>
+
+        <div className="rounded-medium border border-border bg-background p-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <span className="block font-semibold text-foreground">
+                Client-Enforced Read-Only Mode
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                When enabled, outbound invitations and Gmail alerts are blocked (HTTP 403).
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isReadOnly}
+              aria-label="Toggle Read-Only Mode"
+              onClick={handleToggleReadOnly}
+              disabled={!canManage || toggleReadOnly.isPending}
+              className={`focus:outline-none transition-colors ${
+                !canManage ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+              }`}
+            >
+              {isReadOnly ? (
+                <ToggleRight className="h-7 w-7 text-primary" aria-hidden="true" />
+              ) : (
+                <ToggleLeft className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="border-b border-border pb-3">
+          <span className="mb-1.5 block text-[11px] text-muted-foreground">
+            ADR-006 Approved Least-Privilege Scopes
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {["gmail.send", "drive.file", "calendar.events"].map((scope) => (
+              <span
+                key={scope}
+                className="inline-flex items-center gap-1 rounded border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-[11px] text-success"
+              >
+                <CheckCircle2 className="h-3 w-3 text-success" aria-hidden="true" />
+                {scope}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <span className="font-mono text-[11px] text-destructive">
+            Prohibited: gmail.readonly, gmail.modify, mail.google.com
+          </span>
+          <button
+            type="button"
+            onClick={handleRefreshToken}
+            disabled={!canManage || refreshConnector.isPending}
+            className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshConnector.isPending ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            {refreshConnector.isPending ? "Refreshing..." : "Refresh Token"}
+          </button>
+        </div>
+
+        {!canManage && (
+          <p className="flex items-center gap-1 text-[11px] italic text-muted-foreground">
+            <Lock className="h-3 w-3" aria-hidden="true" />
+            Verified Owner, Manager, or HR Head role required to modify connector settings.
+          </p>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-6">
-      {(actionError || liveConnectorHttpError) && (
+      {actionError && (
         <div
           role="alert"
           className="flex items-center justify-between rounded-medium border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
         >
-          <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
-            <span className="font-medium">{actionError || liveConnectorHttpError}</span>
-          </div>
+          <span className="font-medium">{actionError}</span>
           <button
             type="button"
-            onClick={() => {
-              setActionError(null);
-              refetch();
-            }}
+            onClick={() => setActionError(null)}
             className="font-semibold text-destructive hover:underline"
           >
-            Retry
+            Dismiss
           </button>
         </div>
       )}
@@ -151,35 +291,6 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
         >
           <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
           <span>{actionSuccess}</span>
-        </div>
-      )}
-
-      {isNeedsReconnect && (
-        <div
-          role="alert"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-medium border border-warning/30 bg-warning/10 p-4 text-xs text-warning"
-        >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
-            <span>
-              <strong>Authentication Expired:</strong> Automated emails and sync jobs are paused
-              until Google Workspace is reconnected.
-            </span>
-          </div>
-          {canManage && (
-            <button
-              type="button"
-              onClick={handleReconnect}
-              disabled={reconnectConnector.isPending}
-              className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3 w-3 ${reconnectConnector.isPending ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              Reconnect OAuth
-            </button>
-          )}
         </div>
       )}
 
@@ -201,7 +312,7 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {isReadOnly && (
+              {connector?.is_read_only && (
                 <Badge
                   variant="outline"
                   className="border-info bg-info/10 text-primary font-medium"
@@ -209,9 +320,11 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
                   Read-Only Active
                 </Badge>
               )}
-              {status === "connected" && <Badge variant="success">Connected</Badge>}
-              {status === "needs_reconnect" && <Badge variant="warning">Needs Reconnect</Badge>}
-              {status === "revoked" && (
+              {connector?.status === "connected" && <Badge variant="success">Connected</Badge>}
+              {connector?.status === "needs_reconnect" && (
+                <Badge variant="warning">Needs Reconnect</Badge>
+              )}
+              {connector?.status === "revoked" && (
                 <Badge
                   variant="outline"
                   className="border-destructive/30 bg-destructive/10 text-destructive"
@@ -223,101 +336,7 @@ export function Step1ConnectTools({ isSavingStep, onSaveAndContinue }: Step1Conn
           </div>
         </CardHeader>
         <CardContent className="space-y-4 text-xs text-muted-foreground">
-          {isLoading ? (
-            <div className="space-y-3 animate-pulse" aria-busy="true">
-              <div className="h-10 rounded-small bg-muted" />
-              <div className="h-16 rounded-medium bg-muted" />
-            </div>
-          ) : (
-            <>
-              <div className="border-b border-border pb-3">
-                <span className="block text-[11px] text-muted-foreground">
-                  Connected Account Email
-                </span>
-                <span className="font-mono font-semibold text-foreground">
-                  {connector.account_email}
-                </span>
-              </div>
-
-              {/* Interactive Read-Only Switch */}
-              <div className="rounded-medium border border-border bg-background p-3.5">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <span className="block font-semibold text-foreground">
-                      Client-Enforced Read-Only Mode
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      When enabled, outbound invitations and Gmail alerts are blocked (HTTP 403).
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isReadOnly}
-                    aria-label="Toggle Read-Only Mode"
-                    onClick={handleToggleReadOnly}
-                    disabled={!canManage || toggleReadOnly.isPending}
-                    className={`focus:outline-none transition-colors ${
-                      !canManage ? "cursor-not-allowed opacity-60" : "cursor-pointer"
-                    }`}
-                  >
-                    {isReadOnly ? (
-                      <ToggleRight className="h-7 w-7 text-primary" aria-hidden="true" />
-                    ) : (
-                      <ToggleLeft className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Approved Scopes */}
-              <div className="border-b border-border pb-3">
-                <span className="mb-1.5 block text-[11px] text-muted-foreground">
-                  ADR-006 Approved Least-Privilege Scopes
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {["gmail.send", "drive.file", "calendar.events"].map((scope) => (
-                    <span
-                      key={scope}
-                      className="inline-flex items-center gap-1 rounded border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-[11px] text-success"
-                    >
-                      <CheckCircle2 className="h-3 w-3 text-success" aria-hidden="true" />
-                      {scope}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Prohibited Scopes Notice */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                <div className="flex items-center gap-1.5 font-mono text-[11px] text-destructive">
-                  <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Prohibited: gmail.readonly, gmail.modify, mail.google.com</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleRefreshToken}
-                    disabled={!canManage || refreshConnector.isPending}
-                    className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${refreshConnector.isPending ? "animate-spin" : ""}`}
-                      aria-hidden="true"
-                    />
-                    {refreshConnector.isPending ? "Refreshing..." : "Refresh Token"}
-                  </button>
-                </div>
-              </div>
-
-              {!canManage && (
-                <p className="flex items-center gap-1 text-[11px] italic text-muted-foreground">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  Owner, Manager, or HR Head role required to modify connector settings.
-                </p>
-              )}
-            </>
-          )}
+          {renderContent()}
         </CardContent>
       </Card>
 

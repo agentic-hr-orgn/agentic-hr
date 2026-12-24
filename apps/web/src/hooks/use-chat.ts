@@ -28,9 +28,16 @@ import {
   type Stage7ApiResult,
 } from "@agentic-hr/contracts";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { useQueryScope } from "@/hooks/use-query-scope";
+import {
+  ApiHttpError,
+  ApiOfflineError,
+  createTimedSignal,
+  DEFAULT_API_TIMEOUT_MS,
+} from "@/lib/api-request";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function unwrapStage7Result<T>(
   res: Stage7ApiResult<T>,
@@ -45,18 +52,29 @@ function unwrapStage7Result<T>(
 
 export function useChatSessions(options?: { enabled?: boolean }) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? true;
 
   return useQuery<ChatSession[], Error>({
-    queryKey: ["chat", "sessions", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.chat.sessions(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await listChatSessions({ baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await listChatSessions({
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: hydrated && ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -66,22 +84,30 @@ export function useChatMessages(
   options?: { enabled?: boolean }
 ) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? true;
 
   return useQuery<ChatMessage[], Error>({
-    queryKey: ["chat", "messages", orgId, sessionId],
-    queryFn: async () => {
+    queryKey: queryKeys.chat.messages(scope, sessionId),
+    queryFn: async ({ signal }) => {
       if (!sessionId) return [];
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await getChatSessionMessages(sessionId, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await getChatSessionMessages(sessionId, {
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && Boolean(sessionId) && enabled,
+    enabled: hydrated && ready && Boolean(sessionId) && enabled,
     staleTime: 1000 * 15,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -103,7 +129,7 @@ export function useCreateChatSession() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["chat", "sessions"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.sessionsAll() });
     },
   });
 }
@@ -111,6 +137,7 @@ export function useCreateChatSession() {
 export function useDeleteChatSession() {
   const queryClient = useQueryClient();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope } = useQueryScope();
 
   return useMutation<null, Error, string>({
     mutationFn: async (sessionId) => {
@@ -125,9 +152,9 @@ export function useDeleteChatSession() {
       );
     },
     onSuccess: (_data, sessionId) => {
-      queryClient.invalidateQueries({ queryKey: ["chat", "sessions"] });
-      queryClient.removeQueries({ queryKey: ["chat", "messages", undefined, sessionId] });
-      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.sessionsAll() });
+      queryClient.removeQueries({ queryKey: queryKeys.chat.messages(scope, sessionId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.messagesAll() });
     },
   });
 }
@@ -149,10 +176,10 @@ export function useSendChatMessage() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
-      queryClient.invalidateQueries({ queryKey: ["chat", "sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
-      queryClient.invalidateQueries({ queryKey: ["chat", "policy-gaps"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.messagesAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.sessionsAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.policyGapsAll() });
     },
   });
 }
@@ -221,11 +248,11 @@ export function useStreamChat() {
           );
         }
 
-        queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
-        queryClient.invalidateQueries({ queryKey: ["chat", "sessions"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.chat.messagesAll() });
+        queryClient.invalidateQueries({ queryKey: queryKeys.chat.sessionsAll() });
         if (result.data?.ticket_id) {
-          queryClient.invalidateQueries({ queryKey: ["tickets"] });
-          queryClient.invalidateQueries({ queryKey: ["chat", "policy-gaps"] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
+          queryClient.invalidateQueries({ queryKey: queryKeys.chat.policyGapsAll() });
         }
         return { aborted: false, donePayload: result.data };
       } finally {
@@ -266,7 +293,7 @@ export function useSubmitAnswerFeedback() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["chat", "policy-gaps"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.policyGapsAll() });
     },
   });
 }
@@ -288,9 +315,9 @@ export function useAskHrFromMessage() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["chat", "messages"] });
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
-      queryClient.invalidateQueries({ queryKey: ["chat", "policy-gaps"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.messagesAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.policyGapsAll() });
     },
   });
 }
@@ -301,18 +328,29 @@ export function useAskHrFromMessage() {
  */
 export function usePolicyGaps(options?: { enabled?: boolean }) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? false;
 
   return useQuery<PolicyGapsResponse, Error>({
-    queryKey: ["chat", "policy-gaps", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.chat.policyGaps(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await listPolicyGaps({ baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await listPolicyGaps({
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: hydrated && ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }

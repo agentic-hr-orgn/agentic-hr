@@ -17,13 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { usePolicyGaps } from "@/hooks/use-chat";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 
 export default function PolicyGapsPage() {
   const hydrated = useHydrated();
@@ -40,8 +41,9 @@ export default function PolicyGapsPage() {
   );
   const canViewPolicyGaps = hydrated && isHrOrOwner;
 
+  const { formatDateTime } = useFormatters();
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -58,7 +60,7 @@ export default function PolicyGapsPage() {
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
 
   const isOffline =
-    hydrated && (isBackendStandby || isOfflineError(userError) || isOfflineError(gapsError));
+    hydrated && (isBackendOffline || isOfflineError(userError) || isOfflineError(gapsError));
 
   const liveHttpError = useMemo(() => {
     if (!hydrated) return null;
@@ -115,7 +117,7 @@ export default function PolicyGapsPage() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Policy Gap insights require an active backend connection."
           onRetry={() => {
             refetchHealth();
@@ -300,7 +302,7 @@ export default function PolicyGapsPage() {
 
                         <div className="flex items-center gap-2.5">
                           <span className="text-[11px] text-muted-foreground">
-                            Latest: {formatPKT(group.latest_at)}
+                            Latest: {formatDateTime(group.latest_at)}
                           </span>
                           <Link
                             href="/policies"

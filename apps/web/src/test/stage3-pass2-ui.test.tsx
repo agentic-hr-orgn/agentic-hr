@@ -2,7 +2,7 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { apiRequest } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { resolveRouteTitle } from "@/components/layout/header";
 import ApprovalsPage from "@/app/(dashboard)/approvals/page";
 import EmployeesPage from "@/app/(dashboard)/employees/page";
@@ -18,26 +18,37 @@ vi.mock("@/hooks/use-current-user");
 vi.mock("@/hooks/use-departments");
 vi.mock("@/hooks/use-employees");
 
-describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
+type BackendStatusReturn = ReturnType<typeof backendStatusHook.useBackendStatus>;
+type CurrentUserReturn = ReturnType<typeof currentUserHook.useCurrentUser>;
+type ApprovalsReturn = ReturnType<typeof approvalsHook.useApprovals>;
+type ApproveMutReturn = ReturnType<typeof approvalsHook.useApproveMutation>;
+type RejectMutReturn = ReturnType<typeof approvalsHook.useRejectMutation>;
+type ChangesMutReturn = ReturnType<typeof approvalsHook.useRequestChangesMutation>;
+type DeptsReturn = ReturnType<typeof departmentsHook.useDepartments>;
+type CreateEmpReturn = ReturnType<typeof employeesHook.useCreateEmployee>;
+type EmployeesReturn = ReturnType<typeof employeesHook.useEmployees>;
+
+describe("Stage 3 Pass 2 — Enterprise UI, Truthful Offline States & Helpers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
-      status: "standby",
+      status: "offline",
       health: null,
       isLive: false,
-      isStandby: true,
+      isOffline: true,
       isChecking: false,
-      useFakeIntegrations: true,
+      useFakeIntegrations: false,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as BackendStatusReturn);
 
     vi.spyOn(currentUserHook, "useCurrentUser").mockReturnValue({
       data: null,
       isLoading: false,
+      isError: false,
       error: null,
-    } as any);
+    } as unknown as CurrentUserReturn);
   });
 
   it("apiRequest discriminates live, http_error ({error:{code,message}}), and offline cleanly", async () => {
@@ -76,52 +87,52 @@ describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
     expect(resolveRouteTitle("/").title).toBe("Dashboard Overview");
   });
 
-  it("formatPKT formats UTC timestamps deterministically in Asia/Karachi (+05:00)", () => {
-    const formatted = formatPKT("2026-11-20T10:00:00Z");
-    expect(formatted).toContain("15:00 PKT");
-    expect(formatPKT(null)).toBe("—");
+  it("formatDateTime formats UTC timestamps in the requested IANA timezone", () => {
+    const formatted = formatDateTime("2026-11-20T10:00:00Z", "Asia/Karachi", "en-GB");
+    expect(formatted).toMatch(/15:00\s+(?:PKT|GMT\+5)/);
+    expect(formatDateTime(null, "UTC")).toBe("—");
   });
 
-  it("ApprovalsPage renders read-only standby panel with Retry and fabricates zero approvals when offline", () => {
+  it("ApprovalsPage renders truthful offline panel with Retry and fabricates zero approvals when offline", () => {
     vi.spyOn(approvalsHook, "useApprovals").mockReturnValue({
       data: [],
       isLoading: false,
       error: new Error("OFFLINE: FastAPI backend is currently unreachable."),
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ApprovalsReturn);
     vi.spyOn(approvalsHook, "useApproveMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ApproveMutReturn);
     vi.spyOn(approvalsHook, "useRejectMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as RejectMutReturn);
     vi.spyOn(approvalsHook, "useRequestChangesMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ChangesMutReturn);
 
     render(<ApprovalsPage />);
 
-    expect(screen.getByText(/Approvals Inbox in Read-Only Standby/i)).toBeInTheDocument();
-    expect(screen.getByText(/Governance Inbox Unavailable \(Standby\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Approvals Inbox Offline/i)).toBeInTheDocument();
+    expect(screen.getByText(/Governance Inbox Unavailable/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry Connection/i })).toBeInTheDocument();
     expect(screen.queryByText(/No approval requests found/i)).not.toBeInTheDocument();
   });
 
-  it("ApprovalsPage separates live HTTP 403 auth/org errors from offline standby and avoids double periods", () => {
+  it("ApprovalsPage separates live HTTP 403 auth/org errors from offline state and avoids double periods", () => {
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
-      useFakeIntegrations: true,
+      useFakeIntegrations: false,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as BackendStatusReturn);
 
     vi.spyOn(approvalsHook, "useApprovals").mockReturnValue({
       data: [],
@@ -131,39 +142,39 @@ describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
       ),
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ApprovalsReturn);
     vi.spyOn(approvalsHook, "useApproveMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ApproveMutReturn);
     vi.spyOn(approvalsHook, "useRejectMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as RejectMutReturn);
     vi.spyOn(approvalsHook, "useRequestChangesMutation").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ChangesMutReturn);
 
     const { container } = render(<ApprovalsPage />);
 
     expect(
       screen.getAllByText(/Authentication \/ Organization Required/i).length
     ).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/Governance Inbox Unavailable \(Standby\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Governance Inbox Unavailable/i)).not.toBeInTheDocument();
     expect(container.textContent).not.toContain("proceed..");
   });
 
-  it("EmployeesPage renders loading skeleton first, Reloading... feedback, and Last reloaded PKT timestamp", () => {
+  it("EmployeesPage renders loading skeleton first, Reloading... feedback, and Last reloaded UTC timestamp when unauthenticated", () => {
     vi.spyOn(departmentsHook, "useDepartments").mockReturnValue({
       data: [],
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as DeptsReturn);
     vi.spyOn(employeesHook, "useCreateEmployee").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as CreateEmpReturn);
     vi.spyOn(employeesHook, "useEmployees").mockReturnValue({
       data: undefined,
       isLoading: true,
@@ -171,7 +182,7 @@ describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
       dataUpdatedAt: 0,
       error: null,
       refetch: vi.fn(),
-    } as any);
+    } as unknown as EmployeesReturn);
 
     const { rerender } = render(<EmployeesPage />);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -184,8 +195,8 @@ describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
             id: "emp-001",
             tenant_id: "tenant-01",
             employee_code: "EMP-001",
-            full_name: "Ubaid Qureshi (Owner)",
-            email: "agentic.hr.test.ubaid.owner@gmail.com",
+            full_name: "Amina Siddiqui (Owner)",
+            email: "owner@acme-tech.example",
             department_name: "Executive",
             job_title: "Company Owner & Admin",
             employment_type: "full_time",
@@ -205,12 +216,12 @@ describe("Stage 3 Pass 2 — Enterprise UI, Standby States & Helpers", () => {
       dataUpdatedAt: Date.now(),
       error: null,
       refetch: vi.fn(),
-    } as any);
+    } as unknown as EmployeesReturn);
 
     rerender(<EmployeesPage />);
-    expect(screen.getByText("Standby Sample")).toBeInTheDocument();
-    expect(screen.getByText("Ubaid Qureshi (Owner)")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    expect(screen.getByText("Amina Siddiqui (Owner)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Reload Postgres Data/i })).not.toBeDisabled();
-    expect(screen.getByTestId("last-reloaded-pkt")).toHaveTextContent(/Last reloaded:.*PKT/);
+    expect(screen.getByTestId("last-reloaded-pkt")).toHaveTextContent(/Last reloaded:.*UTC/);
   });
 });

@@ -85,7 +85,7 @@ describe("Stage 5 Prompt 6 — Policy Library, Bilingual Search, Preview/Fix & S
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -605,8 +605,8 @@ describe("Stage 5 Prompt 6 — Policy Library, Bilingual Search, Preview/Fix & S
     expect(screen.queryByRole("tab", { name: /OCR & Review Queue/i })).not.toBeInTheDocument();
   });
 
-  it("shows StandbyBanner ONLY on genuine offline failures and never on live HTTP errors", () => {
-    // Live HTTP 403 -> explicit role="alert", NO StandbyBanner
+  it("shows OfflineBanner ONLY on genuine offline failures and never on live HTTP errors", () => {
+    // Live HTTP 403 -> explicit role="alert", NO OfflineBanner
     vi.spyOn(policiesHook, "usePolicies").mockReturnValue({
       data: [],
       isLoading: false,
@@ -616,11 +616,11 @@ describe("Stage 5 Prompt 6 — Policy Library, Bilingual Search, Preview/Fix & S
     } as any);
 
     const { unmount } = render(<PoliciesPage />);
-    expect(screen.queryByText(/FastAPI Backend in Standby Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend Offline/i)).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Access denied for this tenant.");
     unmount();
 
-    // Genuine Offline -> renders StandbyBanner
+    // Genuine Offline -> renders OfflineBanner
     vi.spyOn(policiesHook, "usePolicies").mockReturnValue({
       data: [],
       isLoading: false,
@@ -630,7 +630,7 @@ describe("Stage 5 Prompt 6 — Policy Library, Bilingual Search, Preview/Fix & S
     } as any);
 
     render(<PoliciesPage />);
-    expect(screen.getByText(/FastAPI Backend in Standby Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Backend Offline/i)).toBeInTheDocument();
   });
 
   it("renders live ingestion status badges and preview links in Onboarding Step 2", async () => {

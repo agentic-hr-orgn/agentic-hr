@@ -4,8 +4,9 @@ import React, { useId, useState } from "react";
 import { AlertTriangle, Bell, CheckCheck, Info, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import {
   useMarkAllNotificationsRead,
@@ -14,14 +15,14 @@ import {
   useTriggerExpiryScan,
 } from "@/hooks/use-notifications";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 
 export function NotificationBell() {
   const titleId = useId();
 
   const hydrated = useHydrated();
-  const { isStandby } = useBackendStatus();
-  const { data: currentUser } = useCurrentUser();
+  const { isOffline: isBackendOffline } = useBackendStatus();
+  const access = useAccess();
+  const { formatDateTime } = useFormatters();
   const { data, isLoading, error } = useNotifications({ limit: 20 });
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
@@ -31,12 +32,11 @@ export function NotificationBell() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const isOffline = hydrated && (isStandby || isOfflineError(error));
+  const isOffline = hydrated && (isBackendOffline || isOfflineError(error));
   const unreadCount = hydrated && !isOffline ? (data?.unread_count ?? 0) : 0;
   const items = hydrated ? (data?.items ?? []) : [];
 
-  const userRole = hydrated ? currentUser?.role?.toLowerCase() || "employee" : "employee";
-  const canTriggerScan = hydrated && (userRole === "owner" || currentUser?.is_hr_head === true);
+  const canTriggerScan = hydrated && access.isHrAdmin;
 
   const handleMarkItemRead = async (notificationId: string) => {
     setActionError(null);
@@ -195,7 +195,7 @@ export function NotificationBell() {
           <div className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-border">
             {isOffline ? (
               <div className="p-5 text-center text-xs text-muted-foreground">
-                Notifications unavailable while FastAPI backend is in Standby mode.
+                Can&apos;t reach the server. Showing nothing rather than stale notifications.
               </div>
             ) : error ? (
               <div role="alert" className="p-4 text-xs text-destructive">
@@ -255,7 +255,7 @@ export function NotificationBell() {
                       >
                         {item.severity}
                       </Badge>
-                      <span>{formatPKT(item.created_at)}</span>
+                      <span>{formatDateTime(item.created_at)}</span>
                     </div>
                   </div>
                 </button>

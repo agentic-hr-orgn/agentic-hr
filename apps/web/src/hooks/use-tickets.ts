@@ -32,9 +32,16 @@ import {
   type TicketUpdateRequest,
 } from "@agentic-hr/contracts";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { useQueryScope } from "@/hooks/use-query-scope";
+import {
+  ApiHttpError,
+  ApiOfflineError,
+  createTimedSignal,
+  DEFAULT_API_TIMEOUT_MS,
+} from "@/lib/api-request";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function unwrapStage7Result<T>(
   res: Stage7ApiResult<T>,
@@ -49,18 +56,29 @@ function unwrapStage7Result<T>(
 
 export function useMyTickets(filters?: { status?: TicketStatus }, options?: { enabled?: boolean }) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? true;
 
   return useQuery<Ticket[], Error>({
-    queryKey: ["tickets", "me", orgId, filters?.status ?? null],
-    queryFn: async () => {
+    queryKey: queryKeys.tickets.me(scope, filters?.status),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await listMyTickets(filters, { baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await listMyTickets(filters, {
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: hydrated && ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -79,21 +97,29 @@ export function useStaffTicketQueue(
   options?: { enabled?: boolean }
 ) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? false;
 
   return useQuery<Ticket[], Error>({
-    queryKey: ["tickets", "queue", orgId, filters ?? null],
-    queryFn: async () => {
+    queryKey: queryKeys.tickets.queue(scope, filters ?? null),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await listStaffTicketQueue(filters, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await listStaffTicketQueue(filters, {
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: hydrated && ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -103,21 +129,29 @@ export function useTicketDetail(
   options?: { enabled?: boolean }
 ) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? true;
 
   return useQuery<TicketDetail, Error>({
-    queryKey: ["tickets", "detail", orgId, ticketId],
-    queryFn: async () => {
+    queryKey: queryKeys.tickets.detail(scope, ticketId),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await getTicketDetail(ticketId as string, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await getTicketDetail(ticketId as string, {
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && Boolean(ticketId) && enabled,
+    enabled: hydrated && ready && Boolean(ticketId) && enabled,
     staleTime: 1000 * 15,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -136,7 +170,7 @@ export function useCreateTicket() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
     },
   });
 }
@@ -158,7 +192,7 @@ export function useUpdateTicket() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
     },
   });
 }
@@ -184,7 +218,7 @@ export function useAddTicketMessage() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
     },
   });
 }
@@ -206,7 +240,7 @@ export function useRateTicket() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
     },
   });
 }
@@ -228,7 +262,7 @@ export function useReopenTicket() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
     },
   });
 }
@@ -239,18 +273,29 @@ export function useReopenTicket() {
  */
 export function useTicketRules(options?: { enabled?: boolean }) {
   const hydrated = useHydrated();
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const enabled = options?.enabled ?? false;
 
   return useQuery<TicketAssignmentRule[], Error>({
-    queryKey: ["tickets", "rules", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.tickets.rules(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await listTicketRules({ baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(res);
+      const timed = createTimedSignal(signal, DEFAULT_API_TIMEOUT_MS);
+      try {
+        const res = await listTicketRules({
+          baseUrl: API_BASE_URL,
+          authHeader,
+          signal: timed.signal,
+        });
+        return unwrapStage7Result(res);
+      } finally {
+        timed.cleanup();
+      }
     },
-    enabled: hydrated && isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: hydrated && ready && enabled,
     staleTime: 1000 * 60,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -276,7 +321,7 @@ export function useUpdateTicketRule() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tickets", "rules"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tickets.rulesAll() });
     },
   });
 }
@@ -296,7 +341,7 @@ export function useAskHelpdesk() {
     },
     onSuccess: (data) => {
       if (data.ticket) {
-        queryClient.invalidateQueries({ queryKey: ["tickets"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.tickets.all() });
       }
     },
   });

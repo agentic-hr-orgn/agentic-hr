@@ -27,7 +27,8 @@ import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summa
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { Textarea } from "@/components/ui/textarea";
 import {
   IngestionStatusBadge,
@@ -40,6 +41,7 @@ import {
 } from "@/components/policies/policy-status-badges";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import {
   useFixPolicyChunk,
@@ -49,7 +51,6 @@ import {
   useReingestPolicy,
 } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 import {
   countCodePoints,
   MAX_POLICY_CHUNK_TEXT_CHARS,
@@ -78,8 +79,9 @@ function PolicyPreviewContent() {
   const { data: currentUser } = useCurrentUser();
   const canManage = hydrated && canManagePolicies(currentUser);
 
+  const { formatDateTime } = useFormatters();
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -113,7 +115,7 @@ function PolicyPreviewContent() {
   const [citationBannerDismissed, setCitationBannerDismissed] = useState(false);
   const scrolledCitationKeyRef = useRef<string | null>(null);
 
-  const isOffline = hydrated && (isBackendStandby || isOfflineError(previewError));
+  const isOffline = hydrated && (isBackendOffline || isOfflineError(previewError));
   const liveHttpError =
     hydrated && previewError && !isOfflineError(previewError) ? previewError.message : null;
   const displayedError = actionError || liveHttpError;
@@ -326,7 +328,7 @@ function PolicyPreviewContent() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Previewing and editing policy content requires an active backend connection."
           onRetry={() => {
             refetchHealth();
@@ -424,7 +426,9 @@ function PolicyPreviewContent() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" aria-hidden="true" />
-                    <h1 className="text-xl font-bold text-foreground">{doc.title}</h1>
+                    <h1 className="text-xl font-bold text-foreground">
+                      <LangText>{doc.title}</LangText>
+                    </h1>
                     <Badge variant="outline" className="font-mono text-xs">
                       v{doc.version ?? 1}
                     </Badge>
@@ -448,7 +452,7 @@ function PolicyPreviewContent() {
                   <p className="text-xs text-muted-foreground">
                     {doc.file_name} • {formatBytes(doc.size_bytes)} • Pages: {doc.page_count} •
                     Source: <span className="font-mono">{doc.source}</span> • Effective Date:{" "}
-                    {doc.effective_date || "Immediate"} • Updated {formatPKT(doc.updated_at)}
+                    {doc.effective_date || "Immediate"} • Updated {formatDateTime(doc.updated_at)}
                   </p>
                 </div>
 
@@ -903,7 +907,7 @@ function PolicyPreviewContent() {
                           dir="auto"
                           className="rounded-small bg-card border border-border px-3 py-2.5 text-xs leading-relaxed text-foreground whitespace-pre-wrap"
                         >
-                          {chunk.text}
+                          <LangText>{chunk.text}</LangText>
                         </p>
                       )}
                     </div>

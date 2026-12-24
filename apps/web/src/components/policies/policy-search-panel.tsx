@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import {
   VisibilityBadge,
   formatDocType,
@@ -157,7 +158,7 @@ export function PolicySearchPanel({
         </CardHeader>
         <CardContent className="space-y-4">
           {isOffline && (
-            <StandbyBanner message="FastAPI backend is offline. Live bilingual search requires an active backend connection." />
+            <OfflineBanner message="Can't reach the server. Live bilingual search requires an active backend connection." />
           )}
 
           {liveHttpError && (
@@ -369,7 +370,7 @@ export function PolicySearchPanel({
                       dir="auto"
                       className="rounded-small bg-card border border-border px-3 py-2.5 text-xs leading-relaxed text-foreground whitespace-pre-wrap"
                     >
-                      {hit.snippet || hit.text}
+                      <LangText>{hit.snippet || hit.text}</LangText>
                     </p>
                   </li>
                 ))}

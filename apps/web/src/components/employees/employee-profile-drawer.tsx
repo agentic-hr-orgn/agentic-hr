@@ -48,8 +48,9 @@ import {
   useUpdateEmployee,
   useUploadEmployeeDocument,
 } from "@/hooks/use-employees";
+import { LangText } from "@/components/ui/lang-text";
+import { useFormatters } from "@/hooks/use-formatters";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT, getPKTDaysUntil } from "@/lib/format";
 import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
 import {
   countCodePoints,
@@ -171,12 +172,15 @@ const DOC_FIELD_LABELS: Record<keyof UploadDocFormValues, string> = {
   expiry_date: "Expiry Date (Optional)",
 };
 
-function getExpiryBadgeProps(expiryDateIso: string | null | undefined): {
+function getExpiryBadgeProps(
+  expiryDateIso: string | null | undefined,
+  getDaysUntilFn: (iso: string | null | undefined) => number | null
+): {
   label: string;
   className: string;
 } | null {
   if (!expiryDateIso) return null;
-  const days = getPKTDaysUntil(expiryDateIso);
+  const days = getDaysUntilFn(expiryDateIso);
   if (days === null) {
     return {
       label: `Expires ${expiryDateIso}`,
@@ -225,6 +229,7 @@ function EmployeeProfileDrawerContent({
   const docFileId = useId();
   const pushToast = useToastStore((s) => s.pushToast);
 
+  const { formatDateTime, getDaysUntil } = useFormatters();
   const { data: currentUser } = useCurrentUser();
   const {
     data: profile,
@@ -544,7 +549,7 @@ function EmployeeProfileDrawerContent({
         <SheetHeader className="border-b border-border bg-background px-6 py-4 pr-12">
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle className="truncate text-lg font-bold text-foreground">
-              {profile?.full_name || "Employee Profile"}
+              <LangText>{profile?.full_name || "Employee Profile"}</LangText>
             </SheetTitle>
             {profile?.employee_code && (
               <Badge variant="outline" className="font-mono text-[10px]">
@@ -913,7 +918,7 @@ function EmployeeProfileDrawerContent({
                       <div className="sm:col-span-2">
                         <dt className="text-[11px] text-muted-foreground">Last Updated (PKT)</dt>
                         <dd className="text-[11px] text-muted-foreground">
-                          {formatPKT(profile.updated_at)}
+                          {formatDateTime(profile.updated_at)}
                         </dd>
                       </div>
                     </dl>
@@ -1105,7 +1110,7 @@ function EmployeeProfileDrawerContent({
               ) : (
                 <ul className="space-y-2.5">
                   {documents.map((doc) => {
-                    const expiryBadge = getExpiryBadgeProps(doc.expiry_date);
+                    const expiryBadge = getExpiryBadgeProps(doc.expiry_date, getDaysUntil);
                     return (
                       <li
                         key={doc.id}
@@ -1116,7 +1121,9 @@ function EmployeeProfileDrawerContent({
                             <FileText className="h-4 w-4" aria-hidden="true" />
                           </div>
                           <div className="min-w-0 space-y-1">
-                            <p className="font-bold text-foreground truncate">{doc.title}</p>
+                            <p className="font-bold text-foreground truncate">
+                              <LangText>{doc.title}</LangText>
+                            </p>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge variant="outline" className="uppercase text-[10px]">
                                 {doc.document_type}

@@ -7,9 +7,11 @@ import { OrganizationSwitcher, UserButton, useAuth } from "@clerk/nextjs";
 import { Badge } from "@/components/ui/badge";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { FEATURES } from "@/lib/features";
 import { getApiHostLabel, PLATFORM_STAGE } from "@/lib/platform";
 import { useUIStore } from "@/stores/ui-store";
 
@@ -105,7 +107,12 @@ export function resolveRouteTitle(pathname: string): { title: string; subtitle: 
   if (normalized === "/") {
     return { title: "Dashboard Overview", subtitle: "Autonomous SME Workforce Hub" };
   }
-  const match = routeTitles.find(
+  const recruitmentEnabled = FEATURES.recruitment;
+  const visibleRouteTitles = routeTitles.filter(
+    (entry) =>
+      recruitmentEnabled || (entry.prefix !== "/candidates" && entry.prefix !== "/assessments")
+  );
+  const match = visibleRouteTitles.find(
     (entry) => entry.prefix !== "/" && normalized.startsWith(entry.prefix)
   );
   return (
@@ -127,17 +134,18 @@ export function Header({ onMenuClick }: HeaderProps) {
   const { status: backendStatus } = useBackendStatus();
   const apiHost = getApiHostLabel();
 
-  // Authoritative verified user context from FastAPI /api/v1/auth/me
+  // Authoritative verified user context & fail-closed access from FastAPI /api/v1/auth/me
   const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
 
   const currentRoute = resolveRouteTitle(pathname);
 
   const handleMenuClick = onMenuClick || toggleSidebar;
 
   const userDisplayName =
-    currentUser?.name || currentUser?.email?.split("@")[0] || "Authorized User";
+    currentUser?.name || currentUser?.email?.split("@")[0] || "Signed-in User";
   const tenantDisplayName = currentUser?.tenant_name || "Workspace";
-  const userRole = currentUser?.role ? currentUser.role.toUpperCase() : "—";
+  const userRole = access.status === "ready" && access.role ? access.role.toUpperCase() : "—";
 
   return (
     <header className="sticky top-0 z-30 flex min-h-16 py-2 w-full items-center justify-between gap-2 border-b border-border bg-card px-4 md:px-8 shadow-sm">
@@ -199,7 +207,7 @@ export function Header({ onMenuClick }: HeaderProps) {
           className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
             backendStatus === "live"
               ? "bg-success/10 text-success border-success/30"
-              : backendStatus === "standby"
+              : backendStatus === "offline"
                 ? "bg-warning/10 text-warning border-warning/30"
                 : "bg-muted text-muted-foreground border-border"
           }`}
@@ -208,7 +216,7 @@ export function Header({ onMenuClick }: HeaderProps) {
             className={`h-3 w-3 shrink-0 ${
               backendStatus === "live"
                 ? "text-success animate-pulse"
-                : backendStatus === "standby"
+                : backendStatus === "offline"
                   ? "text-warning"
                   : "text-muted-foreground"
             }`}
@@ -217,9 +225,9 @@ export function Header({ onMenuClick }: HeaderProps) {
           <span>
             {backendStatus === "live"
               ? `Online (${apiHost})`
-              : backendStatus === "standby"
-                ? "Standby"
-                : "Querying..."}
+              : backendStatus === "offline"
+                ? "Offline"
+                : "Checking..."}
           </span>
         </div>
 
@@ -255,7 +263,7 @@ export function Header({ onMenuClick }: HeaderProps) {
               <div className="hidden md:block text-left text-xs leading-tight">
                 <p className="font-semibold text-foreground whitespace-nowrap">{userDisplayName}</p>
                 <p className="text-[10px] text-muted-foreground mt-0.5 whitespace-nowrap">
-                  {userRole} ({currentUser?.clerk_org_id || "acme-tech-01"})
+                  {userRole} • {tenantDisplayName}
                 </p>
               </div>
             </>

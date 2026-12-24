@@ -1,18 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { ApiHttpError } from "@/lib/api-request";
+import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
 import { sendTestEmail } from "@/lib/api-client";
 
-describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
+describe("Dashboard 'Send Test Email' Integration (Truthful Offline Behavior)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("calls POST /api/v1/connectors/email/send with Idempotency-Key and dev auth headers", async () => {
+  it("calls POST /api/v1/connectors/email/send with Idempotency-Key and no hardcoded X-Tenant-ID", async () => {
     const mockBackendResponse = {
       status: "success",
       message_id: "fake_msg_live_12345",
       sent_message_id: "550e8400-e29b-41d4-a716-446655440000",
-      recipient: "agentic.hr.test.ubaid.owner@gmail.com",
+      recipient: "owner@acme-tech.example",
       fake: true,
     };
 
@@ -23,10 +23,10 @@ describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
     } as Response);
 
     const res = await sendTestEmail(
-      "agentic.hr.test.ubaid.owner@gmail.com",
+      "owner@acme-tech.example",
       "Test Subject",
       "Test Body",
-      "mock_token_abc"
+      "test_token_abc"
     );
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -36,12 +36,12 @@ describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
 
     const headers = options?.headers as Record<string, string>;
     expect(headers["Content-Type"]).toBe("application/json");
-    expect(headers["Authorization"]).toBe("Bearer mock_token_abc");
+    expect(headers["Authorization"]).toBe("Bearer test_token_abc");
     expect(headers["Idempotency-Key"]).toMatch(/^email-test-\d+-[a-z0-9]+$/);
-    expect(headers["X-Tenant-ID"]).toBe("acme-tech-01");
+    expect(headers["X-Tenant-ID"]).toBeUndefined();
 
     const body = JSON.parse(options?.body as string);
-    expect(body.to_email).toBe("agentic.hr.test.ubaid.owner@gmail.com");
+    expect(body.to_email).toBe("owner@acme-tech.example");
     expect(body.template_name).toBe("system_test_email");
     expect(body.force_retry).toBe(true);
     expect(body.template_variables.integration_name).toBe("Google Workspace Gmail (ADR 006)");
@@ -52,20 +52,14 @@ describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
     });
   });
 
-  it("gracefully falls back to standby simulator response when backend is offline (Failed to fetch)", async () => {
+  it("rejects with ApiOfflineError when backend is offline instead of simulating success", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
-    const res = await sendTestEmail();
+    await expect(sendTestEmail("owner@acme-tech.example")).rejects.toBeInstanceOf(ApiOfflineError);
+  });
 
-    expect(res).toBeDefined();
-    expect(res.source).toBe("standby-simulator");
-    expect(res.status).toBe("sent");
-    expect(res.provider).toBe("FakeGmailService");
-    expect(res.recipient).toBe("agentic.hr.test.ubaid.owner@gmail.com");
-    expect(res.template).toBe("system_test_email");
-    expect(res.message_id).toMatch(/^fake_msg_\d+_[a-z0-9]+$/);
-    expect(typeof res.timestamp).toBe("string");
-    expect(Number.isNaN(Date.parse(res.timestamp!))).toBe(false);
+  it("rejects blank recipient email addresses", async () => {
+    await expect(sendTestEmail("   ")).rejects.toThrow(/Recipient email address is required/i);
   });
 
   it("throws ApiHttpError instead of fabricating success when backend returns HTTP 403 / 503", async () => {
@@ -81,7 +75,7 @@ describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
       }),
     } as Response);
 
-    await expect(sendTestEmail("agentic.hr.test.ubaid.owner@gmail.com")).rejects.toMatchObject({
+    await expect(sendTestEmail("owner@acme-tech.example")).rejects.toMatchObject({
       name: "ApiHttpError",
       status: 403,
       code: "FORBIDDEN",
@@ -100,8 +94,6 @@ describe("Dashboard 'Test Fake Email' Integration & In-Memory Fallback", () => {
       }),
     } as Response);
 
-    await expect(sendTestEmail("agentic.hr.test.ubaid.owner@gmail.com")).rejects.toBeInstanceOf(
-      ApiHttpError
-    );
+    await expect(sendTestEmail("owner@acme-tech.example")).rejects.toBeInstanceOf(ApiHttpError);
   });
 });

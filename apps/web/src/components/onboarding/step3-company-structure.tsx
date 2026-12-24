@@ -24,7 +24,7 @@ import {
   type LeaveConfigWizardSnapshot,
 } from "@/components/leave/leave-attendance-config-panel";
 import { useCreateDepartment, useDeleteDepartment, useDepartments } from "@/hooks/use-departments";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { useAccess } from "@/hooks/use-access";
 import { isOfflineError } from "@/lib/api-request";
 import {
   countCodePoints,
@@ -110,7 +110,6 @@ export function Step3CompanyStructure({
   const deptCodeInputId = useId();
   const matrixCaptionId = useId();
 
-  const { data: currentUser } = useCurrentUser();
   const { data: departments = [], isLoading, error: deptError } = useDepartments();
   const createDepartment = useCreateDepartment();
   const deleteDepartment = useDeleteDepartment();
@@ -133,10 +132,9 @@ export function Step3CompanyStructure({
     }
   }, [onboardingState?.business_type]);
 
-  const userRole = currentUser?.role?.toLowerCase() || "owner";
-  const canManage =
-    userRole === "owner" || userRole === "manager" || currentUser?.is_hr_head === true;
-  const canManageLeaveConfig = userRole === "owner" || currentUser?.is_hr_head === true;
+  const access = useAccess();
+  const canManage = access.canManageConnectors;
+  const canManageLeaveConfig = access.canManageLeaveRules;
 
   const liveDeptError = deptError && !isOfflineError(deptError) ? deptError.message : null;
 

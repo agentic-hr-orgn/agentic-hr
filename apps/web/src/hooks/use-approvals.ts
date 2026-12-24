@@ -2,15 +2,18 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiHttpError, apiRequest } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { useQueryScope } from "@/hooks/use-query-scope";
+import { ApiHttpError, ApiOfflineError, apiRequest } from "@/lib/api-request";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 export interface ApprovalRevisionItem {
   id: string;
   approval_id: string;
   revision_number: number;
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   submitted_by: string | null;
   submitter_name: string | null;
   submitted_at: string;
@@ -27,7 +30,7 @@ export interface ApprovalItem {
   tenant_id: string;
   approval_type: string;
   current_revision: number;
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   requester_id: string | null;
   requester_name: string | null;
   requester_email: string | null;
@@ -44,7 +47,7 @@ export interface ApprovalItem {
 
 export interface CreateApprovalInput {
   approval_type: "leave_request" | "candidate_offer" | "payroll_override" | "policy_exception";
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   approver_role: "owner" | "manager" | "hr_head" | "payroll_admin";
 }
 
@@ -57,11 +60,13 @@ function buildHeaders(authHeader: string | null): Record<string, string> {
 }
 
 export function useApprovals(statusFilter?: string) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const hydrated = useHydrated();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<ApprovalItem[], Error>({
-    queryKey: ["approvals", orgId, statusFilter],
-    queryFn: async () => {
+    queryKey: queryKeys.approvals.list(scope, statusFilter),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const url = new URL(`${API_BASE_URL}/api/v1/approvals`);
       if (statusFilter && statusFilter !== "all") {
@@ -70,7 +75,7 @@ export function useApprovals(statusFilter?: string) {
 
       const res = await apiRequest<ApprovalItem[]>(
         url.toString(),
-        { headers: buildHeaders(authHeader) },
+        { headers: buildHeaders(authHeader), signal },
         "Failed to fetch approvals"
       );
 
@@ -78,26 +83,30 @@ export function useApprovals(statusFilter?: string) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      throw new Error("OFFLINE: FastAPI backend is currently unreachable.");
+      if (res.error instanceof ApiOfflineError) throw res.error;
+      throw new ApiOfflineError("OFFLINE: FastAPI backend is currently unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn),
+    enabled: hydrated && ready,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: 1,
   });
 }
 
 export function useApprovalDetails(id: string | null) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const hydrated = useHydrated();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<ApprovalItem, Error>({
-    queryKey: ["approval", id, orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.approvals.detail(scope, id),
+    queryFn: async ({ signal }) => {
       if (!id) throw new Error("Approval ID required");
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
 
       const res = await apiRequest<ApprovalItem>(
         `${API_BASE_URL}/api/v1/approvals/${id}`,
-        { headers: buildHeaders(authHeader) },
+        { headers: buildHeaders(authHeader), signal },
         "Failed to fetch approval details"
       );
 
@@ -105,25 +114,29 @@ export function useApprovalDetails(id: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      throw new Error("OFFLINE: FastAPI backend is currently unreachable.");
+      if (res.error instanceof ApiOfflineError) throw res.error;
+      throw new ApiOfflineError("OFFLINE: FastAPI backend is currently unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && !!id,
+    enabled: hydrated && ready && !!id,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: 1,
   });
 }
 
 export function useApprovalRevisions(id: string | null) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const hydrated = useHydrated();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<ApprovalRevisionItem[], Error>({
-    queryKey: ["approval-revisions", id, orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.approvals.revisions(scope, id),
+    queryFn: async ({ signal }) => {
       if (!id) return [];
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
 
       const res = await apiRequest<ApprovalRevisionItem[]>(
         `${API_BASE_URL}/api/v1/approvals/${id}/revisions`,
-        { headers: buildHeaders(authHeader) },
+        { headers: buildHeaders(authHeader), signal },
         "Failed to fetch revisions"
       );
 
@@ -131,9 +144,11 @@ export function useApprovalRevisions(id: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      throw new Error("OFFLINE: FastAPI backend is currently unreachable.");
+      if (res.error instanceof ApiOfflineError) throw res.error;
+      throw new ApiOfflineError("OFFLINE: FastAPI backend is currently unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && !!id,
+    enabled: hydrated && ready && !!id,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: 1,
   });
 }
@@ -162,9 +177,9 @@ export function useApproveMutation() {
       throw new Error("FastAPI backend is offline; approval decision could not be recorded.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      queryClient.invalidateQueries({ queryKey: ["approval"] });
-      queryClient.invalidateQueries({ queryKey: ["approval-revisions"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.lists() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.details() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.revisionsAll() });
     },
   });
 }
@@ -193,9 +208,9 @@ export function useRequestChangesMutation() {
       throw new Error("FastAPI backend is offline; change request could not be submitted.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      queryClient.invalidateQueries({ queryKey: ["approval"] });
-      queryClient.invalidateQueries({ queryKey: ["approval-revisions"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.lists() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.details() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.revisionsAll() });
     },
   });
 }
@@ -224,9 +239,9 @@ export function useRejectMutation() {
       throw new Error("FastAPI backend is offline; rejection could not be recorded.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      queryClient.invalidateQueries({ queryKey: ["approval"] });
-      queryClient.invalidateQueries({ queryKey: ["approval-revisions"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.lists() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.details() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.revisionsAll() });
     },
   });
 }
@@ -255,9 +270,9 @@ export function useResubmitMutation() {
       throw new Error("FastAPI backend is offline; resubmission could not be completed.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      queryClient.invalidateQueries({ queryKey: ["approval"] });
-      queryClient.invalidateQueries({ queryKey: ["approval-revisions"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.lists() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.details() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.revisionsAll() });
     },
   });
 }
@@ -283,10 +298,12 @@ export function useCreateApprovalMutation() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      throw new Error("FastAPI backend is offline; approval request could not be created.");
+      throw new ApiOfflineError(
+        "FastAPI backend is offline; approval request could not be created."
+      );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
     },
   });
 }

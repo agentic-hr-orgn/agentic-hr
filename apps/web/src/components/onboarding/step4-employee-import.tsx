@@ -20,7 +20,7 @@ import {
   useDownloadImportTemplate,
   useValidateEmployeeImport,
 } from "@/hooks/use-employee-import";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { useAccess } from "@/hooks/use-access";
 import { EMPLOYEE_IMPORT_RULES } from "@/lib/upload-validation";
 
 interface Step4EmployeeImportProps {
@@ -38,7 +38,7 @@ export function Step4EmployeeImport({
   const tableCaptionId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
   const downloadTemplate = useDownloadImportTemplate();
   const validateImport = useValidateEmployeeImport();
   const downloadErrorReport = useDownloadImportErrorReport();
@@ -49,9 +49,7 @@ export function Step4EmployeeImport({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const userRole = currentUser?.role?.toLowerCase() || "owner";
-  const canManage =
-    userRole === "owner" || userRole === "manager" || currentUser?.is_hr_head === true;
+  const canManage = access.canManageConnectors;
 
   const canCommitBatch =
     Boolean(validationResult) &&

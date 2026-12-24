@@ -6,7 +6,8 @@ import type { OrgChartNode } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useOrgChart } from "@/hooks/use-employees";
 import { isOfflineError } from "@/lib/api-request";
@@ -80,7 +81,7 @@ function OrgTreeNode({
             className="text-left min-w-0 group"
           >
             <span className="block text-xs font-bold text-foreground group-hover:text-primary truncate">
-              {node.full_name}
+              <LangText>{node.full_name}</LangText>
             </span>
             <span className="block text-[11px] text-muted-foreground truncate">
               {node.job_title} • <span className="font-mono">{node.email ?? "—"}</span>
@@ -124,11 +125,11 @@ function OrgTreeNode({
 }
 
 export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
-  const { isStandby } = useBackendStatus();
+  const { isOffline: isBackendOffline } = useBackendStatus();
   const { data, isLoading, error, refetch, isFetching } = useOrgChart(true);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
-  const isOffline = isStandby || isOfflineError(error);
+  const isOffline = isBackendOffline || isOfflineError(error);
   const liveHttpError = error && !isOfflineError(error) ? error.message : null;
 
   const handleToggleCollapse = (id: string) => {
@@ -156,9 +157,8 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
 
   if (isOffline && !data) {
     return (
-      <StandbyBanner
-        title="Organization Chart Unavailable in Standby"
-        message="Connect FastAPI to load the live PostgreSQL organizational hierarchy."
+      <OfflineBanner
+        title="Organization Chart Offline"
         onRetry={() => void refetch()}
         isRetrying={isFetching}
       />

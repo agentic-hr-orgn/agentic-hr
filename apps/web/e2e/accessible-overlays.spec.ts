@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 async function mockOwnerApi(page: import("@playwright/test").Page) {
-  await page.route("**/api/v1/health**", async (route) => {
+  await page.route("**/health**", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",

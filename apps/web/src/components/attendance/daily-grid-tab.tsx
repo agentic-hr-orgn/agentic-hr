@@ -22,7 +22,7 @@ import {
   useUpsertDailyAttendanceGrid,
 } from "@/hooks/use-attendance";
 import { useDepartments } from "@/hooks/use-departments";
-import { getTodayPKTDateString } from "@/lib/format";
+import { useFormatters } from "@/hooks/use-formatters";
 import { countCodePoints, MAX_ATTENDANCE_NOTES_CHARS } from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -46,11 +46,12 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
   const deptSelectId = useId();
   const tableCaptionId = useId();
 
-  // Deterministic SSR initial date synced to current PKT date after mount
+  const { getTodayDateString } = useFormatters();
+  // Deterministic SSR initial date synced to tenant date after mount
   const [targetDate, setTargetDate] = useState("2026-11-22");
   useEffect(() => {
-    setTargetDate(getTodayPKTDateString());
-  }, []);
+    setTargetDate(getTodayDateString());
+  }, [getTodayDateString]);
 
   const [departmentId, setDepartmentId] = useState("");
   const [statusDrafts, setStatusDrafts] = useState<Record<string, AttendanceStatusOption>>({});

@@ -25,14 +25,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useEmployees } from "@/hooks/use-employees";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useMyTickets, useStaffTicketQueue, useTicketRules } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 
 type HelpdeskTabId = "my-tickets" | "staff-queue" | "assignment-rules";
 
@@ -51,8 +52,9 @@ function HelpdeskWorkspaceContent() {
   const canHandleTickets = hydrated && canAccessStaffQueue(currentUser);
   const canManageRules = hydrated && canManageTicketRules(currentUser);
 
+  const { formatDateTime } = useFormatters();
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -117,7 +119,7 @@ function HelpdeskWorkspaceContent() {
 
   const isOffline =
     hydrated &&
-    (isBackendStandby ||
+    (isBackendOffline ||
       isOfflineError(userError) ||
       isOfflineError(myTicketsError) ||
       isOfflineError(queueError) ||
@@ -222,7 +224,7 @@ function HelpdeskWorkspaceContent() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Helpdesk ticket operations and SLA rules require an active backend connection."
           onRetry={() => {
             refetchHealth();
@@ -375,10 +377,10 @@ function HelpdeskWorkspaceContent() {
                                   dir="auto"
                                   className="text-xs font-bold text-foreground truncate"
                                 >
-                                  {ticket.subject}
+                                  <LangText as="span">{ticket.subject}</LangText>
                                 </p>
                                 <p className="text-[11px] text-muted-foreground">
-                                  SLA Due: {formatPKT(ticket.sla_due_at)}
+                                  SLA Due: {formatDateTime(ticket.sla_due_at)}
                                 </p>
                               </div>
 

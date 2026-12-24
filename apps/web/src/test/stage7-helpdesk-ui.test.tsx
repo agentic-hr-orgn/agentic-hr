@@ -123,7 +123,7 @@ describe("Stage 7 Prompt 7 — /helpdesk Workspace & Ticketing UI", () => {
     vi.mocked(backendStatusHook.useBackendStatus).mockReturnValue({
       status: "online",
       isOnline: true,
-      isStandby: false,
+      isOffline: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
@@ -584,7 +584,7 @@ describe("Stage 7 Prompt 7 — /helpdesk Workspace & Ticketing UI", () => {
     });
   });
 
-  it("shows StandbyBanner strictly on ApiOfflineError and renders ApiHttpError in role=alert", () => {
+  it("shows OfflineBanner strictly on ApiOfflineError and renders ApiHttpError in role=alert", () => {
     vi.mocked(ticketsHook.useMyTickets).mockReturnValue({
       data: [],
       isLoading: false,
@@ -595,7 +595,7 @@ describe("Stage 7 Prompt 7 — /helpdesk Workspace & Ticketing UI", () => {
 
     const { rerender } = render(<HelpdeskPage />);
     expect(screen.getByRole("alert")).toHaveTextContent("Live Helpdesk conflict error");
-    expect(screen.queryByText(/FastAPI Backend in Standby Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend Offline/i)).not.toBeInTheDocument();
 
     vi.mocked(ticketsHook.useMyTickets).mockReturnValue({
       data: [],
@@ -606,6 +606,6 @@ describe("Stage 7 Prompt 7 — /helpdesk Workspace & Ticketing UI", () => {
     } as unknown as ReturnType<typeof ticketsHook.useMyTickets>);
 
     rerender(<HelpdeskPage />);
-    expect(screen.getByText(/FastAPI Backend in Standby Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Backend Offline/i)).toBeInTheDocument();
   });
 });

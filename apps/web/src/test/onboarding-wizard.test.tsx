@@ -16,7 +16,18 @@ import { ApiHttpError } from "@/lib/api-request";
 import type { ConnectorResponse, OnboardingState, ReadinessChecklist } from "@agentic-hr/contracts";
 
 vi.mock("@/hooks/use-backend-status");
-vi.mock("@/hooks/use-connectors");
+vi.mock("@/hooks/use-connectors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-connectors")>();
+  return {
+    ...actual,
+    useConnectors: vi.fn(),
+    useToggleReadOnly: vi.fn(),
+    useRefreshConnector: vi.fn(),
+    useRevokeConnector: vi.fn(),
+    useReconnectConnector: vi.fn(),
+    useGoogleAuthorize: vi.fn(),
+  };
+});
 vi.mock("@/hooks/use-current-user");
 vi.mock("@/hooks/use-departments");
 vi.mock("@/hooks/use-employee-import");
@@ -29,7 +40,7 @@ const BASE_CONNECTOR: ConnectorResponse = {
   id: "conn-01",
   tenant_id: "tenant-01",
   provider: "google",
-  account_email: "agentic.hr.test.ubaid.owner@gmail.com",
+  account_email: "owner@acme-tech.example",
   scopes: [
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/drive.file",
@@ -88,7 +99,7 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -108,6 +119,8 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
         is_hr_head: true,
         is_payroll_admin: true,
         permissions: ["all"],
+        tenant_timezone: "Asia/Karachi",
+        ui_locale: "en",
       },
       isLoading: false,
       error: null,
@@ -131,6 +144,10 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
       mutate: vi.fn(),
       isPending: false,
     } as any);
+    vi.spyOn(connectorsHook, "useGoogleAuthorize").mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof connectorsHook.useGoogleAuthorize>);
 
     vi.spyOn(policiesHook, "usePolicies").mockReturnValue({
       data: [],
@@ -474,7 +491,7 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
         idempotencyKey: expect.stringMatching(/^onboarding-launch-/),
       });
       expect(screen.getByText(/Workspace is Live/i)).toBeInTheDocument();
-      expect(screen.getByText(/10:00 PKT/i)).toBeInTheDocument();
+      expect(screen.getByText(/10:00\s+(?:PKT|GMT\+5)/i)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /Open Employee Directory/i })).toHaveAttribute(
         "href",
         "/employees"
@@ -485,27 +502,27 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
   it("shows already-live banner with formatted PKT timestamp and separates Standby from live HTTP errors", () => {
     expect(resolveRouteTitle("/onboarding").title).toBe("Onboarding Wizard");
 
-    // 1. Offline -> renders StandbyBanner cleanly
+    // 1. Offline -> renders OfflineBanner cleanly
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
-      status: "standby",
+      status: "offline",
       health: null,
       isLive: false,
-      isStandby: true,
+      isOffline: true,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
     } as any);
     const { unmount } = render(<OnboardingPage />);
-    expect(screen.getByText(/Onboarding Wizard in Standby Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Onboarding Wizard Offline/i)).toBeInTheDocument();
     unmount();
 
-    // 2. Live HTTP 403 -> renders explicit role="alert" WITHOUT StandbyBanner
+    // 2. Live HTTP 403 -> renders explicit role="alert" WITHOUT OfflineBanner
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -524,7 +541,7 @@ describe("Stage 4 Prompt 6 — Resumable 5-Step Onboarding Wizard UI", () => {
     } as any);
 
     render(<OnboardingPage />);
-    expect(screen.queryByText(/Onboarding Wizard in Standby Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Onboarding Wizard Offline/i)).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Access denied for organization.");
     expect(screen.getByText(/Workspace is Live/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Employee Directory/i })).toHaveAttribute(

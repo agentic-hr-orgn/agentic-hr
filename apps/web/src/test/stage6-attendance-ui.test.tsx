@@ -147,7 +147,7 @@ describe("Stage 6 Prompt 6 — Attendance Workspace UI", () => {
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -562,7 +562,7 @@ describe("Stage 6 Prompt 6 — Attendance Workspace UI", () => {
     expect(approvalsLink).toHaveAttribute("href", "/approvals");
   });
 
-  it("shows StandbyBanner strictly on offline errors and role=alert on live HTTP errors", () => {
+  it("shows OfflineBanner strictly on offline errors and role=alert on live HTTP errors", () => {
     vi.spyOn(attendanceHook, "useMyTodayAttendance").mockReturnValue({
       data: undefined,
       isLoading: false,

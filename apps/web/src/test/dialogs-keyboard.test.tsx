@@ -51,7 +51,7 @@ function setupSharedMocks(opts: { pending?: boolean } = {}) {
   } as unknown as ReturnType<typeof currentUserHook.useCurrentUser>);
 
   vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
-    isStandby: false,
+    isOffline: false,
     isFetching: false,
     refetch: vi.fn(),
   } as unknown as ReturnType<typeof backendStatusHook.useBackendStatus>);

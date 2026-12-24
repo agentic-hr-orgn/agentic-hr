@@ -9,9 +9,11 @@ import {
   apiDownloadBlob,
   apiRequest,
   triggerBrowserBlobDownload,
+  UPLOAD_DOWNLOAD_TIMEOUT_MS,
 } from "@/lib/api-request";
 import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys } from "@/lib/query-keys";
 
 export { triggerBrowserBlobDownload };
 
@@ -35,7 +37,8 @@ export function useDownloadImportTemplate() {
       const res = await apiDownloadBlob(
         `${API_BASE_URL}/api/v1/employees/import/template`,
         { headers: buildAuthHeaders(authHeader, false) },
-        "Failed to download Excel template"
+        "Failed to download Excel template",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") {
@@ -69,7 +72,8 @@ export function useValidateEmployeeImport() {
           headers: buildAuthHeaders(authHeader, false),
           body: formData,
         },
-        "Failed to validate employee spreadsheet"
+        "Failed to validate employee spreadsheet",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") return res.data;
@@ -92,7 +96,8 @@ export function useDownloadImportErrorReport() {
       const res = await apiDownloadBlob(
         `${API_BASE_URL}/api/v1/employees/import/${batchId}/error-report`,
         { headers: buildAuthHeaders(authHeader, false) },
-        "Failed to download Excel error report"
+        "Failed to download Excel error report",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") {
@@ -136,8 +141,8 @@ export function useCommitEmployeeImport() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["onboarding", "readiness"] });
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.readinessAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all() });
     },
   });
 }

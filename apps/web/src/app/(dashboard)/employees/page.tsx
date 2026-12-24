@@ -21,17 +21,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { LangText } from "@/components/ui/lang-text";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { AddEmployeeModal } from "@/components/employees/add-employee-modal";
 import { EmployeeProfileDrawer } from "@/components/employees/employee-profile-drawer";
 import { OrgChartView } from "@/components/employees/org-chart-view";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDepartments } from "@/hooks/use-departments";
 import { useEmployees } from "@/hooks/use-employees";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKTTime } from "@/lib/format";
 
 const PAGE_SIZE = 15;
 
@@ -43,9 +44,10 @@ export default function EmployeesPage() {
   const tableCaptionId = useId();
 
   const hydrated = useHydrated();
-  const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
+  const { formatTime } = useFormatters();
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     useFakeIntegrations,
     refetch: refetchHealth,
   } = useBackendStatus();
@@ -76,29 +78,22 @@ export default function EmployeesPage() {
   const effectiveIsFetching = hydrated ? isFetching : false;
 
   const lastReloadedAt =
-    manualReloadedAt || (hydrated && dataUpdatedAt ? formatPKTTime(new Date(dataUpdatedAt)) : null);
+    manualReloadedAt || (hydrated && dataUpdatedAt ? formatTime(new Date(dataUpdatedAt)) : null);
 
   const employees = hydrated ? (data?.items ?? []) : [];
   const total = hydrated ? (data?.total ?? 0) : 0;
   const totalPages = Math.max(1, hydrated ? (data?.total_pages ?? 1) : 1);
 
-  const isOffline = hydrated && (isBackendStandby || isOfflineError(error));
+  const isOffline = hydrated && (isBackendOffline || isOfflineError(error));
   const liveHttpError = hydrated && error && !isOfflineError(error) ? error.message : null;
 
-  const userRole = hydrated ? currentUser?.role?.toLowerCase() || "employee" : "employee";
-  const canManage =
-    hydrated &&
-    (userRole === "owner" || userRole === "manager" || currentUser?.is_hr_head === true);
-  const canEditSensitive =
-    hydrated &&
-    (userRole === "owner" ||
-      currentUser?.is_hr_head === true ||
-      currentUser?.is_payroll_admin === true);
+  const canManage = hydrated && access.canManageConnectors;
+  const canEditSensitive = hydrated && (access.isHrAdmin || access.isPayrollAdmin);
 
   const handleReload = async () => {
     refetchHealth();
     await refetch();
-    setManualReloadedAt(formatPKTTime(new Date()));
+    setManualReloadedAt(formatTime(new Date()));
   };
 
   return (
@@ -129,16 +124,15 @@ export default function EmployeesPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="primary">Postgres Authoritative</Badge>
           <Badge variant={isOffline ? "warning" : "success"}>
-            {isOffline ? "Standby Sample" : "Live Feed"}
+            {isOffline ? "Offline" : "Live Feed"}
           </Badge>
         </div>
       </div>
 
-      {/* StandbyBanner ONLY when genuinely offline */}
+      {/* OfflineBanner ONLY when genuinely offline */}
       {isOffline && (
-        <StandbyBanner
-          title="Directory in Standby Mode"
-          message="FastAPI backend is currently unreachable. Live PostgreSQL directory records, encrypted profiles, and document vaults will load when connected."
+        <OfflineBanner
+          title="Directory Offline"
           onRetry={() => void handleReload()}
           isRetrying={effectiveIsFetching}
         />
@@ -430,7 +424,7 @@ export default function EmployeesPage() {
                               }}
                               className="text-left hover:text-primary hover:underline"
                             >
-                              {emp.full_name}
+                              <LangText>{emp.full_name}</LangText>
                             </button>
                           </th>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">

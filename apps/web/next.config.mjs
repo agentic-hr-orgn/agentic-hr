@@ -34,6 +34,19 @@ const nextConfig = {
       },
     ];
   },
+  async rewrites() {
+    if (process.env.NEXT_PUBLIC_FEATURE_RECRUITMENT === "true") {
+      return { beforeFiles: [] };
+    }
+    return {
+      beforeFiles: [
+        { source: "/candidates", destination: "/__feature-disabled-404" },
+        { source: "/candidates/:path*", destination: "/__feature-disabled-404" },
+        { source: "/assessments", destination: "/__feature-disabled-404" },
+        { source: "/assessments/:path*", destination: "/__feature-disabled-404" },
+      ],
+    };
+  },
   env: {
     NEXT_PUBLIC_API_URL: effectiveApiUrl,
     NEXT_PUBLIC_E2E_MOCK_AUTH: process.env.NEXT_PUBLIC_E2E_MOCK_AUTH === "true" ? "true" : "false",

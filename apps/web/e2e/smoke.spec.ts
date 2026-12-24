@@ -1,6 +1,51 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-test.describe("Frontend Smoke & Authentication Tests", () => {
+async function mockOwnerAuth(page: Page) {
+  await page.route("**/health**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "healthy",
+        database_connected: true,
+        environment: "test",
+        use_fake_integrations: true,
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/auth/me**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        user_id: "u-owner",
+        clerk_user_id: "clerk-owner",
+        email: "owner@acme-tech.example",
+        name: "Acme Owner",
+        tenant_id: "t-acme",
+        clerk_org_id: "org_acme_example",
+        tenant_name: "Acme Tech Solutions",
+        role: "owner",
+        is_hr_head: true,
+        is_payroll_admin: true,
+        permissions: ["owner"],
+        tenant_timezone: "Asia/Karachi",
+        ui_locale: "en",
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/notifications**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], unread_count: 0 }),
+    });
+  });
+}
+
+test.describe("Frontend Smoke, Truthful States & Feature-Flagged Recruitment Tests", () => {
   test("unauthenticated visitors are redirected to sign-in page", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/.*\/sign-in/);
@@ -16,76 +61,131 @@ test.describe("Frontend Smoke & Authentication Tests", () => {
     ).toBeVisible();
   });
 
-  test("authenticated dashboard loads with brand, hero section, and navigation", async ({
+  test("authenticated dashboard shows truthful offline state when backend is unreachable", async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
     await page.goto("/");
     await expect(page).toHaveTitle(/Agentic HR Core/i);
     await expect(page.getByRole("heading", { name: /Agentic HR Core Platform/i })).toBeVisible();
-    await expect(page.getByText("USE_FAKE_INTEGRATIONS=true")).toBeVisible();
+    await expect(page.getByText(/Unavailable \(Offline\)/i)).toBeVisible();
+    await expect(page.getByText(/Synthetic Dataset/i)).toHaveCount(0);
+    await expect(page.getByText("6 Policies")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Send Test Email/i })).toBeDisabled();
   });
 
-  test("navigation links navigate to placeholder routes", async ({ page }) => {
-    await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
-    await page.goto("/");
-    await page.click('a[href="/candidates"]');
-    await expect(page).toHaveURL(/.*\/candidates/);
-    await expect(page.getByRole("heading", { name: /Candidate Pipeline/i })).toBeVisible();
-  });
-
-  test("settings page renders Google Workspace connector card, status badge, and controls", async ({
+  test("recruitment routes are omitted from navigation and return 404 by default", async ({
     page,
   }) => {
-    page.on("pageerror", (err) => console.log("BROWSER ERROR:", err));
-    page.on("console", (msg) => {
-      if (msg.type() === "error") console.log("BROWSER CONSOLE ERROR:", msg.text());
-    });
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
+    await page.goto("/");
+    await expect(page.locator('a[href="/candidates"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/assessments"]')).toHaveCount(0);
+
+    const candResp = await page.goto("/candidates");
+    expect(candResp?.status()).toBe(404);
+    await expect(page.getByText(/404 Not Found/i)).toBeVisible();
+    const assessResp = await page.goto("/assessments");
+    expect(assessResp?.status()).toBe(404);
+    await expect(page.getByText(/404 Not Found/i)).toBeVisible();
+  });
+
+  test("settings page renders truthful offline, not_connected, needs_reconnect, and connected states", async ({
+    page,
+  }, testInfo) => {
+    await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
+
+    // 1. Offline state (backend unreachable)
     await page.goto("/settings");
     await expect(
       page.getByRole("heading", { name: /Platform Settings & Connectors/i })
     ).toBeVisible();
-    await expect(page.getByText("Google Workspace Connector (ADR 006)")).toBeVisible();
-    await expect(page.getByText("agentic.hr.test.ubaid.owner@gmail.com")).toBeVisible();
-    await expect(page.getByText("gmail.send")).toBeVisible();
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-
-    const switchBtn = page.getByRole("switch", { name: "Toggle Read-Only Mode" });
-    await expect(switchBtn).toBeVisible();
-    await expect(switchBtn).toHaveAttribute("data-hydrated", "true");
-    await expect(switchBtn).toHaveAttribute("aria-checked", "false");
-
-    // 1. Toggle Read-Only Mode ON
-    await switchBtn.click();
-    await expect(switchBtn).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByText("Read-Only Active", { exact: false })).toBeVisible();
-    await expect(page.getByText("Read-Only Mode is active", { exact: false })).toBeVisible();
-
-    // 2. Toggle Read-Only Mode OFF
-    await switchBtn.click();
-    await expect(switchBtn).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByText("Write operations enabled", { exact: false })).toBeVisible();
-
-    // 3. Click Refresh Token
-    const refreshBtn = page.getByRole("button", { name: /Refresh Token/i });
-    await refreshBtn.click();
-    await expect(
-      page.getByText("OAuth access token refreshed successfully (+1h expiry).")
-    ).toBeVisible();
-
-    // 4. Click Disconnect with confirm dialog OK
-    page.once("dialog", async (dialog) => {
-      await dialog.accept();
+    await expect(page.getByText(/Can't reach the server/i).first()).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("s5-p5.3-settings-offline.png"),
+      fullPage: false,
     });
-    const disconnectBtn = page.getByRole("button", { name: /Disconnect/i });
-    await disconnectBtn.click();
-    await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
 
-    // 5. Click Reconnect OAuth to restore Connected status
-    const reconnectBtn = page.getByRole("button", { name: /Reconnect OAuth/i }).first();
-    await reconnectBtn.click();
+    // 2. Not Connected state
+    await mockOwnerAuth(page);
+    await page.route("**/api/v1/connectors**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "[]",
+      });
+    });
+    await page.reload();
+    await expect(page.getByRole("button", { name: /Connect Google Workspace/i })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("s5-p5.3-settings-not-connected.png"),
+      fullPage: false,
+    });
+
+    // 3. Needs Reconnect state
+    await page.unroute("**/api/v1/connectors**");
+    await page.route("**/api/v1/connectors**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "conn-e2e-1",
+            tenant_id: "t-acme",
+            provider: "google",
+            account_email: "owner@acme-tech.example",
+            scopes: ["https://www.googleapis.com/auth/gmail.send"],
+            status: "needs_reconnect",
+            is_read_only: false,
+            jobs_paused: true,
+            error_message: "401 / invalid_grant",
+            created_at: "2026-12-01T10:00:00Z",
+            updated_at: "2026-12-20T10:00:00Z",
+          },
+        ]),
+      });
+    });
+    await page.reload();
+    await expect(page.getByText("Needs Reconnect").first()).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("s5-p5.3-settings-needs-reconnect.png"),
+      fullPage: false,
+    });
+
+    // 4. Connected state
+    await page.unroute("**/api/v1/connectors**");
+    await page.route("**/api/v1/connectors**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "conn-e2e-1",
+            tenant_id: "t-acme",
+            provider: "google",
+            account_email: "owner@acme-tech.example",
+            scopes: [
+              "https://www.googleapis.com/auth/gmail.send",
+              "https://www.googleapis.com/auth/drive.file",
+              "https://www.googleapis.com/auth/calendar.events",
+            ],
+            status: "connected",
+            is_read_only: false,
+            jobs_paused: false,
+            error_message: null,
+            created_at: "2026-12-01T10:00:00Z",
+            updated_at: "2026-12-20T10:00:00Z",
+          },
+        ]),
+      });
+    });
+    await page.reload();
+    await expect(page.getByText("owner@acme-tech.example")).toBeVisible();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("s5-p5.3-settings-connected.png"),
+      fullPage: false,
+    });
   });
 
   test("directory route permanently redirects to /employees and core pages load without console or hydration errors", async ({
@@ -96,7 +196,6 @@ test.describe("Frontend Smoke & Authentication Tests", () => {
     page.on("console", (msg) => {
       if (msg.type() === "error") {
         const text = msg.text();
-        // Ignore expected external/offline network errors when running standalone Playwright smoke
         if (
           !text.includes("ERR_CONNECTION_REFUSED") &&
           !text.includes("Failed to load resource") &&
@@ -109,14 +208,12 @@ test.describe("Frontend Smoke & Authentication Tests", () => {
 
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
 
-    // Verify /directory -> /employees redirect
     await page.goto("/directory");
     await expect(page).toHaveURL(/.*\/employees/);
     await expect(
       page.getByRole("heading", { name: /Employee Directory & Sheets Synchronization/i })
     ).toBeVisible();
 
-    // Verify /approvals loads cleanly with proper header title
     await page.goto("/approvals");
     await expect(page.getByRole("heading", { name: "Approvals Inbox" }).first()).toBeVisible();
 
