@@ -20,6 +20,8 @@ import * as currentUserHook from "@/hooks/use-current-user";
 import * as departmentsHook from "@/hooks/use-departments";
 import * as employeesHook from "@/hooks/use-employees";
 import * as leaveHook from "@/hooks/use-leave";
+import * as sheetsHook from "@/hooks/use-sheets-registry";
+import * as securityHook from "@/hooks/use-tenant-security";
 import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
 import { useConnectorStore } from "@/stores/connector-store";
 import { useToastStore } from "@/stores/toast-store";
@@ -30,6 +32,8 @@ vi.mock("@/hooks/use-current-user");
 vi.mock("@/hooks/use-departments");
 vi.mock("@/hooks/use-employees");
 vi.mock("@/hooks/use-leave");
+vi.mock("@/hooks/use-sheets-registry");
+vi.mock("@/hooks/use-tenant-security");
 
 const BASE_WORK_WEEK: WorkWeekResponse = {
   id: "ww-1",
@@ -157,6 +161,38 @@ describe("Stage 6 Prompt 5 — Leave Workspace, AI Intake, Settings & Step 3 UI"
       useToastStore.getState().clearToasts();
       useConnectorStore.getState().reset();
     });
+
+    vi.spyOn(sheetsHook, "useTenantSpreadsheets").mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof sheetsHook.useTenantSpreadsheets>);
+    vi.spyOn(sheetsHook, "useProvisionSpreadsheets").mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof sheetsHook.useProvisionSpreadsheets>);
+    vi.spyOn(securityHook, "useTenantSecuritySettings").mockReturnValue({
+      data: {
+        tenant_id: "t-acme",
+        maker_checker_enforced: true,
+        updated_by: "u-owner",
+        updated_at: "2026-11-20T09:00:00Z",
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof securityHook.useTenantSecuritySettings>);
+    vi.spyOn(securityHook, "useUpdateTenantSecuritySettings").mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof securityHook.useUpdateTenantSecuritySettings>);
+    vi.spyOn(leaveHook, "useRetryLeaveCalendarSync").mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof leaveHook.useRetryLeaveCalendarSync>);
 
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
       status: "live",

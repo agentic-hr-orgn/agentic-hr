@@ -5,6 +5,8 @@ import SettingsPage from "@/app/(dashboard)/settings/page";
 import * as backendStatusHook from "@/hooks/use-backend-status";
 import * as connectorsHook from "@/hooks/use-connectors";
 import * as currentUserHook from "@/hooks/use-current-user";
+import * as sheetsHook from "@/hooks/use-sheets-registry";
+import * as securityHook from "@/hooks/use-tenant-security";
 import { useConnectorStore } from "@/stores/connector-store";
 import type { ConnectorResponse } from "@agentic-hr/contracts";
 
@@ -22,6 +24,8 @@ vi.mock("@/hooks/use-connectors", async (importOriginal) => {
   };
 });
 vi.mock("@/hooks/use-current-user");
+vi.mock("@/hooks/use-tenant-security");
+vi.mock("@/hooks/use-sheets-registry");
 
 type BackendStatusReturn = ReturnType<typeof backendStatusHook.useBackendStatus>;
 type CurrentUserReturn = ReturnType<typeof currentUserHook.useCurrentUser>;
@@ -31,6 +35,10 @@ type RefreshReturn = ReturnType<typeof connectorsHook.useRefreshConnector>;
 type RevokeReturn = ReturnType<typeof connectorsHook.useRevokeConnector>;
 type ReconnectReturn = ReturnType<typeof connectorsHook.useReconnectConnector>;
 type AuthorizeReturn = ReturnType<typeof connectorsHook.useGoogleAuthorize>;
+type SheetsReturn = ReturnType<typeof sheetsHook.useTenantSpreadsheets>;
+type ProvisionReturn = ReturnType<typeof sheetsHook.useProvisionSpreadsheets>;
+type SecurityReturn = ReturnType<typeof securityHook.useTenantSecuritySettings>;
+type UpdateSecurityReturn = ReturnType<typeof securityHook.useUpdateTenantSecuritySettings>;
 
 describe("SettingsPage - Connector Subsystem UI (Truthful States)", () => {
   const mockToggleMutate = vi.fn();
@@ -124,6 +132,37 @@ describe("SettingsPage - Connector Subsystem UI (Truthful States)", () => {
       mutate: mockAuthorizeMutate,
       isPending: false,
     } as unknown as AuthorizeReturn);
+
+    vi.spyOn(sheetsHook, "useTenantSpreadsheets").mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as SheetsReturn);
+
+    vi.spyOn(sheetsHook, "useProvisionSpreadsheets").mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    } as unknown as ProvisionReturn);
+
+    vi.spyOn(securityHook, "useTenantSecuritySettings").mockReturnValue({
+      data: {
+        tenant_id: "b4ec4ca5-f07b-4f61-82a9-ab78b8252496",
+        maker_checker_enforced: true,
+        updated_by: "user-1",
+        updated_at: "2026-11-11T10:00:00Z",
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as SecurityReturn);
+
+    vi.spyOn(securityHook, "useUpdateTenantSecuritySettings").mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    } as unknown as UpdateSecurityReturn);
   });
 
   it("renders connected Google Workspace card with account email, scopes, and Connected badge", () => {

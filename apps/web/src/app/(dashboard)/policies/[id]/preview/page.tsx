@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LangText } from "@/components/ui/lang-text";
 import { OfflineBanner } from "@/components/ui/offline-banner";
+import { StatePanel } from "@/components/ui/state-panel";
 import { Textarea } from "@/components/ui/textarea";
 import {
   IngestionStatusBadge,
@@ -50,7 +51,8 @@ import {
   usePublishPolicy,
   useReingestPolicy,
 } from "@/hooks/use-policies";
-import { isOfflineError } from "@/lib/api-request";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { ApiHttpError, isAbortError, isOfflineError } from "@/lib/api-request";
 import {
   countCodePoints,
   MAX_POLICY_CHUNK_TEXT_CHARS,
@@ -117,7 +119,9 @@ function PolicyPreviewContent() {
 
   const isOffline = hydrated && (isBackendOffline || isOfflineError(previewError));
   const liveHttpError =
-    hydrated && previewError && !isOfflineError(previewError) ? previewError.message : null;
+    hydrated && previewError && !isOfflineError(previewError) && !isAbortError(previewError)
+      ? formatApiErrorMessage(previewError, "Failed to load policy preview.")
+      : null;
   const displayedError = actionError || liveHttpError;
 
   const openPageEditor = (page: PolicyPagePreviewItem) => {
@@ -168,7 +172,8 @@ function PolicyPreviewContent() {
         description: `Document re-indexed — status is now '${updated.ingestion_status}'.`,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to save repaired page text.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to save repaired page text.");
       setActionError(message);
       pushToast({ variant: "error", title: "Page repair failed", description: message });
     }
@@ -223,7 +228,8 @@ function PolicyPreviewContent() {
         description: "Updated text normalized and re-embedded cleanly in pgvector.",
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to save chunk edit.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to save chunk edit.");
       setActionError(message);
       pushToast({ variant: "error", title: "Chunk edit failed", description: message });
     }
@@ -245,8 +251,8 @@ function PolicyPreviewContent() {
         actionHref: "/approvals",
       });
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to submit policy for publish approval.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to submit policy for publish approval.");
       setActionError(message);
       pushToast({ variant: "error", title: "Publish request failed", description: message });
     }
@@ -263,7 +269,8 @@ function PolicyPreviewContent() {
         description: `Ingestion status is now '${updated.ingestion_status}'.`,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to trigger re-ingestion.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to trigger re-ingestion.");
       setActionError(message);
       pushToast({ variant: "error", title: "Re-ingest failed", description: message });
     }
@@ -400,23 +407,57 @@ function PolicyPreviewContent() {
 
       {!hydrated || isLoading ? (
         <Card className="border border-border bg-card">
-          <CardContent className="py-12 text-center text-xs text-muted-foreground">
+          <CardContent
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            className="py-12 text-center text-xs text-muted-foreground"
+          >
             Loading extracted policy pages and chunks...
           </CardContent>
         </Card>
       ) : !doc ? (
-        <Card className="border border-border bg-card">
-          <CardContent className="py-10 text-center space-y-3">
-            <p className="text-xs font-semibold text-foreground">
-              Policy document preview is unavailable.
-            </p>
-            <Link href="/policies">
-              <Button variant="outline" size="sm">
-                Return to Policy Library
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
+        isOffline ? (
+          <StatePanel
+            variant="offline"
+            title="Can't load policy preview"
+            actionLabel="Retry"
+            onAction={() => {
+              refetchHealth();
+              refetchPreview();
+            }}
+            actionLoading={isHealthFetching || isPreviewFetching}
+          />
+        ) : previewError ? (
+          (() => {
+            const desc = describeApiError(previewError, "Policy document preview is unavailable.");
+            return (
+              <StatePanel
+                variant="http_error"
+                title={desc.title}
+                description={desc.action ? `${desc.message} ${desc.action}` : desc.message}
+                statusCode={previewError instanceof ApiHttpError ? previewError.status : undefined}
+                errorCode={desc.code ?? undefined}
+                actionLabel="Retry"
+                onAction={() => refetchPreview()}
+                actionLoading={isPreviewFetching}
+              />
+            );
+          })()
+        ) : (
+          <Card className="border border-border bg-card">
+            <CardContent className="py-10 text-center space-y-3">
+              <p className="text-xs font-semibold text-foreground">
+                Policy document preview is unavailable.
+              </p>
+              <Link href="/policies">
+                <Button variant="outline" size="sm">
+                  Return to Policy Library
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        )
       ) : (
         <>
           {/* Document Header & Publish Gate */}
@@ -617,7 +658,7 @@ function PolicyPreviewContent() {
 
                       {page.error_message && (
                         <p className="text-[11px] font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded-small px-2.5 py-1.5">
-                          {page.error_message}
+                          {formatApiErrorMessage(page.error_message, page.error_message)}
                         </p>
                       )}
 
@@ -663,7 +704,7 @@ function PolicyPreviewContent() {
                               />
                             </FieldControl>
                             <div className="flex items-start justify-between gap-2">
-                              <FieldError>{pageError}</FieldError>
+                              <FieldError announce="assertive">{pageError}</FieldError>
                               <CharacterCounter
                                 current={countCodePoints(pageDraftText)}
                                 max={MAX_POLICY_PAGE_TEXT_CHARS}
@@ -837,7 +878,7 @@ function PolicyPreviewContent() {
                                 className="h-8 bg-card px-3 py-1.5 text-xs text-foreground"
                               />
                             </FieldControl>
-                            <FieldError>{chunkSectionError}</FieldError>
+                            <FieldError announce="assertive">{chunkSectionError}</FieldError>
                           </Field>
 
                           <Field controlId={`${chunkTextInputId}-${chunk.id}`} className="gap-1">
@@ -859,7 +900,7 @@ function PolicyPreviewContent() {
                               />
                             </FieldControl>
                             <div className="flex items-start justify-between gap-2">
-                              <FieldError>{chunkTextError}</FieldError>
+                              <FieldError announce="assertive">{chunkTextError}</FieldError>
                               <CharacterCounter
                                 current={countCodePoints(chunkDraftText)}
                                 max={MAX_POLICY_CHUNK_TEXT_CHARS}

@@ -6,12 +6,16 @@ import type { LeaveRequestResponse } from "@agentic-hr/contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  CalendarSyncBadge,
   LeaveStatusBadge,
   PolicyCheckBadge,
+  RetryCalendarSyncDialogButton,
   extractRuleReasons,
   formatDays,
 } from "@/components/leave/leave-status-badges";
 import { useCancelLeaveRequest } from "@/hooks/use-leave";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { useToastStore } from "@/stores/toast-store";
 
 interface MyRequestsTabProps {
@@ -40,7 +44,8 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
         description: `${res.leave_type_name} (${res.start_date} to ${res.end_date}) has been cancelled and balances updated.`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to cancel leave request.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to cancel leave request.");
       pushToast({ variant: "error", title: "Cancellation Failed", description: msg });
     } finally {
       setPendingCancelId(null);
@@ -144,8 +149,10 @@ export function MyRequestsTab({ requests, isLoading, isOffline }: MyRequestsTabP
                         </div>
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <div className="space-y-1">
+                        <div className="flex flex-col items-start gap-1">
                           <LeaveStatusBadge status={req.status} />
+                          <CalendarSyncBadge status={req.calendar_sync} />
+                          <RetryCalendarSyncDialogButton request={req} isOffline={isOffline} />
                           {req.decision_note && (
                             <p className="text-[10px] text-muted-foreground max-w-[180px] truncate">
                               Note: {req.decision_note}

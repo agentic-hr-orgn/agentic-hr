@@ -38,6 +38,8 @@ import {
   useWorkWeek,
 } from "@/hooks/use-leave";
 import { mapErrorToForm, parseDecimal } from "@/lib/form-utils";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import {
   countCodePoints,
   MAX_HOLIDAY_NAME_CHARS,
@@ -476,7 +478,8 @@ export function LeaveAttendanceConfigPanel({
       });
       setLocalSuccess(`Updated '${lt.name}' allowance to ${nextDays} day(s).`);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update leave type.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to update leave type.");
       setLocalError(msg);
     }
   };
@@ -526,11 +529,16 @@ export function LeaveAttendanceConfigPanel({
       });
       setLocalSuccess(`Created leave type '${created.name}'.`);
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, LEAVE_TYPE_FIELDS, "Failed to create leave type.");
       for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
         leaveTypeForm.setError(field as keyof AddLeaveTypeFormValues, { message: msg });
       }
-      setLtServerErrors(mapped.formErrors);
+      const desc = describeApiError(err, "Failed to create leave type.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      setLtServerErrors(
+        desc.code === "ZERO_ALLOWANCE_NOT_CONFIRMED" ? [formatted] : mapped.formErrors
+      );
       setLtSubmitAttempt((c) => c + 1);
     }
   };

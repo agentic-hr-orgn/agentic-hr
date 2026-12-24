@@ -9,12 +9,16 @@ import { CharacterCounter } from "@/components/ui/character-counter";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
+  CalendarSyncBadge,
   LeaveStatusBadge,
   PolicyCheckBadge,
+  RetryCalendarSyncDialogButton,
   extractRuleReasons,
   formatDays,
 } from "@/components/leave/leave-status-badges";
 import { useDecideLeaveRequest } from "@/hooks/use-leave";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { countCodePoints, MAX_LEAVE_DECISION_NOTE_CHARS } from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -56,7 +60,8 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
         description: `${updated.employee_name}'s ${updated.leave_type_name} (${updated.start_date}) is now '${updated.status}'.`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to record decision.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to record decision.");
       pushToast({ variant: "error", title: "Decision Failed", description: msg });
     } finally {
       setPendingId(null);
@@ -117,6 +122,8 @@ export function ManagerInboxTab({ requests, isLoading, isOffline }: ManagerInbox
                         )}
                         <LeaveStatusBadge status={req.status} />
                         <PolicyCheckBadge status={req.policy_check_status} />
+                        <CalendarSyncBadge status={req.calendar_sync} />
+                        <RetryCalendarSyncDialogButton request={req} isOffline={isOffline} />
                       </div>
                       <p className="text-xs text-foreground font-semibold">
                         {req.leave_type_name} &bull; {req.start_date} to {req.end_date} (

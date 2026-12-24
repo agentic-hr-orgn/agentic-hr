@@ -7,8 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import {
+  CalendarSyncBadge,
   LeaveStatusBadge,
   PolicyCheckBadge,
+  RetryCalendarSyncDialogButton,
   formatDays,
 } from "@/components/leave/leave-status-badges";
 import { useLeaveOverview } from "@/hooks/use-leave";
@@ -187,7 +189,11 @@ export function HrOverviewTab({ canManage, isOffline }: HrOverviewTabProps) {
                         <PolicyCheckBadge status={req.policy_check_status} />
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <LeaveStatusBadge status={req.status} />
+                        <div className="flex flex-col items-start gap-1.5">
+                          <LeaveStatusBadge status={req.status} />
+                          <CalendarSyncBadge status={req.calendar_sync} />
+                          <RetryCalendarSyncDialogButton request={req} isOffline={isOffline} />
+                        </div>
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
                         {req.hr_exception_approval_id ? (

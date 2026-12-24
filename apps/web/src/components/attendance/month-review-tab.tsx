@@ -14,6 +14,8 @@ import {
   useMonthAttendanceReview,
 } from "@/hooks/use-attendance";
 import { useFormatters } from "@/hooks/use-formatters";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { useToastStore } from "@/stores/toast-store";
 
 interface MonthReviewTabProps {
@@ -59,9 +61,14 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
         description: `Filled ${res.total_filled} day(s) (${res.filled_weekend_days} weekends, ${res.filled_holiday_days} holidays, ${res.filled_leave_days} leave days).`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Auto-fill failed.";
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Auto-fill failed.");
+      const msg =
+        desc.code === "ATTENDANCE_MONTH_LOCKED"
+          ? `${desc.message.includes(yearMonth) ? desc.message : `Attendance for ${yearMonth} is locked for payroll and cannot be edited directly.`} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Auto-fill failed.");
       setActionError(msg);
-      pushToast({ variant: "error", title: "Auto-Fill Failed", description: msg });
+      pushToast({ variant: "error", title: desc.title, description: msg });
     }
   };
 
@@ -76,9 +83,14 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
         description: `Payroll lock applied across ${res.employee_count} employee(s) and ${res.record_count} record(s).`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to lock attendance month.";
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to lock attendance month.");
+      const msg =
+        desc.code === "ATTENDANCE_MONTH_LOCKED"
+          ? `${desc.message.includes(yearMonth) ? desc.message : `Attendance for ${yearMonth} is locked for payroll and cannot be edited directly.`} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Failed to lock attendance month.");
       setActionError(msg);
-      pushToast({ variant: "error", title: "Month Lock Refused", description: msg });
+      pushToast({ variant: "error", title: desc.title, description: msg });
     }
   };
 

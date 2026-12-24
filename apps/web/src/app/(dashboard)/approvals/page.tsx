@@ -44,6 +44,8 @@ import {
   MAX_APPROVAL_CHANGES_REASON_CHARS,
   MAX_APPROVAL_DECISION_REASON_CHARS,
 } from "@/lib/limits";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 
 interface RevisionSummaryView {
   id?: string;
@@ -113,7 +115,13 @@ export default function ApprovalsPage() {
       setDecisionMode(null);
       setDecisionReason("");
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to approve request.");
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to approve request.");
+      setActionError(
+        desc.code === "MAKER_CHECKER_VIOLATION"
+          ? `${desc.title}: ${desc.message} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Failed to approve request.")
+      );
     }
   };
 
@@ -132,7 +140,8 @@ export default function ApprovalsPage() {
       setDecisionMode(null);
       setDecisionReason("");
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to request changes.");
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to request changes."));
     }
   };
 
@@ -149,7 +158,8 @@ export default function ApprovalsPage() {
       setDecisionMode(null);
       setDecisionReason("");
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to reject request.");
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to reject request."));
     }
   };
 
@@ -848,6 +858,18 @@ export default function ApprovalsPage() {
 
                       {canDecide(activeApproval) ? (
                         <>
+                          {activeApproval.requester_id === currentUser?.user_id &&
+                            currentUser?.role === "owner" && (
+                              <div className="rounded-small border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-warning">
+                                <strong>Maker-Checker Note:</strong> You submitted this request. If
+                                Maker-Checker enforcement is enabled under{" "}
+                                <Link href="/settings" className="underline font-semibold">
+                                  Settings &rarr; Security
+                                </Link>
+                                , attempting to decide it returns{" "}
+                                <code className="font-mono">MAKER_CHECKER_VIOLATION</code>.
+                              </div>
+                            )}
                           {/* 3 Decision Choice Buttons */}
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <Button

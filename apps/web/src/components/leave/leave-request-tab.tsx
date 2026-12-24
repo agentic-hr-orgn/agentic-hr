@@ -36,6 +36,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { PolicyCheckBadge, formatDays } from "@/components/leave/leave-status-badges";
 import { useLeaveIntake, useSubmitLeaveRequest } from "@/hooks/use-leave";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { mapErrorToForm } from "@/lib/form-utils";
 import {
   countCodePoints,
@@ -208,7 +210,8 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
       setConversationContext(res.extracted ?? {});
       setChatInput("");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to parse leave request.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to parse leave request.");
       setActionError(msg);
       pushToast({ variant: "error", title: "AI Leave Assistant Error", description: msg });
     }
@@ -241,7 +244,8 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
       });
       onSubmitted?.();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to submit leave request.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to submit leave request.");
       setActionError(msg);
       pushToast({ variant: "error", title: "Submission Failed", description: msg });
     }
@@ -278,14 +282,21 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
       });
       onSubmitted?.();
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, LEAVE_REQUEST_FIELDS, "Failed to submit leave request.");
       for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
         form.setError(field as keyof LeaveRequestFormValues, { message: msg });
       }
-      setFormServerErrors(mapped.formErrors);
+      const desc = describeApiError(err, "Failed to submit leave request.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      setFormServerErrors(
+        desc.code === "BALANCE_NOT_INITIALIZED" || desc.code === "CROSS_YEAR_REQUEST_NOT_SUPPORTED"
+          ? [formatted]
+          : mapped.formErrors
+      );
+      setActionError(formatted);
       setFormSubmitAttempt((c) => c + 1);
-      const msg = err instanceof Error ? err.message : "Failed to submit leave request.";
-      pushToast({ variant: "error", title: "Submission Failed", description: msg });
+      pushToast({ variant: "error", title: desc.title, description: formatted });
     }
   };
 
@@ -516,6 +527,12 @@ export function LeaveRequestTab({ leaveTypes, isOffline, onSubmitted }: LeaveReq
                                 <div>
                                   <span className="font-bold uppercase mr-1">[{st}]</span>
                                   <span>{item.message}</span>
+                                  {(item.code === "BALANCE_NOT_INITIALIZED" ||
+                                    item.code === "CROSS_YEAR_REQUEST_NOT_SUPPORTED") && (
+                                    <span className="block mt-0.5 text-[10px] opacity-90">
+                                      {describeApiError(item.code).action}
+                                    </span>
+                                  )}
                                 </div>
                               </li>
                             );

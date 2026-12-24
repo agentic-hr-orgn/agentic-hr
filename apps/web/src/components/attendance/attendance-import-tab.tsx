@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FileField } from "@/components/ui/file-field";
 import { useCommitAttendanceImport, useValidateAttendanceImport } from "@/hooks/use-attendance";
-import { triggerBrowserBlobDownload } from "@/lib/api-request";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError, triggerBrowserBlobDownload } from "@/lib/api-request";
 import { ATTENDANCE_IMPORT_RULES } from "@/lib/upload-validation";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -71,7 +72,8 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
       const result = await validateMutation.mutateAsync(file);
       setValidationResult(result);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to validate attendance Excel file.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to validate attendance Excel file.");
       setErrorMessage(msg);
       pushToast({ variant: "error", title: "Validation Failed", description: msg });
     } finally {
@@ -114,7 +116,8 @@ export function AttendanceImportTab({ canManage, isOffline }: AttendanceImportTa
         description: `Committed ${res.committed_count} row(s) across ${res.year_months.join(", ")} and queued ${res.sheets_queued} Sheets update(s).`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to commit attendance import.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to commit attendance import.");
       setErrorMessage(msg);
       pushToast({ variant: "error", title: "Commit Failed", description: msg });
     }

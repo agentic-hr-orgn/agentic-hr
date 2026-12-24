@@ -16,6 +16,7 @@ import {
   ApiOfflineError,
   apiDownloadBlob,
   apiRequest,
+  isAbortError,
   triggerBrowserBlobDownload,
   UPLOAD_DOWNLOAD_TIMEOUT_MS,
 } from "@/lib/api-request";
@@ -86,7 +87,7 @@ export function useEmployees(params: EmployeeListParams = {}) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && enabled,
@@ -115,7 +116,7 @@ export function useEmployeeProfile(employeeId: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && Boolean(employeeId),
@@ -146,6 +147,7 @@ export function useCreateEmployee() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; employee could not be created."
       );
@@ -153,6 +155,8 @@ export function useCreateEmployee() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.employees.all() });
       queryClient.invalidateQueries({ queryKey: queryKeys.employees.orgChartAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.departments.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.balancesAll() });
       queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.readinessAll() });
     },
   });
@@ -184,7 +188,7 @@ export function useUpdateEmployee() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; employee updates could not be saved."
       );
@@ -196,6 +200,7 @@ export function useUpdateEmployee() {
         queryKey: queryKeys.employees.profile(scope, variables.employeeId),
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.employees.orgChartAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.departments.all() });
     },
   });
 }
@@ -218,7 +223,7 @@ export function useOrgChart(enabled = true) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && enabled,
@@ -247,7 +252,7 @@ export function useEmployeeDocuments(employeeId: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && Boolean(employeeId),
@@ -296,6 +301,7 @@ export function useUploadEmployeeDocument(employeeId: string) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; document upload cannot proceed."
       );
@@ -331,6 +337,7 @@ export function useDownloadEmployeeDocument() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; document could not be downloaded."
       );
@@ -358,6 +365,7 @@ export function useDeleteEmployeeDocument(employeeId: string) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; document could not be deleted."
       );

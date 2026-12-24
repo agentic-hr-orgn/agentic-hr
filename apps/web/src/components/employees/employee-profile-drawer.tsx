@@ -17,7 +17,12 @@ import {
   UploadCloud,
   XCircle,
 } from "lucide-react";
-import type { Department, EmployeeSummary, EmployeeUpdateRequest } from "@agentic-hr/contracts";
+import type {
+  Department,
+  EmployeeProfile,
+  EmployeeSummary,
+  EmployeeUpdateRequest,
+} from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
@@ -39,7 +44,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { StatePanel } from "@/components/ui/state-panel";
+import { useAccess } from "@/hooks/use-access";
+import { type AuthenticatedUserContext, useCurrentUser } from "@/hooks/use-current-user";
 import {
   useDeleteEmployeeDocument,
   useDownloadEmployeeDocument,
@@ -50,7 +57,8 @@ import {
 } from "@/hooks/use-employees";
 import { LangText } from "@/components/ui/lang-text";
 import { useFormatters } from "@/hooks/use-formatters";
-import { isOfflineError } from "@/lib/api-request";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { ApiHttpError, isAbortError, isOfflineError } from "@/lib/api-request";
 import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
 import {
   countCodePoints,
@@ -77,11 +85,43 @@ interface DrawerInnerProps {
   managerOptions: EmployeeSummary[];
 }
 
+/**
+ * Pagination-safe UI affordance helper deciding whether `profile` is a direct report of `currentUser`.
+ * Prefers exact `selfEmp.id` (`emp.user_id === currentUser.user_id`) match inside `managerOptions`,
+ * and falls back to `profile.manager_email === currentUser.email` ONLY when `selfEmp` is absent
+ * from the current paginated slice. Backend RBAC remains strictly authoritative.
+ */
+export function isDirectReportOfActor(
+  profile: EmployeeProfile | null | undefined,
+  currentUser: AuthenticatedUserContext | null | undefined,
+  managerOptions: EmployeeSummary[]
+): boolean {
+  if (!profile || !currentUser || !profile.manager_id) return false;
+  if (profile.user_id && profile.user_id === currentUser.user_id) return false;
+
+  const selfEmp = managerOptions.find((emp) =>
+    Boolean(emp.user_id && emp.user_id === currentUser.user_id)
+  );
+  if (selfEmp) {
+    return profile.id !== selfEmp.id && profile.manager_id === selfEmp.id;
+  }
+
+  const managerRow = managerOptions.find((emp) => emp.id === profile.manager_id);
+  if (managerRow && managerRow.user_id && managerRow.user_id !== currentUser.user_id) {
+    return false;
+  }
+
+  return Boolean(
+    profile.manager_email &&
+    currentUser.email &&
+    profile.manager_email.toLowerCase() === currentUser.email.toLowerCase()
+  );
+}
+
 const editProfileSchema = z.object({
   full_name: z
     .string()
     .trim()
-    .min(1, "Full name is required.")
     .refine(
       (v) => countCodePoints(v) <= MAX_EMPLOYEE_NAME_CHARS,
       `Full name must be at most ${MAX_EMPLOYEE_NAME_CHARS} characters.`
@@ -96,7 +136,6 @@ const editProfileSchema = z.object({
   job_title: z
     .string()
     .trim()
-    .min(1, "Job title is required.")
     .refine(
       (v) => countCodePoints(v) <= MAX_EMPLOYEE_JOB_TITLE_CHARS,
       `Job title must be at most ${MAX_EMPLOYEE_JOB_TITLE_CHARS} characters.`
@@ -226,22 +265,32 @@ function EmployeeProfileDrawerContent({
   useReturnFocus(true);
 
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const tabProfileId = useId();
+  const tabDocsId = useId();
+  const panelProfileId = useId();
+  const panelDocsId = useId();
+  const tabRefs = useRef<Partial<Record<"profile" | "documents", HTMLButtonElement | null>>>({});
   const docFileId = useId();
   const pushToast = useToastStore((s) => s.pushToast);
 
   const { formatDateTime, getDaysUntil } = useFormatters();
   const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
   const {
     data: profile,
     isLoading: isProfileLoading,
+    isFetching: isProfileFetching,
     error: profileError,
+    refetch: refetchProfile,
   } = useEmployeeProfile(employeeId);
   const updateEmployee = useUpdateEmployee();
 
   const {
     data: documents = [],
     isLoading: isDocsLoading,
+    isFetching: isDocsFetching,
     error: docsError,
+    refetch: refetchDocs,
   } = useEmployeeDocuments(employeeId);
   const uploadDoc = useUploadEmployeeDocument(employeeId);
   const downloadDoc = useDownloadEmployeeDocument();
@@ -278,11 +327,36 @@ function EmployeeProfileDrawerContent({
     },
   });
 
+  const isHrAdmin = access.isHrAdmin;
+  const isPayrollAdmin = access.isPayrollAdmin;
+  const isDirectReport =
+    access.role === "manager" &&
+    !isHrAdmin &&
+    isDirectReportOfActor(profile, currentUser, managerOptions);
+  const isSelfProfile = Boolean(
+    profile?.user_id && currentUser?.user_id && profile.user_id === currentUser.user_id
+  );
+  const canViewContactDetails = access.canViewFullDirectory || isSelfProfile;
+
+  const canEditCoreFields = isHrAdmin;
+  const canEditManagerFields = isHrAdmin || isDirectReport;
+  const canEditSensitiveFields =
+    Boolean(profile?.can_edit_sensitive) && (isHrAdmin || isPayrollAdmin);
+  const canEditAnyField = canEditCoreFields || canEditManagerFields || canEditSensitiveFields;
+
+  const canUploadDocs = isHrAdmin || isPayrollAdmin || isDirectReport;
+  const canUploadCnicDoc = isHrAdmin || isPayrollAdmin;
+  const canDeleteDocs = isHrAdmin;
+
+  const defaultDocType: UploadDocFormValues["document_type"] = canUploadCnicDoc
+    ? "cnic"
+    : "contract";
+
   const docForm = useForm<UploadDocFormValues>({
     resolver: zodResolver(uploadDocSchema),
     shouldFocusError: false,
     defaultValues: {
-      document_type: "cnic",
+      document_type: defaultDocType,
       title: "",
       expiry_date: "",
     },
@@ -298,15 +372,48 @@ function EmployeeProfileDrawerContent({
   const isDirty =
     (isEditing && editForm.formState.isDirty) || Boolean(selectedFile) || docForm.formState.isDirty;
 
-  const userRole = currentUser?.role?.toLowerCase() || "employee";
-  const canManageProfile =
-    userRole === "owner" || userRole === "manager" || currentUser?.is_hr_head === true;
-  const canDeleteDocs = userRole === "owner" || currentUser?.is_hr_head === true;
-
+  const isProfileOffline = isOfflineError(profileError);
+  const isDocsOffline = isOfflineError(docsError);
   const liveProfileError =
-    profileError && !isOfflineError(profileError) ? profileError.message : null;
-  const liveDocsError = docsError && !isOfflineError(docsError) ? docsError.message : null;
+    profileError && !isProfileOffline && !isAbortError(profileError)
+      ? formatApiErrorMessage(profileError, "Failed to load employee profile.")
+      : null;
+  const liveDocsError =
+    docsError && !isDocsOffline && !isAbortError(docsError)
+      ? formatApiErrorMessage(docsError, "Failed to load employee documents.")
+      : null;
   const displayedError = bannerError || liveProfileError || liveDocsError;
+
+  const drawerTabs: Array<{
+    id: "profile" | "documents";
+    domId: string;
+    panelId: string;
+    label: string;
+  }> = [
+    { id: "profile", domId: tabProfileId, panelId: panelProfileId, label: "Profile & PII" },
+    {
+      id: "documents",
+      domId: tabDocsId,
+      panelId: panelDocsId,
+      label: `Document Vault (${documents.length})`,
+    },
+  ];
+
+  const handleDrawerTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % drawerTabs.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + drawerTabs.length) % drawerTabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = drawerTabs.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = drawerTabs[nextIdx];
+      if (target) {
+        setActiveTab(target.id);
+        tabRefs.current[target.id]?.focus();
+      }
+    }
+  };
 
   const editSummaryItems: ErrorSummaryItem[] = useMemo(() => {
     const items: ErrorSummaryItem[] = [];
@@ -383,23 +490,43 @@ function EmployeeProfileDrawerContent({
   };
 
   const handleSaveEdit = async (values: EditProfileFormValues) => {
-    if (!profile) return;
+    if (!profile || !canEditAnyField) return;
     setBannerError(null);
     setBannerSuccess(null);
     setEditServerErrors([]);
 
-    const payload: EmployeeUpdateRequest = {
-      full_name: values.full_name,
-      phone: values.phone ? values.phone : null,
-      job_title: values.job_title,
-      department_id: values.department_id || null,
-      manager_id: values.manager_id || null,
-      employment_type: values.employment_type,
-      status: values.status,
-    };
+    // Enforce requiredness only for editable fields (disabled core fields never block Payroll Admin / Manager saves)
+    let hasManualError = false;
+    if (canEditCoreFields && !values.full_name.trim()) {
+      editForm.setError("full_name", { message: "Full name is required." });
+      hasManualError = true;
+    }
+    if (canEditManagerFields && !values.job_title.trim()) {
+      editForm.setError("job_title", { message: "Job title is required." });
+      hasManualError = true;
+    }
+    if (hasManualError) {
+      setEditSubmitAttempt((c) => c + 1);
+      return;
+    }
+
+    // Strict role-scoped partial PATCH payload matching backend RBAC whitelist
+    const payload: EmployeeUpdateRequest = {};
+    if (canEditCoreFields) {
+      payload.full_name = values.full_name;
+      payload.phone = values.phone ? values.phone : null;
+      payload.job_title = values.job_title;
+      payload.department_id = values.department_id || null;
+      payload.manager_id = values.manager_id || null;
+      payload.employment_type = values.employment_type;
+      payload.status = values.status;
+    } else if (isDirectReport) {
+      payload.phone = values.phone ? values.phone : null;
+      payload.job_title = values.job_title;
+    }
 
     // Only send PII keys when caller has edit rights AND explicitly edited non-empty values
-    if (profile.can_edit_sensitive) {
+    if (canEditSensitiveFields) {
       if (editForm.formState.dirtyFields.cnic && values.cnic) {
         payload.cnic = values.cnic;
       }
@@ -418,16 +545,33 @@ function EmployeeProfileDrawerContent({
         description: `${profile.full_name} saved in PostgreSQL & queued for Sheets sync.`,
       });
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, EDIT_FIELD_NAMES, "Failed to update employee profile.");
       for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
         editForm.setError(field as keyof EditProfileFormValues, { message: msg });
       }
-      if (mapped.formErrors.length > 0) {
+      const desc = describeApiError(err, "Failed to update employee profile.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      const knownRbac =
+        desc.code === "NOT_A_DIRECT_REPORT" ||
+        desc.code === "FIELD_EDIT_FORBIDDEN" ||
+        desc.code === "PII_EDIT_FORBIDDEN" ||
+        desc.code === "USER_LINK_FORBIDDEN" ||
+        desc.code === "USER_NOT_IN_TENANT" ||
+        desc.code === "USER_ALREADY_LINKED";
+      if (knownRbac) {
+        setEditServerErrors([formatted]);
+      } else if (mapped.formErrors.length > 0) {
         setEditServerErrors(mapped.formErrors);
+      } else {
+        setEditServerErrors([formatted]);
       }
       setEditSubmitAttempt((c) => c + 1);
-      const msg = err instanceof Error ? err.message : "Failed to update employee profile.";
-      pushToast({ variant: "error", title: "Profile update failed", description: msg });
+      pushToast({
+        variant: "error",
+        title: knownRbac ? desc.title : "Profile update failed",
+        description: formatted,
+      });
     }
   };
 
@@ -439,22 +583,25 @@ function EmployeeProfileDrawerContent({
   };
 
   const handleUploadDocument = async (values: UploadDocFormValues) => {
+    if (!canUploadDocs) return;
     if (!selectedFile) {
       setFileError(fileError || "Please choose a document file (PDF, PNG, JPEG, or DOCX).");
       setDocSubmitAttempt((c) => c + 1);
       return;
     }
+    const safeDocType: UploadDocFormValues["document_type"] =
+      values.document_type === "cnic" && !canUploadCnicDoc ? "contract" : values.document_type;
     setBannerError(null);
     setBannerSuccess(null);
     setDocServerErrors([]);
     try {
       const uploaded = await uploadDoc.mutateAsync({
         file: selectedFile,
-        documentType: values.document_type,
+        documentType: safeDocType,
         title: values.title || undefined,
         expiryDate: values.expiry_date || undefined,
       });
-      docForm.reset({ document_type: "cnic", title: "", expiry_date: "" });
+      docForm.reset({ document_type: defaultDocType, title: "", expiry_date: "" });
       setSelectedFile(null);
       setFileError(null);
       setFileFieldKey((k) => k + 1);
@@ -465,16 +612,30 @@ function EmployeeProfileDrawerContent({
         description: `'${uploaded.title}' stored in ${uploaded.storage_provider} vault.`,
       });
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, DOC_FIELD_NAMES, "Failed to upload document.");
       for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
         docForm.setError(field as keyof UploadDocFormValues, { message: msg });
       }
-      if (mapped.formErrors.length > 0) {
+      const desc = describeApiError(err, "Failed to upload document.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      const knownCode =
+        desc.code === "CNIC_DOCUMENT_RESTRICTED" ||
+        desc.code === "NOT_A_DIRECT_REPORT" ||
+        desc.code === "STORAGE_INTEGRITY_FAILURE";
+      if (knownCode) {
+        setDocServerErrors([formatted]);
+      } else if (mapped.formErrors.length > 0) {
         setDocServerErrors(mapped.formErrors);
+      } else {
+        setDocServerErrors([formatted]);
       }
       setDocSubmitAttempt((c) => c + 1);
-      const msg = err instanceof Error ? err.message : "Failed to upload document.";
-      pushToast({ variant: "error", title: "Document upload failed", description: msg });
+      pushToast({
+        variant: "error",
+        title: knownCode ? desc.title : "Document upload failed",
+        description: formatted,
+      });
     }
   };
 
@@ -483,11 +644,13 @@ function EmployeeProfileDrawerContent({
     try {
       await downloadDoc.mutateAsync({ employeeId, documentId, fileName });
     } catch (err: unknown) {
-      setBannerError(err instanceof Error ? err.message : "Failed to download document.");
+      if (isAbortError(err)) return;
+      setBannerError(formatApiErrorMessage(err, "Failed to download document."));
     }
   };
 
   const handleDeleteDocument = async (documentId: string, title: string) => {
+    if (!canDeleteDocs) return;
     if (
       typeof window !== "undefined" &&
       !window.confirm(`Are you sure you want to delete '${title}'?`)
@@ -505,7 +668,8 @@ function EmployeeProfileDrawerContent({
         description: `Removed '${title}'.`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to delete document.";
+      if (isAbortError(err)) return;
+      const msg = formatApiErrorMessage(err, "Failed to delete document.");
       setBannerError(msg);
       pushToast({ variant: "error", title: "Delete failed", description: msg });
     }
@@ -551,10 +715,21 @@ function EmployeeProfileDrawerContent({
             <SheetTitle className="truncate text-lg font-bold text-foreground">
               <LangText>{profile?.full_name || "Employee Profile"}</LangText>
             </SheetTitle>
-            {profile?.employee_code && (
+            {profile?.employee_code ? (
               <Badge variant="outline" className="font-mono text-[10px]">
                 {profile.employee_code}
               </Badge>
+            ) : (
+              profile &&
+              !canViewContactDetails && (
+                <Badge
+                  variant="outline"
+                  aria-label="Employee code restricted by role"
+                  className="text-[10px]"
+                >
+                  Restricted
+                </Badge>
+              )
             )}
             {profile?.status && (
               <Badge variant={profile.status === "active" ? "success" : "warning"}>
@@ -575,32 +750,32 @@ function EmployeeProfileDrawerContent({
           aria-label="Employee drawer sections"
           className="flex gap-2 border-b border-border bg-card px-6 pt-3 shrink-0"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "profile"}
-            onClick={() => setActiveTab("profile")}
-            className={`border-b-2 px-3 py-2 text-xs font-bold transition-colors ${
-              activeTab === "profile"
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Profile &amp; PII
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "documents"}
-            onClick={() => setActiveTab("documents")}
-            className={`border-b-2 px-3 py-2 text-xs font-bold transition-colors ${
-              activeTab === "documents"
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Document Vault ({documents.length})
-          </button>
+          {drawerTabs.map((tab, idx) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={tab.domId}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={tab.panelId}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleDrawerTabKeyDown(e, idx)}
+                className={`border-b-2 px-3 py-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  selected
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Scrollable Body */}
@@ -650,15 +825,41 @@ function EmployeeProfileDrawerContent({
 
           {/* PROFILE & PII TAB */}
           {activeTab === "profile" && (
-            <>
+            <div role="tabpanel" id={panelProfileId} aria-labelledby={tabProfileId}>
               {isProfileLoading ? (
-                <div className="space-y-3 animate-pulse" aria-busy="true">
+                <div className="space-y-3 animate-pulse" role="status" aria-busy="true">
                   <div className="h-24 rounded-small bg-muted" />
                   <div className="h-32 rounded-small bg-muted" />
                 </div>
+              ) : isProfileOffline && !profile ? (
+                <StatePanel
+                  variant="offline"
+                  title="Can't load employee profile"
+                  actionLabel="Retry"
+                  onAction={() => void refetchProfile()}
+                  actionLoading={isProfileFetching}
+                />
+              ) : profileError && !profile ? (
+                (() => {
+                  const desc = describeApiError(profileError, "Failed to load employee profile.");
+                  return (
+                    <StatePanel
+                      variant="http_error"
+                      title={desc.title}
+                      description={desc.action ? `${desc.message} ${desc.action}` : desc.message}
+                      statusCode={
+                        profileError instanceof ApiHttpError ? profileError.status : undefined
+                      }
+                      errorCode={desc.code ?? undefined}
+                      actionLabel="Retry"
+                      onAction={() => void refetchProfile()}
+                      actionLoading={isProfileFetching}
+                    />
+                  );
+                })()
               ) : profile ? (
                 <div className="space-y-6">
-                  {canManageProfile && !isEditing && (
+                  {canEditAnyField && !isEditing && (
                     <div className="flex justify-end">
                       <Button
                         type="button"
@@ -683,18 +884,34 @@ function EmployeeProfileDrawerContent({
                       >
                         <ErrorSummary items={editSummaryItems} submitAttempt={editSubmitAttempt} />
 
+                        {!canEditCoreFields && isDirectReport && (
+                          <p className="text-[11px] text-muted-foreground rounded-small border border-border bg-card px-3 py-2">
+                            Manager scope: you may update <strong>Phone</strong> and{" "}
+                            <strong>Job Title</strong> for direct reports. Other fields are
+                            read-only.
+                          </p>
+                        )}
+                        {!canEditCoreFields && !isDirectReport && canEditSensitiveFields && (
+                          <p className="text-[11px] text-muted-foreground rounded-small border border-border bg-card px-3 py-2">
+                            Payroll Admin scope: you may update encrypted <strong>CNIC</strong> and{" "}
+                            <strong>Bank Account / IBAN</strong> identifiers only. Core employment
+                            fields are read-only.
+                          </p>
+                        )}
+
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <FormField
                             control={editForm.control}
                             name="full_name"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel required>Full Name</FormLabel>
+                                <FormLabel required={canEditCoreFields}>Full Name</FormLabel>
                                 <FormControl>
                                   <Input
                                     {...field}
                                     type="text"
-                                    required
+                                    disabled={!canEditCoreFields}
+                                    required={canEditCoreFields}
                                     className="h-8 bg-card text-xs"
                                   />
                                 </FormControl>
@@ -709,7 +926,12 @@ function EmployeeProfileDrawerContent({
                               <FormItem>
                                 <FormLabel>Phone</FormLabel>
                                 <FormControl>
-                                  <Input {...field} type="tel" className="h-8 bg-card text-xs" />
+                                  <Input
+                                    {...field}
+                                    type="tel"
+                                    disabled={!canEditManagerFields}
+                                    className="h-8 bg-card text-xs"
+                                  />
                                 </FormControl>
                                 <FormMessage />
                               </FormItem>
@@ -720,12 +942,13 @@ function EmployeeProfileDrawerContent({
                             name="job_title"
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel required>Job Title</FormLabel>
+                                <FormLabel required={canEditManagerFields}>Job Title</FormLabel>
                                 <FormControl>
                                   <Input
                                     {...field}
                                     type="text"
-                                    required
+                                    disabled={!canEditManagerFields}
+                                    required={canEditManagerFields}
                                     className="h-8 bg-card text-xs"
                                   />
                                 </FormControl>
@@ -740,7 +963,11 @@ function EmployeeProfileDrawerContent({
                               <FormItem>
                                 <FormLabel>Department</FormLabel>
                                 <FormControl>
-                                  <Select {...field} className="h-8 bg-card text-xs">
+                                  <Select
+                                    {...field}
+                                    disabled={!canEditCoreFields}
+                                    className="h-8 bg-card text-xs"
+                                  >
                                     <option value="">Unassigned</option>
                                     {departments.map((d) => (
                                       <option key={d.id} value={d.id}>
@@ -760,7 +987,11 @@ function EmployeeProfileDrawerContent({
                               <FormItem>
                                 <FormLabel>Manager</FormLabel>
                                 <FormControl>
-                                  <Select {...field} className="h-8 bg-card text-xs">
+                                  <Select
+                                    {...field}
+                                    disabled={!canEditCoreFields}
+                                    className="h-8 bg-card text-xs"
+                                  >
                                     <option value="">None (Root)</option>
                                     {managerOptions
                                       .filter((m) => m.id !== profile.id)
@@ -782,7 +1013,11 @@ function EmployeeProfileDrawerContent({
                               <FormItem>
                                 <FormLabel>Employment Type</FormLabel>
                                 <FormControl>
-                                  <Select {...field} className="h-8 bg-card text-xs">
+                                  <Select
+                                    {...field}
+                                    disabled={!canEditCoreFields}
+                                    className="h-8 bg-card text-xs"
+                                  >
                                     <option value="full_time">Full Time</option>
                                     <option value="part_time">Part Time</option>
                                     <option value="contract">Contract</option>
@@ -800,7 +1035,11 @@ function EmployeeProfileDrawerContent({
                               <FormItem>
                                 <FormLabel>Status</FormLabel>
                                 <FormControl>
-                                  <Select {...field} className="h-8 bg-card text-xs">
+                                  <Select
+                                    {...field}
+                                    disabled={!canEditCoreFields}
+                                    className="h-8 bg-card text-xs"
+                                  >
                                     <option value="active">Active</option>
                                     <option value="invited">Invited</option>
                                     <option value="on_leave">On Leave</option>
@@ -814,7 +1053,7 @@ function EmployeeProfileDrawerContent({
                           />
                         </div>
 
-                        {profile.can_edit_sensitive && (
+                        {canEditSensitiveFields && (
                           <fieldset className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
                             <legend className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                               Encrypted Sensitive Identifiers
@@ -884,12 +1123,34 @@ function EmployeeProfileDrawerContent({
                       <div>
                         <dt className="text-[11px] text-muted-foreground">Work Email</dt>
                         <dd className="font-mono font-semibold text-foreground">
-                          {profile.email ?? "—"}
+                          {profile.email ??
+                            (!canViewContactDetails ? (
+                              <span
+                                aria-label="Work email restricted by role"
+                                className="font-sans italic font-normal text-muted-foreground"
+                              >
+                                Restricted
+                              </span>
+                            ) : (
+                              "—"
+                            ))}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-[11px] text-muted-foreground">Phone</dt>
-                        <dd className="font-medium text-foreground">{profile.phone || "—"}</dd>
+                        <dd className="font-medium text-foreground">
+                          {profile.phone ||
+                            (!canViewContactDetails ? (
+                              <span
+                                aria-label="Phone number restricted by role"
+                                className="italic font-normal text-muted-foreground"
+                              >
+                                Restricted
+                              </span>
+                            ) : (
+                              "—"
+                            ))}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-[11px] text-muted-foreground">Department</dt>
@@ -912,11 +1173,21 @@ function EmployeeProfileDrawerContent({
                       <div>
                         <dt className="text-[11px] text-muted-foreground">Join Date</dt>
                         <dd className="font-mono font-medium text-foreground">
-                          {profile.join_date ?? "—"}
+                          {profile.join_date ??
+                            (!canViewContactDetails ? (
+                              <span
+                                aria-label="Join date restricted by role"
+                                className="font-sans italic font-normal text-muted-foreground"
+                              >
+                                Restricted
+                              </span>
+                            ) : (
+                              "—"
+                            ))}
                         </dd>
                       </div>
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] text-muted-foreground">Last Updated (PKT)</dt>
+                        <dt className="text-[11px] text-muted-foreground">Last Updated</dt>
                         <dd className="text-[11px] text-muted-foreground">
                           {formatDateTime(profile.updated_at)}
                         </dd>
@@ -939,6 +1210,11 @@ function EmployeeProfileDrawerContent({
                           <button
                             type="button"
                             aria-pressed={isRevealed}
+                            aria-label={
+                              isRevealed
+                                ? "Hide sensitive CNIC and bank account details"
+                                : "Reveal sensitive CNIC and bank account details"
+                            }
                             onClick={() => setIsRevealed((prev) => !prev)}
                             className="inline-flex items-center gap-1.5 rounded-small border border-primary/30 bg-background px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
                           >
@@ -1002,13 +1278,13 @@ function EmployeeProfileDrawerContent({
                   </div>
                 </div>
               ) : null}
-            </>
+            </div>
           )}
 
           {/* DOCUMENT VAULT TAB */}
           {activeTab === "documents" && (
-            <div className="space-y-5">
-              {canManageProfile && (
+            <div role="tabpanel" id={panelDocsId} aria-labelledby={tabDocsId} className="space-y-5">
+              {canUploadDocs && (
                 <Form {...docForm}>
                   <form
                     noValidate
@@ -1027,8 +1303,16 @@ function EmployeeProfileDrawerContent({
                           <FormItem>
                             <FormLabel>Document Type</FormLabel>
                             <FormControl>
-                              <Select {...field} className="h-8 bg-card text-xs">
-                                <option value="cnic">CNIC</option>
+                              <Select
+                                {...field}
+                                value={
+                                  field.value === "cnic" && !canUploadCnicDoc
+                                    ? "contract"
+                                    : field.value
+                                }
+                                className="h-8 bg-card text-xs"
+                              >
+                                {canUploadCnicDoc && <option value="cnic">CNIC</option>}
                                 <option value="contract">Contract</option>
                                 <option value="certificate">Certificate</option>
                                 <option value="other">Other</option>
@@ -1099,10 +1383,34 @@ function EmployeeProfileDrawerContent({
               )}
 
               {isDocsLoading ? (
-                <div className="space-y-2 animate-pulse" aria-busy="true">
+                <div className="space-y-2 animate-pulse" role="status" aria-busy="true">
                   <div className="h-14 rounded-small bg-muted" />
                   <div className="h-14 rounded-small bg-muted" />
                 </div>
+              ) : isDocsOffline && documents.length === 0 ? (
+                <StatePanel
+                  variant="offline"
+                  title="Document vault unavailable"
+                  actionLabel="Retry"
+                  onAction={() => void refetchDocs()}
+                  actionLoading={isDocsFetching}
+                />
+              ) : docsError && documents.length === 0 ? (
+                (() => {
+                  const desc = describeApiError(docsError, "Failed to load employee documents.");
+                  return (
+                    <StatePanel
+                      variant="http_error"
+                      title={desc.title}
+                      description={desc.action ? `${desc.message} ${desc.action}` : desc.message}
+                      statusCode={docsError instanceof ApiHttpError ? docsError.status : undefined}
+                      errorCode={desc.code ?? undefined}
+                      actionLabel="Retry"
+                      onAction={() => void refetchDocs()}
+                      actionLoading={isDocsFetching}
+                    />
+                  );
+                })()
               ) : documents.length === 0 ? (
                 <div className="rounded-small border border-dashed border-border bg-background p-6 text-center text-muted-foreground">
                   No documents uploaded for this employee yet.
@@ -1153,6 +1461,7 @@ function EmployeeProfileDrawerContent({
                             type="button"
                             variant="outline"
                             size="sm"
+                            aria-label={`Download document ${doc.title}`}
                             onClick={() => void handleDownloadDocument(doc.id, doc.file_name)}
                             disabled={downloadDoc.isPending}
                             className="text-xs h-7 px-2.5 inline-flex items-center gap-1"

@@ -27,6 +27,13 @@ export const queryKeys = {
   connectors: {
     all: () => ["connectors"] as const,
     list: (scope: string) => ["connectors", "list", scope] as const,
+    spreadsheetsAll: () => ["connectors", "spreadsheets"] as const,
+    spreadsheets: (scope: string) => ["connectors", "spreadsheets", scope] as const,
+  },
+  settings: {
+    all: () => ["settings"] as const,
+    securityAll: () => ["settings", "security"] as const,
+    security: (scope: string) => ["settings", "security", scope] as const,
   },
   approvals: {
     all: () => ["approvals"] as const,

@@ -35,6 +35,7 @@ import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/fie
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { StatePanel } from "@/components/ui/state-panel";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useAddTicketMessage,
@@ -45,7 +46,8 @@ import {
 } from "@/hooks/use-tickets";
 import { LangText } from "@/components/ui/lang-text";
 import { useFormatters } from "@/hooks/use-formatters";
-import { isOfflineError } from "@/lib/api-request";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError, isOfflineError } from "@/lib/api-request";
 import {
   countCodePoints,
   MAX_TICKET_MESSAGE_CHARS,
@@ -149,9 +151,8 @@ function TicketDetailBody({
         description: `Status: ${STATUS_LABELS[staffStatus]}, Priority: ${PRIORITY_LABELS[staffPriority]}.`,
       });
     } catch (err: unknown) {
-      if (!isOfflineError(err)) {
-        setActionError(err instanceof Error ? err.message : "Failed to update ticket.");
-      }
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to update ticket."));
     }
   };
 
@@ -175,12 +176,17 @@ function TicketDetailBody({
           is_internal: canHandleTickets ? isInternalNote : false,
         },
       });
+      const wasInternal = canHandleTickets && isInternalNote;
       setReplyBody("");
       setIsInternalNote(false);
+      pushToast({
+        variant: "success",
+        title: wasInternal ? "Internal note added" : "Reply posted",
+        description: `Updated thread for ${ticket.ticket_number}.`,
+      });
     } catch (err: unknown) {
-      if (!isOfflineError(err)) {
-        setActionError(err instanceof Error ? err.message : "Failed to post ticket message.");
-      }
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to post ticket message."));
     }
   };
 
@@ -208,9 +214,8 @@ function TicketDetailBody({
         description: `Recorded ${selectedRating}/5 satisfaction score.`,
       });
     } catch (err: unknown) {
-      if (!isOfflineError(err)) {
-        setActionError(err instanceof Error ? err.message : "Failed to submit ticket rating.");
-      }
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to submit ticket rating."));
     }
   };
 
@@ -240,9 +245,8 @@ function TicketDetailBody({
         description: "The ticket is now open again and SLA tracking has resumed.",
       });
     } catch (err: unknown) {
-      if (!isOfflineError(err)) {
-        setActionError(err instanceof Error ? err.message : "Failed to reopen ticket.");
-      }
+      if (isAbortError(err)) return;
+      setActionError(formatApiErrorMessage(err, "Failed to reopen ticket."));
     }
   };
 
@@ -666,7 +670,9 @@ export function TicketDetailDrawer({
   const {
     data: ticket,
     isLoading,
+    isFetching,
     error,
+    refetch,
   } = useTicketDetail(ticketId, {
     enabled: Boolean(ticketId),
   });
@@ -709,16 +715,28 @@ export function TicketDetailDrawer({
 
       <CardContent className="pt-4">
         {isLoading ? (
-          <p className="py-8 text-center text-xs text-muted-foreground">
+          <p
+            role="status"
+            aria-live="polite"
+            className="py-8 text-center text-xs text-muted-foreground"
+          >
             Loading ticket details...
           </p>
-        ) : error && !isOfflineError(error) ? (
+        ) : error && isOfflineError(error) ? (
+          <StatePanel
+            variant="offline"
+            title="Can't load ticket details"
+            actionLabel="Retry"
+            onAction={() => void refetch()}
+            actionLoading={isFetching}
+          />
+        ) : error && !isAbortError(error) ? (
           <div
             role="alert"
             className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
-            <span>{error.message}</span>
+            <span>{formatApiErrorMessage(error, "Failed to load ticket details.")}</span>
           </div>
         ) : !ticket ? (
           <p className="py-8 text-center text-xs text-muted-foreground">Ticket not found.</p>
