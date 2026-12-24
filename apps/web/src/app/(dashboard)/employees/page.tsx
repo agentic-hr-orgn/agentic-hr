@@ -18,6 +18,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { StandbyBanner } from "@/components/ui/standby-banner";
 import { AddEmployeeModal } from "@/components/employees/add-employee-modal";
 import { EmployeeProfileDrawer } from "@/components/employees/employee-profile-drawer";
@@ -267,106 +270,103 @@ export default function EmployeesPage() {
             </CardDescription>
 
             {/* Filters Bar (resets page to 1 on any filter update) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <label
-                  htmlFor={searchInputId}
-                  className="block text-[11px] font-semibold text-muted-foreground"
-                >
-                  Search Directory
-                </label>
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id={searchInputId}
-                    type="search"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      setPage(1);
-                    }}
-                    placeholder="Name, email, title, code..."
-                    className="w-full rounded-small border border-input bg-card py-1.5 pl-8 pr-3 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                  />
+            <div role="search" aria-label="Filter employee directory">
+              <fieldset>
+                <legend className="sr-only">Filter employee directory</legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field controlId={searchInputId} className="gap-1">
+                    <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                      Search Directory
+                    </FieldLabel>
+                    <div className="relative">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground z-10"
+                        aria-hidden="true"
+                      />
+                      <FieldControl>
+                        <Input
+                          type="search"
+                          value={search}
+                          onChange={(e) => {
+                            setSearch(e.target.value);
+                            setPage(1);
+                          }}
+                          placeholder="Name, email, title, code..."
+                          className="h-8 bg-card py-1.5 pl-8 pr-3 text-xs text-foreground"
+                        />
+                      </FieldControl>
+                    </div>
+                  </Field>
+
+                  <Field controlId={deptSelectId} className="gap-1">
+                    <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                      Department
+                    </FieldLabel>
+                    <FieldControl>
+                      <Select
+                        value={departmentId}
+                        onChange={(e) => {
+                          setDepartmentId(e.target.value);
+                          setPage(1);
+                        }}
+                        className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="">All Departments</option>
+                        {effectiveDepartments.map((dept) => (
+                          <option key={dept.id} value={dept.id}>
+                            {dept.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </FieldControl>
+                  </Field>
+
+                  <Field controlId={statusSelectId} className="gap-1">
+                    <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                      Status
+                    </FieldLabel>
+                    <FieldControl>
+                      <Select
+                        value={statusFilter}
+                        onChange={(e) => {
+                          setStatusFilter(e.target.value);
+                          setPage(1);
+                        }}
+                        className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="">All Statuses</option>
+                        <option value="active">Active</option>
+                        <option value="invited">Invited</option>
+                        <option value="on_leave">On Leave</option>
+                        <option value="terminated">Terminated</option>
+                        <option value="resigned">Resigned</option>
+                      </Select>
+                    </FieldControl>
+                  </Field>
+
+                  <Field controlId={typeSelectId} className="gap-1">
+                    <FieldLabel className="text-[11px] font-semibold text-muted-foreground">
+                      Employment Type
+                    </FieldLabel>
+                    <FieldControl>
+                      <Select
+                        value={employmentType}
+                        onChange={(e) => {
+                          setEmploymentType(e.target.value);
+                          setPage(1);
+                        }}
+                        className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                      >
+                        <option value="">All Types</option>
+                        <option value="full_time">Full Time</option>
+                        <option value="part_time">Part Time</option>
+                        <option value="contract">Contract</option>
+                        <option value="intern">Intern</option>
+                      </Select>
+                    </FieldControl>
+                  </Field>
                 </div>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor={deptSelectId}
-                  className="block text-[11px] font-semibold text-muted-foreground"
-                >
-                  Department
-                </label>
-                <select
-                  id={deptSelectId}
-                  value={departmentId}
-                  onChange={(e) => {
-                    setDepartmentId(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="">All Departments</option>
-                  {effectiveDepartments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor={statusSelectId}
-                  className="block text-[11px] font-semibold text-muted-foreground"
-                >
-                  Status
-                </label>
-                <select
-                  id={statusSelectId}
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="active">Active</option>
-                  <option value="invited">Invited</option>
-                  <option value="on_leave">On Leave</option>
-                  <option value="terminated">Terminated</option>
-                  <option value="resigned">Resigned</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor={typeSelectId}
-                  className="block text-[11px] font-semibold text-muted-foreground"
-                >
-                  Employment Type
-                </label>
-                <select
-                  id={typeSelectId}
-                  value={employmentType}
-                  onChange={(e) => {
-                    setEmploymentType(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                >
-                  <option value="">All Types</option>
-                  <option value="full_time">Full Time</option>
-                  <option value="part_time">Part Time</option>
-                  <option value="contract">Contract</option>
-                  <option value="intern">Intern</option>
-                </select>
-              </div>
+              </fieldset>
             </div>
           </CardHeader>
 

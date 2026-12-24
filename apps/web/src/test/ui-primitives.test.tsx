@@ -27,7 +27,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldControl,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -195,6 +201,13 @@ describe("P2-26 UI primitives, Radix accessibility & Tailwind HSL alpha compilat
               <FieldDescription>Assigned role tier.</FieldDescription>
               <FieldError>Required</FieldError>
             </Field>
+            <Field>
+              <FieldLabel>Urgent Field</FieldLabel>
+              <FieldControl>
+                <Input aria-label="Urgent input" />
+              </FieldControl>
+              <FieldError announce="assertive">Immediate error</FieldError>
+            </Field>
             <div className="flex items-center gap-2">
               <Checkbox id="terms" />
               <Label htmlFor="terms">Accept policy</Label>
@@ -227,7 +240,10 @@ describe("P2-26 UI primitives, Radix accessibility & Tailwind HSL alpha compilat
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toHaveTextContent("Check before locking.");
-    expect(alerts[1]).toHaveTextContent("Required");
+    expect(alerts[1]).toHaveTextContent("Immediate error");
+    const politeErr = screen.getByText("Required");
+    expect(politeErr).toHaveAttribute("aria-live", "polite");
+    expect(politeErr).not.toHaveAttribute("role", "alert");
     expect(screen.getByTestId("skel").className).toContain("bg-muted");
 
     const checkbox = screen.getByRole("checkbox", { name: "Accept policy" });

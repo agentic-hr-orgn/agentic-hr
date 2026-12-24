@@ -5,6 +5,8 @@ import { AlertTriangle, CheckCircle2, Lock, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { PostLockEditModal } from "@/components/attendance/post-lock-edit-modal";
 import {
   useAutoFillMonthAttendance,
@@ -209,22 +211,22 @@ export function MonthReviewTab({ canManage, isOffline }: MonthReviewTabProps) {
 
             <div className="flex flex-wrap items-end gap-3">
               <div role="search" aria-label="Select month for review">
-                <label
-                  htmlFor={monthInputId}
-                  className="block text-[11px] font-semibold text-foreground mb-1"
-                >
-                  Review Month
-                </label>
-                <input
-                  id={monthInputId}
-                  type="month"
-                  value={yearMonth}
-                  onChange={(e) => {
-                    setActionError(null);
-                    setYearMonth(e.target.value);
-                  }}
-                  className="rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
-                />
+                <Field controlId={monthInputId} className="gap-1">
+                  <FieldLabel className="text-[11px] font-semibold text-foreground">
+                    Review Month
+                  </FieldLabel>
+                  <FieldControl>
+                    <Input
+                      type="month"
+                      value={yearMonth}
+                      onChange={(e) => {
+                        setActionError(null);
+                        setYearMonth(e.target.value);
+                      }}
+                      className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                    />
+                  </FieldControl>
+                </Field>
               </div>
 
               {!isLocked && (

@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
+import { useForm, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import {
   CheckCircle2,
   Download,
@@ -12,12 +15,30 @@ import {
   ShieldCheck,
   Trash2,
   UploadCloud,
-  X,
   XCircle,
 } from "lucide-react";
 import type { Department, EmployeeSummary, EmployeeUpdateRequest } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { FileField } from "@/components/ui/file-field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   useDeleteEmployeeDocument,
@@ -29,6 +50,16 @@ import {
 } from "@/hooks/use-employees";
 import { isOfflineError } from "@/lib/api-request";
 import { formatPKT, getPKTDaysUntil } from "@/lib/format";
+import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
+import {
+  countCodePoints,
+  MAX_EMPLOYEE_BANK_CHARS,
+  MAX_EMPLOYEE_CNIC_CHARS,
+  MAX_EMPLOYEE_JOB_TITLE_CHARS,
+  MAX_EMPLOYEE_NAME_CHARS,
+  MAX_EMPLOYEE_PHONE_CHARS,
+} from "@/lib/limits";
+import { EMPLOYEE_DOCUMENT_RULES } from "@/lib/upload-validation";
 import { useToastStore } from "@/stores/toast-store";
 
 interface EmployeeProfileDrawerProps {
@@ -44,6 +75,101 @@ interface DrawerInnerProps {
   departments: Department[];
   managerOptions: EmployeeSummary[];
 }
+
+const editProfileSchema = z.object({
+  full_name: z
+    .string()
+    .trim()
+    .min(1, "Full name is required.")
+    .refine(
+      (v) => countCodePoints(v) <= MAX_EMPLOYEE_NAME_CHARS,
+      `Full name must be at most ${MAX_EMPLOYEE_NAME_CHARS} characters.`
+    ),
+  phone: z
+    .string()
+    .trim()
+    .refine(
+      (v) => countCodePoints(v) <= MAX_EMPLOYEE_PHONE_CHARS,
+      `Phone must be at most ${MAX_EMPLOYEE_PHONE_CHARS} characters.`
+    ),
+  job_title: z
+    .string()
+    .trim()
+    .min(1, "Job title is required.")
+    .refine(
+      (v) => countCodePoints(v) <= MAX_EMPLOYEE_JOB_TITLE_CHARS,
+      `Job title must be at most ${MAX_EMPLOYEE_JOB_TITLE_CHARS} characters.`
+    ),
+  department_id: z.string(),
+  manager_id: z.string(),
+  employment_type: z.enum(["full_time", "part_time", "contract", "intern"]),
+  status: z.enum(["active", "invited", "on_leave", "terminated", "resigned"]),
+  cnic: z
+    .string()
+    .trim()
+    .refine(
+      (v) => countCodePoints(v) <= MAX_EMPLOYEE_CNIC_CHARS,
+      `CNIC must be at most ${MAX_EMPLOYEE_CNIC_CHARS} characters.`
+    ),
+  bank_account: z
+    .string()
+    .trim()
+    .refine(
+      (v) => countCodePoints(v) <= MAX_EMPLOYEE_BANK_CHARS,
+      `Bank account / IBAN must be at most ${MAX_EMPLOYEE_BANK_CHARS} characters.`
+    ),
+});
+
+type EditProfileFormValues = z.infer<typeof editProfileSchema>;
+
+const EDIT_FIELD_NAMES: readonly (keyof EditProfileFormValues)[] = [
+  "full_name",
+  "phone",
+  "job_title",
+  "department_id",
+  "manager_id",
+  "employment_type",
+  "status",
+  "cnic",
+  "bank_account",
+];
+
+const EDIT_FIELD_LABELS: Record<keyof EditProfileFormValues, string> = {
+  full_name: "Full Name",
+  phone: "Phone",
+  job_title: "Job Title",
+  department_id: "Department",
+  manager_id: "Manager",
+  employment_type: "Employment Type",
+  status: "Status",
+  cnic: "Update CNIC",
+  bank_account: "Update Bank Account / IBAN",
+};
+
+const uploadDocSchema = z.object({
+  document_type: z.enum(["cnic", "contract", "certificate", "other"]),
+  title: z
+    .string()
+    .trim()
+    .refine((v) => countCodePoints(v) <= 200, "Title must be at most 200 characters."),
+  expiry_date: z
+    .string()
+    .refine((v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v), "Enter a valid YYYY-MM-DD date."),
+});
+
+type UploadDocFormValues = z.infer<typeof uploadDocSchema>;
+
+const DOC_FIELD_NAMES: readonly (keyof UploadDocFormValues)[] = [
+  "document_type",
+  "title",
+  "expiry_date",
+];
+
+const DOC_FIELD_LABELS: Record<keyof UploadDocFormValues, string> = {
+  document_type: "Document Type",
+  title: "Title (Optional)",
+  expiry_date: "Expiry Date (Optional)",
+};
 
 function getExpiryBadgeProps(expiryDateIso: string | null | undefined): {
   label: string;
@@ -93,24 +219,10 @@ function EmployeeProfileDrawerContent({
   departments,
   managerOptions,
 }: DrawerInnerProps) {
-  const titleId = useId();
-  const fullNameId = useId();
-  const phoneId = useId();
-  const jobTitleId = useId();
-  const deptSelectId = useId();
-  const mgrSelectId = useId();
-  const empTypeSelectId = useId();
-  const statusSelectId = useId();
-  const cnicInputId = useId();
-  const bankInputId = useId();
+  useReturnFocus(true);
 
-  const docTypeId = useId();
-  const docTitleId = useId();
-  const docExpiryId = useId();
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const docFileId = useId();
-  const docFileInputRef = useRef<HTMLInputElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const pushToast = useToastStore((s) => s.pushToast);
 
   const { data: currentUser } = useCurrentUser();
@@ -136,73 +248,50 @@ function EmployeeProfileDrawerContent({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
 
-  // Edit form draft states (populated explicitly on Edit button click)
-  const [editFullName, setEditFullName] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editJobTitle, setEditJobTitle] = useState("");
-  const [editDepartmentId, setEditDepartmentId] = useState("");
-  const [editManagerId, setEditManagerId] = useState("");
-  const [editEmploymentType, setEditEmploymentType] = useState<
-    "full_time" | "part_time" | "contract" | "intern"
-  >("full_time");
-  const [editStatus, setEditStatus] = useState<
-    "active" | "invited" | "on_leave" | "terminated" | "resigned"
-  >("active");
-  const [editCnic, setEditCnic] = useState("");
-  const [editBankAccount, setEditBankAccount] = useState("");
-  const [cnicDirty, setCnicDirty] = useState(false);
-  const [bankDirty, setBankDirty] = useState(false);
+  const [editServerErrors, setEditServerErrors] = useState<string[]>([]);
+  const [editSubmitAttempt, setEditSubmitAttempt] = useState(0);
 
-  // Document Vault upload states
-  const [docType, setDocType] = useState<"cnic" | "contract" | "certificate" | "other">("cnic");
-  const [docTitle, setDocTitle] = useState("");
-  const [docExpiry, setDocExpiry] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileFieldKey, setFileFieldKey] = useState(0);
+  const [docServerErrors, setDocServerErrors] = useState<string[]>([]);
+  const [docSubmitAttempt, setDocSubmitAttempt] = useState(0);
 
-  useEffect(() => {
-    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
+  const editForm = useForm<EditProfileFormValues>({
+    resolver: zodResolver(editProfileSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      full_name: "",
+      phone: "",
+      job_title: "",
+      department_id: "",
+      manager_id: "",
+      employment_type: "full_time",
+      status: "active",
+      cnic: "",
+      bank_account: "",
+    },
+  });
 
-    const getFocusableElements = (): HTMLElement[] => {
-      if (!dialogRef.current) return [];
-      const selector =
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-      return Array.from(dialogRef.current.querySelectorAll<HTMLElement>(selector));
-    };
+  const docForm = useForm<UploadDocFormValues>({
+    resolver: zodResolver(uploadDocSchema),
+    shouldFocusError: false,
+    defaultValues: {
+      document_type: "cnic",
+      title: "",
+      expiry_date: "",
+    },
+  });
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      if (e.key === "Tab") {
-        const focusable = getFocusableElements();
-        if (focusable.length === 0) {
-          e.preventDefault();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        if (e.shiftKey) {
-          if (!active || active === first || !dialogRef.current?.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (!active || active === last || !dialogRef.current?.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (previouslyFocusedRef.current && document.contains(previouslyFocusedRef.current)) {
-        previouslyFocusedRef.current.focus();
-      }
-    };
-  }, [onClose]);
+  const isMutating =
+    updateEmployee.isPending ||
+    uploadDoc.isPending ||
+    deleteDoc.isPending ||
+    editForm.formState.isSubmitting ||
+    docForm.formState.isSubmitting;
+
+  const isDirty =
+    (isEditing && editForm.formState.isDirty) || Boolean(selectedFile) || docForm.formState.isDirty;
 
   const userRole = currentUser?.role?.toLowerCase() || "employee";
   const canManageProfile =
@@ -214,51 +303,103 @@ function EmployeeProfileDrawerContent({
   const liveDocsError = docsError && !isOfflineError(docsError) ? docsError.message : null;
   const displayedError = bannerError || liveProfileError || liveDocsError;
 
+  const editSummaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of EDIT_FIELD_NAMES) {
+      const err = editForm.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-edit-profile-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: EDIT_FIELD_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    for (const msg of editServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [editForm.formState.errors, editServerErrors]);
+
+  const docSummaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of DOC_FIELD_NAMES) {
+      const err = docForm.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(
+        `[data-upload-doc-form="true"] [name="${key}"]`
+      );
+      items.push({
+        fieldId: el?.id || undefined,
+        label: DOC_FIELD_LABELS[key],
+        message: String(err.message),
+      });
+    }
+    if (fileError) {
+      items.push({
+        fieldId: docFileId,
+        label: "Document File",
+        message: fileError,
+      });
+    }
+    for (const msg of docServerErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [docForm.formState.errors, fileError, docServerErrors, docFileId]);
+
   const handleStartEdit = () => {
     if (!profile) return;
     setBannerError(null);
     setBannerSuccess(null);
-    setEditFullName(profile.full_name);
-    setEditPhone(profile.phone ?? "");
-    setEditJobTitle(profile.job_title);
-    setEditDepartmentId(profile.department_id ?? "");
-    setEditManagerId(profile.manager_id ?? "");
-    setEditEmploymentType(
-      (profile.employment_type as "full_time" | "part_time" | "contract" | "intern") || "full_time"
-    );
-    setEditStatus(
-      (profile.status as "active" | "invited" | "on_leave" | "terminated" | "resigned") || "active"
-    );
-    setEditCnic(profile.cnic ?? "");
-    setEditBankAccount(profile.bank_account ?? "");
-    setCnicDirty(false);
-    setBankDirty(false);
+    setEditServerErrors([]);
+    editForm.reset({
+      full_name: profile.full_name,
+      phone: profile.phone ?? "",
+      job_title: profile.job_title,
+      department_id: profile.department_id ?? "",
+      manager_id: profile.manager_id ?? "",
+      employment_type:
+        (profile.employment_type as "full_time" | "part_time" | "contract" | "intern") ||
+        "full_time",
+      status:
+        (profile.status as "active" | "invited" | "on_leave" | "terminated" | "resigned") ||
+        "active",
+      cnic: profile.cnic ?? "",
+      bank_account: profile.bank_account ?? "",
+    });
     setIsEditing(true);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleEditInvalid = (_errors: FieldErrors<EditProfileFormValues>) => {
+    setEditSubmitAttempt((c) => c + 1);
+  };
+
+  const handleSaveEdit = async (values: EditProfileFormValues) => {
     if (!profile) return;
     setBannerError(null);
     setBannerSuccess(null);
+    setEditServerErrors([]);
 
     const payload: EmployeeUpdateRequest = {
-      full_name: editFullName.trim(),
-      phone: editPhone.trim() ? editPhone.trim() : null,
-      job_title: editJobTitle.trim(),
-      department_id: editDepartmentId || null,
-      manager_id: editManagerId || null,
-      employment_type: editEmploymentType,
-      status: editStatus,
+      full_name: values.full_name,
+      phone: values.phone ? values.phone : null,
+      job_title: values.job_title,
+      department_id: values.department_id || null,
+      manager_id: values.manager_id || null,
+      employment_type: values.employment_type,
+      status: values.status,
     };
 
     // Only send PII keys when caller has edit rights AND explicitly edited non-empty values
     if (profile.can_edit_sensitive) {
-      if (cnicDirty && editCnic.trim()) {
-        payload.cnic = editCnic.trim();
+      if (editForm.formState.dirtyFields.cnic && values.cnic) {
+        payload.cnic = values.cnic;
       }
-      if (bankDirty && editBankAccount.trim()) {
-        payload.bank_account = editBankAccount.trim();
+      if (editForm.formState.dirtyFields.bank_account && values.bank_account) {
+        payload.bank_account = values.bank_account;
       }
     }
 
@@ -272,33 +413,46 @@ function EmployeeProfileDrawerContent({
         description: `${profile.full_name} saved in PostgreSQL & queued for Sheets sync.`,
       });
     } catch (err: unknown) {
+      const mapped = mapErrorToForm(err, EDIT_FIELD_NAMES, "Failed to update employee profile.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        editForm.setError(field as keyof EditProfileFormValues, { message: msg });
+      }
+      if (mapped.formErrors.length > 0) {
+        setEditServerErrors(mapped.formErrors);
+      }
+      setEditSubmitAttempt((c) => c + 1);
       const msg = err instanceof Error ? err.message : "Failed to update employee profile.";
-      setBannerError(msg);
       pushToast({ variant: "error", title: "Profile update failed", description: msg });
     }
   };
 
-  const handleUploadDocument = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDocInvalid = (_errors: FieldErrors<UploadDocFormValues>) => {
+    if (!selectedFile && !fileError) {
+      setFileError("Please choose a document file (PDF, PNG, JPEG, or DOCX).");
+    }
+    setDocSubmitAttempt((c) => c + 1);
+  };
+
+  const handleUploadDocument = async (values: UploadDocFormValues) => {
     if (!selectedFile) {
-      setBannerError("Please choose a document file (PDF, PNG, JPEG, or DOCX).");
+      setFileError(fileError || "Please choose a document file (PDF, PNG, JPEG, or DOCX).");
+      setDocSubmitAttempt((c) => c + 1);
       return;
     }
     setBannerError(null);
     setBannerSuccess(null);
+    setDocServerErrors([]);
     try {
       const uploaded = await uploadDoc.mutateAsync({
         file: selectedFile,
-        documentType: docType,
-        title: docTitle.trim() || undefined,
-        expiryDate: docExpiry.trim() || undefined,
+        documentType: values.document_type,
+        title: values.title || undefined,
+        expiryDate: values.expiry_date || undefined,
       });
-      setDocTitle("");
-      setDocExpiry("");
+      docForm.reset({ document_type: "cnic", title: "", expiry_date: "" });
       setSelectedFile(null);
-      if (docFileInputRef.current) {
-        docFileInputRef.current.value = "";
-      }
+      setFileError(null);
+      setFileFieldKey((k) => k + 1);
       setBannerSuccess(`Uploaded '${uploaded.title}' to ${uploaded.storage_provider} vault.`);
       pushToast({
         variant: "success",
@@ -306,8 +460,15 @@ function EmployeeProfileDrawerContent({
         description: `'${uploaded.title}' stored in ${uploaded.storage_provider} vault.`,
       });
     } catch (err: unknown) {
+      const mapped = mapErrorToForm(err, DOC_FIELD_NAMES, "Failed to upload document.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        docForm.setError(field as keyof UploadDocFormValues, { message: msg });
+      }
+      if (mapped.formErrors.length > 0) {
+        setDocServerErrors(mapped.formErrors);
+      }
+      setDocSubmitAttempt((c) => c + 1);
       const msg = err instanceof Error ? err.message : "Failed to upload document.";
-      setBannerError(msg);
       pushToast({ variant: "error", title: "Document upload failed", description: msg });
     }
   };
@@ -346,59 +507,68 @@ function EmployeeProfileDrawerContent({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-sidebar/50 backdrop-blur-[1px]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open && !isMutating) {
+          onClose();
+        }
       }}
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl focus:outline-none"
+      <SheetContent
+        ref={contentRef}
+        side="right"
+        closeLabel="Close employee profile drawer"
+        closeDisabled={isMutating}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          contentRef.current?.focus();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (isMutating) {
+            e.preventDefault();
+          }
+        }}
+        onPointerDownOutside={(e) => {
+          if (isMutating || isDirty) {
+            e.preventDefault();
+          }
+        }}
+        onInteractOutside={(e) => {
+          if (isMutating || isDirty) {
+            e.preventDefault();
+          }
+        }}
+        className="flex h-full w-full max-w-2xl flex-col gap-0 overflow-hidden border-l border-border bg-card p-0 shadow-2xl"
       >
-        {/* Drawer Header */}
-        <div className="flex items-start justify-between border-b border-border bg-background px-6 py-4">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id={titleId} className="text-lg font-bold text-foreground truncate">
-                {profile?.full_name || "Employee Profile"}
-              </h2>
-              {profile?.employee_code && (
-                <Badge variant="outline" className="font-mono text-[10px]">
-                  {profile.employee_code}
-                </Badge>
-              )}
-              {profile?.status && (
-                <Badge variant={profile.status === "active" ? "success" : "warning"}>
-                  {profile.status.replace("_", " ")}
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground truncate">
-              {profile
-                ? `${profile.job_title} • ${profile.department_name || "Unassigned"}`
-                : "Loading employee profile..."}
-            </p>
+        <SheetHeader className="border-b border-border bg-background px-6 py-4 pr-12">
+          <div className="flex flex-wrap items-center gap-2">
+            <SheetTitle className="truncate text-lg font-bold text-foreground">
+              {profile?.full_name || "Employee Profile"}
+            </SheetTitle>
+            {profile?.employee_code && (
+              <Badge variant="outline" className="font-mono text-[10px]">
+                {profile.employee_code}
+              </Badge>
+            )}
+            {profile?.status && (
+              <Badge variant={profile.status === "active" ? "success" : "warning"}>
+                {profile.status.replace("_", " ")}
+              </Badge>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close employee profile drawer"
-            className="rounded-small p-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+          <SheetDescription className="truncate text-xs text-muted-foreground">
+            {profile
+              ? `${profile.job_title} • ${profile.department_name || "Unassigned"}`
+              : "Loading employee profile..."}
+          </SheetDescription>
+        </SheetHeader>
 
         {/* Drawer Tabs */}
         <div
           role="tablist"
           aria-label="Employee drawer sections"
-          className="flex gap-2 border-b border-border bg-card px-6 pt-3"
+          className="flex gap-2 border-b border-border bg-card px-6 pt-3 shrink-0"
         >
           <button
             type="button"
@@ -483,7 +653,6 @@ function EmployeeProfileDrawerContent({
                 </div>
               ) : profile ? (
                 <div className="space-y-6">
-                  {/* Edit Toggle Bar */}
                   {canManageProfile && !isEditing && (
                     <div className="flex justify-end">
                       <Button
@@ -500,211 +669,211 @@ function EmployeeProfileDrawerContent({
                   )}
 
                   {isEditing ? (
-                    <form
-                      onSubmit={(e) => void handleSaveEdit(e)}
-                      className="space-y-4 rounded-small border border-border bg-background p-4"
-                    >
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={fullNameId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Full Name
-                          </label>
-                          <input
-                            id={fullNameId}
-                            type="text"
-                            required
-                            value={editFullName}
-                            onChange={(e) => setEditFullName(e.target.value)}
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor={phoneId} className="block font-semibold text-foreground">
-                            Phone
-                          </label>
-                          <input
-                            id={phoneId}
-                            type="tel"
-                            value={editPhone}
-                            onChange={(e) => setEditPhone(e.target.value)}
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={jobTitleId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Job Title
-                          </label>
-                          <input
-                            id={jobTitleId}
-                            type="text"
-                            required
-                            value={editJobTitle}
-                            onChange={(e) => setEditJobTitle(e.target.value)}
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={deptSelectId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Department
-                          </label>
-                          <select
-                            id={deptSelectId}
-                            value={editDepartmentId}
-                            onChange={(e) => setEditDepartmentId(e.target.value)}
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="">Unassigned</option>
-                            {departments.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {d.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={mgrSelectId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Manager
-                          </label>
-                          <select
-                            id={mgrSelectId}
-                            value={editManagerId}
-                            onChange={(e) => setEditManagerId(e.target.value)}
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="">None (Root)</option>
-                            {managerOptions
-                              .filter((m) => m.id !== profile.id)
-                              .map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.full_name}
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={empTypeSelectId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Employment Type
-                          </label>
-                          <select
-                            id={empTypeSelectId}
-                            value={editEmploymentType}
-                            onChange={(e) =>
-                              setEditEmploymentType(
-                                e.target.value as "full_time" | "part_time" | "contract" | "intern"
-                              )
-                            }
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="full_time">Full Time</option>
-                            <option value="part_time">Part Time</option>
-                            <option value="contract">Contract</option>
-                            <option value="intern">Intern</option>
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={statusSelectId}
-                            className="block font-semibold text-foreground"
-                          >
-                            Status
-                          </label>
-                          <select
-                            id={statusSelectId}
-                            value={editStatus}
-                            onChange={(e) =>
-                              setEditStatus(
-                                e.target.value as
-                                  "active" | "invited" | "on_leave" | "terminated" | "resigned"
-                              )
-                            }
-                            className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="active">Active</option>
-                            <option value="invited">Invited</option>
-                            <option value="on_leave">On Leave</option>
-                            <option value="terminated">Terminated</option>
-                            <option value="resigned">Resigned</option>
-                          </select>
-                        </div>
-                      </div>
+                    <Form {...editForm}>
+                      <form
+                        noValidate
+                        data-edit-profile-form="true"
+                        onSubmit={editForm.handleSubmit(handleSaveEdit, handleEditInvalid)}
+                        className="space-y-4 rounded-small border border-border bg-background p-4"
+                      >
+                        <ErrorSummary items={editSummaryItems} submitAttempt={editSubmitAttempt} />
 
-                      {profile.can_edit_sensitive && (
-                        <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
-                          <div className="space-y-1">
-                            <label
-                              htmlFor={cnicInputId}
-                              className="block font-semibold text-foreground"
-                            >
-                              Update CNIC
-                            </label>
-                            <input
-                              id={cnicInputId}
-                              type="text"
-                              value={editCnic}
-                              onChange={(e) => {
-                                setEditCnic(e.target.value);
-                                setCnicDirty(true);
-                              }}
-                              placeholder="42101-1234567-1"
-                              className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 font-mono text-xs"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label
-                              htmlFor={bankInputId}
-                              className="block font-semibold text-foreground"
-                            >
-                              Update Bank Account / IBAN
-                            </label>
-                            <input
-                              id={bankInputId}
-                              type="text"
-                              value={editBankAccount}
-                              onChange={(e) => {
-                                setEditBankAccount(e.target.value);
-                                setBankDirty(true);
-                              }}
-                              placeholder="PK36ACME000100001234"
-                              className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 font-mono text-xs"
-                            />
-                          </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <FormField
+                            control={editForm.control}
+                            name="full_name"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel required>Full Name</FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    type="text"
+                                    required
+                                    className="h-8 bg-card text-xs"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="phone"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Phone</FormLabel>
+                                <FormControl>
+                                  <Input {...field} type="tel" className="h-8 bg-card text-xs" />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="job_title"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel required>Job Title</FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    type="text"
+                                    required
+                                    className="h-8 bg-card text-xs"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="department_id"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Department</FormLabel>
+                                <FormControl>
+                                  <Select {...field} className="h-8 bg-card text-xs">
+                                    <option value="">Unassigned</option>
+                                    {departments.map((d) => (
+                                      <option key={d.id} value={d.id}>
+                                        {d.name}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="manager_id"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Manager</FormLabel>
+                                <FormControl>
+                                  <Select {...field} className="h-8 bg-card text-xs">
+                                    <option value="">None (Root)</option>
+                                    {managerOptions
+                                      .filter((m) => m.id !== profile.id)
+                                      .map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                          {m.full_name}
+                                        </option>
+                                      ))}
+                                  </Select>
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="employment_type"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Employment Type</FormLabel>
+                                <FormControl>
+                                  <Select {...field} className="h-8 bg-card text-xs">
+                                    <option value="full_time">Full Time</option>
+                                    <option value="part_time">Part Time</option>
+                                    <option value="contract">Contract</option>
+                                    <option value="intern">Intern</option>
+                                  </Select>
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={editForm.control}
+                            name="status"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Status</FormLabel>
+                                <FormControl>
+                                  <Select {...field} className="h-8 bg-card text-xs">
+                                    <option value="active">Active</option>
+                                    <option value="invited">Invited</option>
+                                    <option value="on_leave">On Leave</option>
+                                    <option value="terminated">Terminated</option>
+                                    <option value="resigned">Resigned</option>
+                                  </Select>
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
                         </div>
-                      )}
 
-                      <div className="flex justify-end gap-2 pt-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setIsEditing(false)}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={updateEmployee.isPending}
-                          className="bg-primary text-primary-foreground hover:bg-primary-hover"
-                        >
-                          {updateEmployee.isPending ? "Saving..." : "Save Changes"}
-                        </Button>
-                      </div>
-                    </form>
+                        {profile.can_edit_sensitive && (
+                          <fieldset className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
+                            <legend className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Encrypted Sensitive Identifiers
+                            </legend>
+                            <FormField
+                              control={editForm.control}
+                              name="cnic"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Update CNIC</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      {...field}
+                                      type="text"
+                                      placeholder="42101-1234567-1"
+                                      className="h-8 bg-card font-mono text-xs"
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                            <FormField
+                              control={editForm.control}
+                              name="bank_account"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Update Bank Account / IBAN</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      {...field}
+                                      type="text"
+                                      placeholder="PK36ACME000100001234"
+                                      className="h-8 bg-card font-mono text-xs"
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                          </fieldset>
+                        )}
+
+                        <div className="flex justify-end gap-2 pt-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={updateEmployee.isPending}
+                            onClick={() => setIsEditing(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={updateEmployee.isPending}
+                            className="bg-primary text-primary-foreground hover:bg-primary-hover"
+                          >
+                            {updateEmployee.isPending ? "Saving..." : "Save Changes"}
+                          </Button>
+                        </div>
+                      </form>
+                    </Form>
                   ) : (
                     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-small border border-border bg-background p-4">
                       <div>
@@ -835,83 +1004,93 @@ function EmployeeProfileDrawerContent({
           {activeTab === "documents" && (
             <div className="space-y-5">
               {canManageProfile && (
-                <form
-                  onSubmit={(e) => void handleUploadDocument(e)}
-                  className="space-y-3 rounded-medium border border-border bg-background p-4"
-                >
-                  <p className="font-bold text-foreground">Upload Employee Document</p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="space-y-1">
-                      <label htmlFor={docTypeId} className="block font-semibold text-foreground">
-                        Document Type
-                      </label>
-                      <select
-                        id={docTypeId}
-                        value={docType}
-                        onChange={(e) =>
-                          setDocType(
-                            e.target.value as "cnic" | "contract" | "certificate" | "other"
-                          )
-                        }
-                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
+                <Form {...docForm}>
+                  <form
+                    noValidate
+                    data-upload-doc-form="true"
+                    onSubmit={docForm.handleSubmit(handleUploadDocument, handleDocInvalid)}
+                    className="space-y-3 rounded-medium border border-border bg-background p-4"
+                  >
+                    <p className="font-bold text-foreground">Upload Employee Document</p>
+                    <ErrorSummary items={docSummaryItems} submitAttempt={docSubmitAttempt} />
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <FormField
+                        control={docForm.control}
+                        name="document_type"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Document Type</FormLabel>
+                            <FormControl>
+                              <Select {...field} className="h-8 bg-card text-xs">
+                                <option value="cnic">CNIC</option>
+                                <option value="contract">Contract</option>
+                                <option value="certificate">Certificate</option>
+                                <option value="other">Other</option>
+                              </Select>
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={docForm.control}
+                        name="title"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Title (Optional)</FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                type="text"
+                                placeholder="e.g. Signed Contract"
+                                className="h-8 bg-card text-xs"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={docForm.control}
+                        name="expiry_date"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Expiry Date (Optional)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="date" className="h-8 bg-card text-xs" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
+                      <div className="min-w-0 flex-1">
+                        <FileField
+                          key={fileFieldKey}
+                          id={docFileId}
+                          label="File (PDF, PNG, JPEG, DOCX — max 10MB)"
+                          rules={EMPLOYEE_DOCUMENT_RULES}
+                          file={selectedFile}
+                          error={fileError}
+                          onFileChange={setSelectedFile}
+                          onErrorChange={setFileError}
+                          disabled={uploadDoc.isPending}
+                        />
+                      </div>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={uploadDoc.isPending || !selectedFile}
+                        className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
                       >
-                        <option value="cnic">CNIC</option>
-                        <option value="contract">Contract</option>
-                        <option value="certificate">Certificate</option>
-                        <option value="other">Other</option>
-                      </select>
+                        <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                        {uploadDoc.isPending ? "Uploading..." : "Upload Document"}
+                      </Button>
                     </div>
-                    <div className="space-y-1">
-                      <label htmlFor={docTitleId} className="block font-semibold text-foreground">
-                        Title (Optional)
-                      </label>
-                      <input
-                        id={docTitleId}
-                        type="text"
-                        value={docTitle}
-                        onChange={(e) => setDocTitle(e.target.value)}
-                        placeholder="e.g. Signed Contract"
-                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor={docExpiryId} className="block font-semibold text-foreground">
-                        Expiry Date (Optional)
-                      </label>
-                      <input
-                        id={docExpiryId}
-                        type="date"
-                        value={docExpiry}
-                        onChange={(e) => setDocExpiry(e.target.value)}
-                        className="w-full rounded-small border border-input bg-card px-2.5 py-1.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="space-y-1">
-                      <label htmlFor={docFileId} className="block font-semibold text-foreground">
-                        File (PDF, PNG, JPEG, DOCX — max 10MB)
-                      </label>
-                      <input
-                        ref={docFileInputRef}
-                        id={docFileId}
-                        type="file"
-                        accept=".pdf,.png,.jpg,.jpeg,.docx"
-                        onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                        className="text-xs text-muted-foreground"
-                      />
-                    </div>
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={uploadDoc.isPending || !selectedFile}
-                      className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
-                    >
-                      <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
-                      {uploadDoc.isPending ? "Uploading..." : "Upload Document"}
-                    </Button>
-                  </div>
-                </form>
+                  </form>
+                </Form>
               )}
 
               {isDocsLoading ? (
@@ -995,8 +1174,8 @@ function EmployeeProfileDrawerContent({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 

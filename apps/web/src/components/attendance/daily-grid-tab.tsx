@@ -6,6 +6,9 @@ import type { DailyAttendanceUpsertItem } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   ATTENDANCE_STATUSES,
   ATTENDANCE_STATUS_LABELS,
@@ -20,6 +23,7 @@ import {
 } from "@/hooks/use-attendance";
 import { useDepartments } from "@/hooks/use-departments";
 import { getTodayPKTDateString } from "@/lib/format";
+import { countCodePoints, MAX_ATTENDANCE_NOTES_CHARS } from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 interface DailyGridTabProps {
@@ -92,6 +96,12 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
       if (hasStatusDraft || hasNotesDraft || row.status !== null) {
         const rawNotes = hasNotesDraft ? notesDrafts[row.employee_id] : (row.notes ?? "");
         const trimmedNotes = rawNotes.trim();
+        if (countCodePoints(trimmedNotes) > MAX_ATTENDANCE_NOTES_CHARS) {
+          setActionError(
+            `Notes for ${row.employee_name} must be at most ${MAX_ATTENDANCE_NOTES_CHARS} characters.`
+          );
+          return;
+        }
         entries.push({
           employee_id: row.employee_id,
           status: effectiveStatus,
@@ -182,43 +192,39 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
             className="flex flex-wrap items-end justify-between gap-3 pt-1"
           >
             <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label
-                  htmlFor={dateInputId}
-                  className="block text-[11px] font-semibold text-foreground mb-1"
-                >
+              <Field controlId={dateInputId} className="gap-1">
+                <FieldLabel className="text-[11px] font-semibold text-foreground">
                   Target Date
-                </label>
-                <input
-                  id={dateInputId}
-                  type="date"
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                  className="rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
-                />
-              </div>
+                </FieldLabel>
+                <FieldControl>
+                  <Input
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                  />
+                </FieldControl>
+              </Field>
 
-              <div>
-                <label
-                  htmlFor={deptSelectId}
-                  className="block text-[11px] font-semibold text-foreground mb-1"
-                >
+              <Field controlId={deptSelectId} className="gap-1">
+                <FieldLabel className="text-[11px] font-semibold text-foreground">
                   Department
-                </label>
-                <select
-                  id={deptSelectId}
-                  value={departmentId}
-                  onChange={(e) => setDepartmentId(e.target.value)}
-                  className="rounded-small border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
-                >
-                  <option value="">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                </FieldLabel>
+                <FieldControl>
+                  <Select
+                    value={departmentId}
+                    onChange={(e) => setDepartmentId(e.target.value)}
+                    className="h-8 bg-background px-2.5 py-1.5 text-xs text-foreground"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FieldControl>
+              </Field>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -345,42 +351,63 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
                           </div>
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          <select
-                            aria-label={`Attendance status for ${row.employee_name}`}
-                            value={draftStatus}
-                            disabled={rowLocked || upsertMutation.isPending}
-                            onChange={(e) => {
-                              const val = e.target.value as AttendanceStatusOption | "";
-                              if (!val) return;
-                              setStatusDrafts((prev) => ({ ...prev, [row.employee_id]: val }));
-                            }}
-                            className="rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground disabled:bg-muted"
-                          >
-                            <option value="" disabled>
-                              Select status...
-                            </option>
-                            {ATTENDANCE_STATUSES.map((st) => (
-                              <option key={st} value={st}>
-                                {ATTENDANCE_STATUS_LABELS[st]}
-                              </option>
-                            ))}
-                          </select>
+                          <Field controlId={`att-status-${row.employee_id}`} className="gap-0">
+                            <FieldLabel className="sr-only">
+                              {`Attendance status for ${row.employee_name}`}
+                            </FieldLabel>
+                            <FieldControl>
+                              <Select
+                                value={draftStatus}
+                                disabled={rowLocked || upsertMutation.isPending}
+                                onChange={(e) => {
+                                  const val = e.target.value as AttendanceStatusOption | "";
+                                  if (!val) return;
+                                  setStatusDrafts((prev) => ({
+                                    ...prev,
+                                    [row.employee_id]: val,
+                                  }));
+                                }}
+                                className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                              >
+                                <option value="" disabled>
+                                  Select status...
+                                </option>
+                                {ATTENDANCE_STATUSES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {ATTENDANCE_STATUS_LABELS[st]}
+                                  </option>
+                                ))}
+                              </Select>
+                            </FieldControl>
+                          </Field>
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <input
-                            type="text"
-                            aria-label={`Attendance notes for ${row.employee_name}`}
-                            value={draftNotes}
-                            disabled={rowLocked || upsertMutation.isPending}
-                            onChange={(e) =>
-                              setNotesDrafts((prev) => ({
-                                ...prev,
-                                [row.employee_id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Optional notes"
-                            className="w-full min-w-[160px] rounded-small border border-input bg-card px-2.5 py-1.5 text-xs text-foreground disabled:bg-muted"
-                          />
+                          <Field controlId={`att-notes-${row.employee_id}`} className="gap-1">
+                            <FieldLabel className="sr-only">
+                              {`Attendance notes for ${row.employee_name}`}
+                            </FieldLabel>
+                            <FieldControl>
+                              <Input
+                                type="text"
+                                dir="auto"
+                                value={draftNotes}
+                                disabled={rowLocked || upsertMutation.isPending}
+                                onChange={(e) =>
+                                  setNotesDrafts((prev) => ({
+                                    ...prev,
+                                    [row.employee_id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional notes"
+                                className="h-8 min-w-[160px] bg-card px-2.5 py-1.5 text-xs text-foreground"
+                              />
+                            </FieldControl>
+                            <FieldError announce="assertive">
+                              {countCodePoints(draftNotes) > MAX_ATTENDANCE_NOTES_CHARS
+                                ? `Notes must be at most ${MAX_ATTENDANCE_NOTES_CHARS} characters.`
+                                : null}
+                            </FieldError>
+                          </Field>
                         </td>
                       </tr>
                     );

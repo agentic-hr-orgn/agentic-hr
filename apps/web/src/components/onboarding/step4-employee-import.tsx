@@ -7,13 +7,13 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
-  UploadCloud,
   XCircle,
 } from "lucide-react";
 import type { ImportCommitResponse, ImportValidationResult } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FileField } from "@/components/ui/file-field";
 import {
   useCommitEmployeeImport,
   useDownloadImportErrorReport,
@@ -21,6 +21,7 @@ import {
   useValidateEmployeeImport,
 } from "@/hooks/use-employee-import";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { EMPLOYEE_IMPORT_RULES } from "@/lib/upload-validation";
 
 interface Step4EmployeeImportProps {
   isSavingStep: boolean;
@@ -46,7 +47,7 @@ export function Step4EmployeeImport({
   const [validationResult, setValidationResult] = useState<ImportValidationResult | null>(null);
   const [commitResult, setCommitResult] = useState<ImportCommitResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const userRole = currentUser?.role?.toLowerCase() || "owner";
   const canManage =
@@ -190,54 +191,32 @@ export function Step4EmployeeImport({
 
         <CardContent className="space-y-5">
           {/* Upload Dropzone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragActive(true);
+          <FileField
+            id={fileInputId}
+            label="Upload filled employee Excel workbook"
+            buttonLabel={validateImport.isPending ? "Validating Rows..." : "Upload Filled .xlsx"}
+            dropzoneTitle="Upload Filled Employee Workbook (.xlsx)"
+            dropzoneSubtitle="Every row is validated before committing. Max 500 rows / 5MB per batch."
+            variant="dropzone"
+            rules={EMPLOYEE_IMPORT_RULES}
+            file={null}
+            error={fileError}
+            onErrorChange={(err) => {
+              setFileError(err);
+              if (err) {
+                setValidationResult(null);
+                setCommitResult(null);
+              }
             }}
-            onDragLeave={() => setIsDragActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragActive(false);
-              void handleUploadSpreadsheet(e.dataTransfer.files?.[0]);
+            onFileChange={(picked) => {
+              if (picked) {
+                void handleUploadSpreadsheet(picked);
+              }
             }}
-            className={`rounded-medium border-2 border-dashed p-6 text-center transition-colors ${
-              isDragActive
-                ? "border-primary bg-primary/5"
-                : "border-input bg-background hover:border-primary/60"
-            }`}
-          >
-            <UploadCloud className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden="true" />
-            <p className="text-sm font-semibold text-foreground">
-              Upload Filled Employee Workbook (.xlsx)
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Every row is validated before committing. Max 500 rows / 5MB per batch.
-            </p>
-            <div className="mt-4">
-              <label
-                htmlFor={fileInputId}
-                className={`inline-flex items-center gap-2 rounded-small px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors ${
-                  canManage && !validateImport.isPending
-                    ? "cursor-pointer bg-primary hover:bg-primary-hover"
-                    : "cursor-not-allowed bg-primary/50"
-                }`}
-              >
-                <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
-                {validateImport.isPending ? "Validating Rows..." : "Upload Filled .xlsx"}
-              </label>
-              <input
-                ref={fileInputRef}
-                id={fileInputId}
-                type="file"
-                accept=".xlsx"
-                aria-label="Upload filled employee Excel workbook"
-                disabled={!canManage || validateImport.isPending}
-                onChange={(e) => void handleUploadSpreadsheet(e.target.files?.[0])}
-                className="sr-only"
-              />
-            </div>
-          </div>
+            disabled={!canManage || validateImport.isPending}
+            inputRef={fileInputRef}
+            announceError="assertive"
+          />
 
           {/* Validation Summary Cards + Preview Table */}
           {validationResult && (

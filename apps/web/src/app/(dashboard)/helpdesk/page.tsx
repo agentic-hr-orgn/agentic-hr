@@ -23,6 +23,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { StandbyBanner } from "@/components/ui/standby-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -317,19 +319,23 @@ function HelpdeskWorkspaceContent() {
                           or reopen within the allowed window.
                         </CardDescription>
                       </div>
-                      <select
-                        aria-label="Filter my tickets by status"
-                        value={myStatusFilter}
-                        onChange={(e) => setMyStatusFilter(e.target.value as TicketStatus | "")}
-                        className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-                      >
-                        <option value="">All Statuses</option>
-                        {TICKET_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {STATUS_LABELS[st]}
-                          </option>
-                        ))}
-                      </select>
+                      <Field className="gap-0">
+                        <FieldLabel className="sr-only">Filter my tickets by status</FieldLabel>
+                        <FieldControl>
+                          <Select
+                            value={myStatusFilter}
+                            onChange={(e) => setMyStatusFilter(e.target.value as TicketStatus | "")}
+                            className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                          >
+                            <option value="">All Statuses</option>
+                            {TICKET_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {STATUS_LABELS[st]}
+                              </option>
+                            ))}
+                          </Select>
+                        </FieldControl>
+                      </Field>
                     </div>
                   </CardHeader>
 

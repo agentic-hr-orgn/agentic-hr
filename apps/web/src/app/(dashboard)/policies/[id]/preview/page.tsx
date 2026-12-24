@@ -21,7 +21,14 @@ import type { PolicyChunkPreviewItem, PolicyPagePreviewItem } from "@agentic-hr/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { StandbyBanner } from "@/components/ui/standby-banner";
+import { Textarea } from "@/components/ui/textarea";
 import {
   IngestionStatusBadge,
   LifecycleStatusBadge,
@@ -43,6 +50,12 @@ import {
 } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
 import { formatPKT } from "@/lib/format";
+import {
+  countCodePoints,
+  MAX_POLICY_CHUNK_TEXT_CHARS,
+  MAX_POLICY_PAGE_TEXT_CHARS,
+  MAX_POLICY_SECTION_PATH_CHARS,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 function PolicyPreviewContent() {
@@ -91,6 +104,11 @@ function PolicyPreviewContent() {
   const [chunkDraftText, setChunkDraftText] = useState("");
   const [chunkDraftSection, setChunkDraftSection] = useState("");
   const [chunkMarkReviewed, setChunkMarkReviewed] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [pageSubmitAttempt, setPageSubmitAttempt] = useState(0);
+  const [chunkSectionError, setChunkSectionError] = useState<string | null>(null);
+  const [chunkTextError, setChunkTextError] = useState<string | null>(null);
+  const [chunkSubmitAttempt, setChunkSubmitAttempt] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [citationBannerDismissed, setCitationBannerDismissed] = useState(false);
   const scrolledCitationKeyRef = useRef<string | null>(null);
@@ -102,12 +120,15 @@ function PolicyPreviewContent() {
 
   const openPageEditor = (page: PolicyPagePreviewItem) => {
     setActionError(null);
+    setPageError(null);
     setEditingPageNumber(page.page_number);
     setPageDraftText(page.cleaned_text || "");
   };
 
   const openChunkEditor = (chunk: PolicyChunkPreviewItem) => {
     setActionError(null);
+    setChunkSectionError(null);
+    setChunkTextError(null);
     setEditingChunkId(chunk.id);
     setChunkDraftText(chunk.text);
     setChunkDraftSection(chunk.section_path);
@@ -117,11 +138,21 @@ function PolicyPreviewContent() {
   const handleSavePageFix = async (e: React.FormEvent, pageNumber: number) => {
     e.preventDefault();
     if (!canManage || fixPage.isPending || isOffline) return;
+    const len = countCodePoints(pageDraftText);
     if (!pageDraftText.trim()) {
-      setActionError(`Page ${pageNumber} repaired text cannot be blank.`);
+      setPageError(`Page ${pageNumber} repaired text cannot be blank.`);
+      setPageSubmitAttempt((c) => c + 1);
+      return;
+    }
+    if (len > MAX_POLICY_PAGE_TEXT_CHARS) {
+      setPageError(
+        `Page text must be at most ${MAX_POLICY_PAGE_TEXT_CHARS.toLocaleString("en-US")} characters.`
+      );
+      setPageSubmitAttempt((c) => c + 1);
       return;
     }
 
+    setPageError(null);
     setActionError(null);
     try {
       const updated = await fixPage.mutateAsync({
@@ -144,8 +175,32 @@ function PolicyPreviewContent() {
   const handleSaveChunkEdit = async (e: React.FormEvent, chunkId: string) => {
     e.preventDefault();
     if (!canManage || fixChunk.isPending || isOffline) return;
+    let hasError = false;
+
+    const sectionLen = countCodePoints(chunkDraftSection.trim());
+    if (sectionLen > MAX_POLICY_SECTION_PATH_CHARS) {
+      setChunkSectionError(
+        `Section path must be at most ${MAX_POLICY_SECTION_PATH_CHARS.toLocaleString("en-US")} characters.`
+      );
+      hasError = true;
+    } else {
+      setChunkSectionError(null);
+    }
+
     if (!chunkDraftText.trim()) {
-      setActionError("Chunk text cannot be empty.");
+      setChunkTextError("Chunk text cannot be empty.");
+      hasError = true;
+    } else if (countCodePoints(chunkDraftText) > MAX_POLICY_CHUNK_TEXT_CHARS) {
+      setChunkTextError(
+        `Chunk text must be at most ${MAX_POLICY_CHUNK_TEXT_CHARS.toLocaleString("en-US")} characters.`
+      );
+      hasError = true;
+    } else {
+      setChunkTextError(null);
+    }
+
+    if (hasError) {
+      setChunkSubmitAttempt((c) => c + 1);
       return;
     }
 
@@ -564,26 +619,53 @@ function PolicyPreviewContent() {
 
                       {isEditingThisPage ? (
                         <form
+                          noValidate
                           onSubmit={(e) => void handleSavePageFix(e, page.page_number)}
                           className="space-y-3 bg-card p-3 rounded-small border border-border"
                         >
-                          <div>
-                            <label
-                              htmlFor={pageTextInputId}
-                              className="block text-xs font-semibold text-foreground mb-1"
-                            >
+                          <ErrorSummary
+                            items={
+                              pageError
+                                ? [
+                                    {
+                                      fieldId: `${pageTextInputId}-${page.page_number}`,
+                                      label: `Repaired Text for Page ${page.page_number}`,
+                                      message: pageError,
+                                    },
+                                  ]
+                                : []
+                            }
+                            submitAttempt={pageSubmitAttempt}
+                          />
+                          <Field
+                            controlId={`${pageTextInputId}-${page.page_number}`}
+                            className="gap-1"
+                          >
+                            <FieldLabel required className="text-xs font-semibold text-foreground">
                               Repaired Text for Page {page.page_number}
-                            </label>
-                            <textarea
-                              id={pageTextInputId}
-                              name="cleaned_text"
-                              dir="auto"
-                              rows={6}
-                              value={pageDraftText}
-                              onChange={(e) => setPageDraftText(e.target.value)}
-                              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
-                            />
-                          </div>
+                            </FieldLabel>
+                            <FieldControl>
+                              <Textarea
+                                name="cleaned_text"
+                                dir="auto"
+                                rows={6}
+                                required
+                                value={pageDraftText}
+                                onChange={(e) => {
+                                  setPageDraftText(e.target.value);
+                                  if (pageError) setPageError(null);
+                                }}
+                                className="bg-card px-3 py-2 text-xs text-foreground"
+                              />
+                            </FieldControl>
+                            <div className="flex items-start justify-between gap-2">
+                              <FieldError>{pageError}</FieldError>
+                              <CharacterCounter
+                                current={countCodePoints(pageDraftText)}
+                                max={MAX_POLICY_PAGE_TEXT_CHARS}
+                              />
+                            </div>
+                          </Field>
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
                               type="submit"
@@ -707,57 +789,93 @@ function PolicyPreviewContent() {
 
                       {isEditingThisChunk ? (
                         <form
+                          noValidate
                           onSubmit={(e) => void handleSaveChunkEdit(e, chunk.id)}
                           className="space-y-3 bg-card p-3 rounded-small border border-border"
                         >
-                          <div>
-                            <label
-                              htmlFor={sectionInputId}
-                              className="block text-xs font-semibold text-foreground mb-1"
-                            >
+                          <ErrorSummary
+                            items={[
+                              ...(chunkSectionError
+                                ? [
+                                    {
+                                      fieldId: `${sectionInputId}-${chunk.id}`,
+                                      label: "Section Path",
+                                      message: chunkSectionError,
+                                    },
+                                  ]
+                                : []),
+                              ...(chunkTextError
+                                ? [
+                                    {
+                                      fieldId: `${chunkTextInputId}-${chunk.id}`,
+                                      label: "Chunk Text",
+                                      message: chunkTextError,
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                            submitAttempt={chunkSubmitAttempt}
+                          />
+
+                          <Field controlId={`${sectionInputId}-${chunk.id}`} className="gap-1">
+                            <FieldLabel className="text-xs font-semibold text-foreground">
                               Section Path
-                            </label>
-                            <input
-                              id={sectionInputId}
-                              name="section_path"
-                              type="text"
-                              value={chunkDraftSection}
-                              onChange={(e) => setChunkDraftSection(e.target.value)}
-                              className="w-full rounded-small border border-border bg-card px-3 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
-                            />
-                          </div>
+                            </FieldLabel>
+                            <FieldControl>
+                              <Input
+                                name="section_path"
+                                type="text"
+                                value={chunkDraftSection}
+                                onChange={(e) => {
+                                  setChunkDraftSection(e.target.value);
+                                  if (chunkSectionError) setChunkSectionError(null);
+                                }}
+                                className="h-8 bg-card px-3 py-1.5 text-xs text-foreground"
+                              />
+                            </FieldControl>
+                            <FieldError>{chunkSectionError}</FieldError>
+                          </Field>
 
-                          <div>
-                            <label
-                              htmlFor={chunkTextInputId}
-                              className="block text-xs font-semibold text-foreground mb-1"
-                            >
+                          <Field controlId={`${chunkTextInputId}-${chunk.id}`} className="gap-1">
+                            <FieldLabel required className="text-xs font-semibold text-foreground">
                               Chunk Text
-                            </label>
-                            <textarea
-                              id={chunkTextInputId}
-                              name="text"
-                              dir="auto"
-                              rows={5}
-                              value={chunkDraftText}
-                              onChange={(e) => setChunkDraftText(e.target.value)}
-                              className="w-full rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
-                            />
-                          </div>
+                            </FieldLabel>
+                            <FieldControl>
+                              <Textarea
+                                name="text"
+                                dir="auto"
+                                rows={5}
+                                required
+                                value={chunkDraftText}
+                                onChange={(e) => {
+                                  setChunkDraftText(e.target.value);
+                                  if (chunkTextError) setChunkTextError(null);
+                                }}
+                                className="bg-card px-3 py-2 text-xs text-foreground"
+                              />
+                            </FieldControl>
+                            <div className="flex items-start justify-between gap-2">
+                              <FieldError>{chunkTextError}</FieldError>
+                              <CharacterCounter
+                                current={countCodePoints(chunkDraftText)}
+                                max={MAX_POLICY_CHUNK_TEXT_CHARS}
+                              />
+                            </div>
+                          </Field>
 
-                          <label
-                            htmlFor={markReviewedId}
-                            className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer"
-                          >
-                            <input
-                              id={markReviewedId}
-                              type="checkbox"
+                          <div className="inline-flex items-center gap-2">
+                            <Checkbox
+                              id={`${markReviewedId}-${chunk.id}`}
                               checked={chunkMarkReviewed}
-                              onChange={(e) => setChunkMarkReviewed(e.target.checked)}
-                              className="rounded border-border accent-primary"
+                              onCheckedChange={(checked) => setChunkMarkReviewed(checked === true)}
                             />
-                            Clear prompt-injection warning and mark chunk reviewed
-                          </label>
+                            <Label
+                              htmlFor={`${markReviewedId}-${chunk.id}`}
+                              className="cursor-pointer text-xs text-foreground"
+                            >
+                              Clear prompt-injection warning and mark chunk reviewed
+                            </Label>
+                          </div>
 
                           <div className="flex flex-wrap items-center gap-2">
                             <Button

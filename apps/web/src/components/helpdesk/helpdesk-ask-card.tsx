@@ -10,8 +10,16 @@ import {
 } from "@/components/helpdesk/ticket-status-badges";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { useAskHelpdesk } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
+import {
+  countCodePoints,
+  MAX_HELPDESK_QUESTION_CHARS,
+  MIN_HELPDESK_QUESTION_CHARS,
+} from "@/lib/limits";
 
 const HELPDESK_QUICK_PROMPTS: Array<{ label: string; question: string }> = [
   {
@@ -35,10 +43,23 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
   const [lastResult, setLastResult] = useState<HelpdeskAskResponse | null>(null);
   const [liveHttpError, setLiveHttpError] = useState<string | null>(null);
 
+  const questionChars = countCodePoints(question);
+  const isOverLimit = questionChars > MAX_HELPDESK_QUESTION_CHARS;
+  const questionError = isOverLimit
+    ? `Question exceeds the ${MAX_HELPDESK_QUESTION_CHARS.toLocaleString("en-US")}-character limit.`
+    : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = question.trim();
-    if (clean.length < 2 || askMutation.isPending || isOffline) return;
+    if (
+      countCodePoints(clean) < MIN_HELPDESK_QUESTION_CHARS ||
+      isOverLimit ||
+      askMutation.isPending ||
+      isOffline
+    ) {
+      return;
+    }
 
     setLiveHttpError(null);
     try {
@@ -87,20 +108,39 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            dir="auto"
-            aria-label="Ask Helpdesk a question"
-            placeholder="Ask IT/HR support in English, اردو, or Roman Urdu..."
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            disabled={isOffline}
-            className="flex-1 rounded-small border border-border bg-card px-3 py-2 text-xs text-foreground focus:border-primary focus:outline-none disabled:bg-muted"
-          />
+        <form
+          noValidate
+          onSubmit={handleSubmit}
+          className="flex flex-col sm:flex-row gap-2 items-start"
+        >
+          <Field className="flex-1 w-full min-w-0 gap-1">
+            <FieldLabel className="sr-only">Ask Helpdesk a question</FieldLabel>
+            <FieldControl>
+              <Input
+                type="text"
+                dir="auto"
+                placeholder="Ask IT/HR support in English, اردو, or Roman Urdu..."
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                disabled={isOffline}
+                className="bg-card text-xs"
+              />
+            </FieldControl>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <FieldError announce="assertive">{questionError}</FieldError>
+              </div>
+              <CharacterCounter current={questionChars} max={MAX_HELPDESK_QUESTION_CHARS} />
+            </div>
+          </Field>
           <Button
             type="submit"
-            disabled={isOffline || askMutation.isPending || question.trim().length < 2}
+            disabled={
+              isOffline ||
+              askMutation.isPending ||
+              isOverLimit ||
+              countCodePoints(question.trim()) < MIN_HELPDESK_QUESTION_CHARS
+            }
             className="bg-primary text-primary-foreground hover:bg-primary-hover text-xs inline-flex items-center gap-1.5 shrink-0"
           >
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />

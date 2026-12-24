@@ -1,14 +1,45 @@
 "use client";
 
-import React, { useEffect, useId, useState } from "react";
-import { Lock, Send, X, XCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import React, { useMemo, useRef, useState } from "react";
+import { Lock, Send } from "lucide-react";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import {
   ATTENDANCE_STATUSES,
   ATTENDANCE_STATUS_LABELS,
   type AttendanceStatusOption,
 } from "@/components/attendance/attendance-status-badges";
+import { Button } from "@/components/ui/button";
+import { CharacterCounter } from "@/components/ui/character-counter";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useRequestPostLockEdit } from "@/hooks/use-attendance";
+import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
+import {
+  MAX_ATTENDANCE_NOTES_CHARS,
+  MAX_POST_LOCK_REASON_CHARS,
+  MIN_POST_LOCK_REASON_CHARS,
+  countCodePoints,
+} from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
 export interface PostLockEmployeeOption {
@@ -28,6 +59,65 @@ interface PostLockEditModalProps {
   onClose: () => void;
 }
 
+function buildPostLockSchema(monthStart: string, monthEnd: string) {
+  return z.object({
+    employee_id: z.string().min(1, "Select an employee."),
+    attendance_date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Attendance date is required.")
+      .refine(
+        (d) => d >= monthStart && d <= monthEnd,
+        `Attendance date must be between ${monthStart} and ${monthEnd}.`
+      ),
+    new_status: z.enum(ATTENDANCE_STATUSES),
+    approver_role: z.enum(["hr_head", "owner"]),
+    notes: z
+      .string()
+      .refine(
+        (v) => countCodePoints(v) <= MAX_ATTENDANCE_NOTES_CHARS,
+        `Notes must be at most ${MAX_ATTENDANCE_NOTES_CHARS} characters.`
+      ),
+    reason: z
+      .string()
+      .trim()
+      .refine(
+        (v) => countCodePoints(v) >= MIN_POST_LOCK_REASON_CHARS,
+        `Justification reason must be at least ${MIN_POST_LOCK_REASON_CHARS} characters.`
+      )
+      .refine(
+        (v) => countCodePoints(v) <= MAX_POST_LOCK_REASON_CHARS,
+        `Justification reason must be at most ${MAX_POST_LOCK_REASON_CHARS} characters.`
+      ),
+  });
+}
+
+type PostLockFormValues = {
+  employee_id: string;
+  attendance_date: string;
+  new_status: AttendanceStatusOption;
+  approver_role: "hr_head" | "owner";
+  notes: string;
+  reason: string;
+};
+
+const FIELD_NAMES: readonly (keyof PostLockFormValues)[] = [
+  "employee_id",
+  "attendance_date",
+  "new_status",
+  "approver_role",
+  "notes",
+  "reason",
+];
+
+const FIELD_LABELS: Record<keyof PostLockFormValues, string> = {
+  employee_id: "Employee",
+  attendance_date: "Attendance Date",
+  new_status: "Corrected Status",
+  approver_role: "Approver Gate",
+  notes: "Updated Notes (Optional)",
+  reason: "Justification Reason",
+};
+
 export function PostLockEditModal({
   yearMonth,
   monthStart,
@@ -38,55 +128,67 @@ export function PostLockEditModal({
   isOffline,
   onClose,
 }: PostLockEditModalProps) {
-  const titleId = useId();
-  const empSelectId = useId();
-  const dateInputId = useId();
-  const statusSelectId = useId();
-  const approverRoleId = useId();
-  const notesInputId = useId();
-  const reasonInputId = useId();
+  useReturnFocus(true);
 
   const requestEdit = useRequestPostLockEdit();
   const pushToast = useToastStore((s) => s.pushToast);
+  const firstSelectRef = useRef<HTMLSelectElement | null>(null);
+  const [serverErrors, setServerErrors] = useState<string[]>([]);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
 
-  const [employeeId, setEmployeeId] = useState(
-    defaultEmployeeId || employees[0]?.employee_id || ""
-  );
-  const [attendanceDate, setAttendanceDate] = useState(defaultDate || monthStart);
-  const [newStatus, setNewStatus] = useState<AttendanceStatusOption>("PRESENT");
-  const [approverRole, setApproverRole] = useState<"hr_head" | "owner">("hr_head");
-  const [notes, setNotes] = useState("");
-  const [reason, setReason] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const schema = useMemo(() => buildPostLockSchema(monthStart, monthEnd), [monthStart, monthEnd]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  const form = useForm<PostLockFormValues>({
+    resolver: zodResolver(schema),
+    shouldFocusError: false,
+    defaultValues: {
+      employee_id: defaultEmployeeId || employees[0]?.employee_id || "",
+      attendance_date: defaultDate || monthStart,
+      new_status: "PRESENT",
+      approver_role: "hr_head",
+      notes: "",
+      reason: "",
+    },
+  });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (requestEdit.isPending || isOffline) return;
-    setErrorMessage(null);
+  const isSubmitting = requestEdit.isPending || form.formState.isSubmitting;
+  const notesValue = useWatch({ control: form.control, name: "notes" });
+  const reasonValue = useWatch({ control: form.control, name: "reason" });
 
-    if (!employeeId || !attendanceDate || reason.trim().length < 3) {
-      setErrorMessage(
-        "Employee, attendance date, and justification reason (3+ chars) are required."
-      );
-      return;
+  const summaryItems: ErrorSummaryItem[] = useMemo(() => {
+    const items: ErrorSummaryItem[] = [];
+    for (const key of FIELD_NAMES) {
+      const err = form.formState.errors[key];
+      if (!err?.message) continue;
+      const el = document.querySelector<HTMLElement>(`[name="${key}"]`);
+      items.push({
+        fieldId: el?.id || undefined,
+        label: FIELD_LABELS[key],
+        message: String(err.message),
+      });
     }
+    for (const msg of serverErrors) {
+      items.push({ message: msg });
+    }
+    return items;
+  }, [form.formState.errors, serverErrors]);
+
+  const handleInvalid = (_errors: FieldErrors<PostLockFormValues>) => {
+    setSubmitAttempt((c) => c + 1);
+  };
+
+  const handleValidSubmit = async (values: PostLockFormValues) => {
+    if (isOffline) return;
+    setServerErrors([]);
 
     try {
       const res = await requestEdit.mutateAsync({
-        employee_id: employeeId,
-        attendance_date: attendanceDate,
-        new_status: newStatus,
-        approver_role: approverRole,
-        notes: notes.trim() || undefined,
-        reason: reason.trim(),
+        employee_id: values.employee_id,
+        attendance_date: values.attendance_date,
+        new_status: values.new_status,
+        approver_role: values.approver_role,
+        notes: values.notes.trim() || undefined,
+        reason: values.reason.trim(),
       });
       pushToast({
         variant: "success",
@@ -97,177 +199,216 @@ export function PostLockEditModal({
       });
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to submit post-lock edit request.";
-      setErrorMessage(msg);
-      pushToast({ variant: "error", title: "Post-Lock Edit Failed", description: msg });
+      const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to submit post-lock edit request.");
+      for (const [field, message] of Object.entries(mapped.fieldErrors)) {
+        if (message) {
+          form.setError(field as keyof PostLockFormValues, { message });
+        }
+      }
+      setServerErrors(mapped.formErrors);
+      setSubmitAttempt((c) => c + 1);
+      pushToast({
+        variant: "error",
+        title: "Post-Lock Edit Failed",
+        description: mapped.formErrors[0] ?? "Please review highlighted fields.",
+      });
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-sidebar/50 p-4 backdrop-blur-[1px]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <Dialog
+      open={true}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isSubmitting) {
+          onClose();
+        }
       }}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain rounded-medium border border-border bg-card shadow-xl"
+      <DialogContent
+        closeLabel="Close post-lock edit modal"
+        closeDisabled={isSubmitting}
+        onOpenAutoFocus={(e) => {
+          if (firstSelectRef.current) {
+            e.preventDefault();
+            firstSelectRef.current.focus();
+          }
+        }}
+        onEscapeKeyDown={(e) => {
+          if (isSubmitting) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (isSubmitting || form.formState.isDirty) e.preventDefault();
+        }}
+        className="max-w-lg p-0 gap-0"
       >
-        <div className="flex items-center justify-between border-b border-border bg-background px-5 py-4">
+        <DialogHeader className="border-b border-border bg-background px-5 py-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-small bg-warning/15 text-warning">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-small bg-warning/15 text-warning">
               <Lock className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id={titleId} className="text-base font-bold text-foreground">
+              <DialogTitle className="text-base font-bold">
                 Request Post-Lock Edit ({yearMonth})
-              </h2>
-              <p className="text-[11px] text-muted-foreground">
+              </DialogTitle>
+              <DialogDescription className="text-[11px]">
                 Creates a Stage 2 governance approval (`attendance.post_lock_edit`) with audit diff.
-              </p>
+              </DialogDescription>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close post-lock edit modal"
-            className="rounded-small p-1.5 text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+        </DialogHeader>
+
+        <Form {...form}>
+          <form
+            noValidate
+            onSubmit={form.handleSubmit(handleValidSubmit, handleInvalid)}
+            className="space-y-4 p-5 text-xs"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+            <ErrorSummary items={summaryItems} submitAttempt={submitAttempt} />
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5 text-xs">
-          {errorMessage && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive"
-            >
-              <XCircle className="h-4 w-4 text-destructive shrink-0" aria-hidden="true" />
-              <span className="font-medium">{errorMessage}</span>
-            </div>
-          )}
-
-          <div>
-            <label htmlFor={empSelectId} className="block font-semibold text-foreground mb-1">
-              Employee
-            </label>
-            <select
-              id={empSelectId}
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              required
-              className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-            >
-              {employees.map((emp) => (
-                <option key={emp.employee_id} value={emp.employee_id}>
-                  {emp.employee_name} ({emp.employee_email})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor={dateInputId} className="block font-semibold text-foreground mb-1">
-                Attendance Date
-              </label>
-              <input
-                id={dateInputId}
-                type="date"
-                min={monthStart}
-                max={monthEnd}
-                value={attendanceDate}
-                onChange={(e) => setAttendanceDate(e.target.value)}
-                required
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-              />
-            </div>
-
-            <div>
-              <label htmlFor={statusSelectId} className="block font-semibold text-foreground mb-1">
-                Corrected Status
-              </label>
-              <select
-                id={statusSelectId}
-                value={newStatus}
-                onChange={(e) => setNewStatus(e.target.value as AttendanceStatusOption)}
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-              >
-                {ATTENDANCE_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {ATTENDANCE_STATUS_LABELS[st]} ({st})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor={approverRoleId} className="block font-semibold text-foreground mb-1">
-                Approver Gate
-              </label>
-              <select
-                id={approverRoleId}
-                value={approverRole}
-                onChange={(e) => setApproverRole(e.target.value as "hr_head" | "owner")}
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-              >
-                <option value="hr_head">HR Head Approval</option>
-                <option value="owner">Owner Approval</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor={notesInputId} className="block font-semibold text-foreground mb-1">
-                Updated Notes (Optional)
-              </label>
-              <input
-                id={notesInputId}
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="e.g. Retroactive correction"
-                className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor={reasonInputId} className="block font-semibold text-foreground mb-1">
-              Justification Reason
-            </label>
-            <textarea
-              id={reasonInputId}
-              rows={3}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-              minLength={3}
-              placeholder="Explain why a payroll-locked date requires modification..."
-              className="w-full rounded-small border border-input bg-card px-3 py-2 text-xs text-foreground"
+            <FormField
+              control={form.control}
+              name="employee_id"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel required>Employee</FormLabel>
+                  <FormControl>
+                    <Select
+                      {...field}
+                      required
+                      ref={(el) => {
+                        field.ref(el);
+                        firstSelectRef.current = el;
+                      }}
+                    >
+                      {employees.map((emp) => (
+                        <option key={emp.employee_id} value={emp.employee_id}>
+                          {emp.employee_name} ({emp.employee_email})
+                        </option>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={requestEdit.isPending || isOffline}
-              className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              {requestEdit.isPending ? "Submitting..." : "Submit Post-Lock Request"}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="attendance_date"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel required>Attendance Date</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="date" min={monthStart} max={monthEnd} required />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="new_status"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Corrected Status</FormLabel>
+                    <FormControl>
+                      <Select {...field}>
+                        {ATTENDANCE_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {ATTENDANCE_STATUS_LABELS[st]} ({st})
+                          </option>
+                        ))}
+                      </Select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="approver_role"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Approver Gate</FormLabel>
+                    <FormControl>
+                      <Select {...field}>
+                        <option value="hr_head">HR Head Approval</option>
+                        <option value="owner">Owner Approval</option>
+                      </Select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="notes"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center justify-between gap-2">
+                      <FormLabel>Updated Notes (Optional)</FormLabel>
+                      <CharacterCounter
+                        current={countCodePoints(notesValue)}
+                        max={MAX_ATTENDANCE_NOTES_CHARS}
+                      />
+                    </div>
+                    <FormControl>
+                      <Input {...field} type="text" placeholder="e.g. Retroactive correction" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <FormField
+              control={form.control}
+              name="reason"
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-center justify-between gap-2">
+                    <FormLabel required>Justification Reason</FormLabel>
+                    <CharacterCounter
+                      current={countCodePoints(reasonValue)}
+                      max={MAX_POST_LOCK_REASON_CHARS}
+                    />
+                  </div>
+                  <FormControl>
+                    <Textarea
+                      {...field}
+                      dir="auto"
+                      rows={3}
+                      required
+                      placeholder="Explain why a payroll-locked date requires modification..."
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <DialogFooter className="border-t border-border pt-3">
+              <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSubmitting || isOffline}
+                className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                {isSubmitting ? "Submitting..." : "Submit Post-Lock Request"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }

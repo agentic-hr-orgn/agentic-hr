@@ -15,6 +15,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { StandbyBanner } from "@/components/ui/standby-banner";
 import {
   VisibilityBadge,
@@ -23,6 +25,11 @@ import {
 } from "@/components/policies/policy-status-badges";
 import { useSearchPolicies } from "@/hooks/use-policies";
 import { isOfflineError } from "@/lib/api-request";
+import {
+  countCodePoints,
+  MAX_POLICY_SEARCH_QUERY_CHARS,
+  MIN_POLICY_SEARCH_QUERY_CHARS,
+} from "@/lib/limits";
 
 interface PolicySearchPanelProps {
   userRole: string;
@@ -86,8 +93,18 @@ export function PolicySearchPanel({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setValidationError("Enter at least 2 characters to search policy clauses.");
+    const len = countCodePoints(trimmed);
+    if (len < MIN_POLICY_SEARCH_QUERY_CHARS) {
+      setValidationError(
+        `Enter at least ${MIN_POLICY_SEARCH_QUERY_CHARS} characters to search policy clauses.`
+      );
+      queryInputRef.current?.focus();
+      return;
+    }
+    if (len > MAX_POLICY_SEARCH_QUERY_CHARS) {
+      setValidationError(
+        `Search query must be at most ${MAX_POLICY_SEARCH_QUERY_CHARS} characters.`
+      );
       queryInputRef.current?.focus();
       return;
     }
@@ -155,41 +172,41 @@ export function PolicySearchPanel({
 
           <div role="search" aria-label="Search corporate policies">
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
-              <div>
-                <label
-                  htmlFor={queryInputId}
-                  className="block text-xs font-semibold text-foreground mb-1.5"
-                >
+              <Field controlId={queryInputId} className="gap-1.5">
+                <FieldLabel className="text-xs font-semibold text-foreground">
                   Search Query (English or Urdu / اردو)
-                </label>
+                </FieldLabel>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id={queryInputId}
-                    ref={queryInputRef}
-                    name="query"
-                    type="search"
-                    dir="auto"
-                    value={query}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="search"
-                    aria-invalid={validationError ? "true" : undefined}
-                    aria-describedby={validationError ? queryErrorId : undefined}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                      }
-                    }}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      if (validationError && e.target.value.trim().length >= 2) {
-                        setValidationError(null);
-                      }
-                    }}
-                    placeholder="Ask in English or Urdu, e.g., annual leave carry forward or سالانہ چھٹی..."
-                    className="flex-1 rounded-small border border-border bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
-                  />
+                  <FieldControl>
+                    <Input
+                      ref={queryInputRef}
+                      name="query"
+                      type="search"
+                      dir="auto"
+                      value={query}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="search"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        if (
+                          validationError &&
+                          countCodePoints(e.target.value.trim()) >= MIN_POLICY_SEARCH_QUERY_CHARS &&
+                          countCodePoints(e.target.value.trim()) <= MAX_POLICY_SEARCH_QUERY_CHARS
+                        ) {
+                          setValidationError(null);
+                        }
+                      }}
+                      placeholder="Ask in English or Urdu, e.g., annual leave carry forward or سالانہ چھٹی..."
+                      className="flex-1 bg-card px-3.5 py-2.5 text-sm"
+                    />
+                  </FieldControl>
                   <Button
                     type="submit"
                     disabled={searchMutation.isPending || isBackendOffline}
@@ -199,16 +216,10 @@ export function PolicySearchPanel({
                     {searchMutation.isPending ? "Searching..." : "Search Policies"}
                   </Button>
                 </div>
-                {validationError && (
-                  <p
-                    id={queryErrorId}
-                    role="alert"
-                    className="mt-1.5 text-xs font-medium text-destructive"
-                  >
-                    {validationError}
-                  </p>
-                )}
-              </div>
+                <FieldError id={queryErrorId} announce="assertive">
+                  {validationError}
+                </FieldError>
+              </Field>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                 <fieldset>

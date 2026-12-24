@@ -19,6 +19,9 @@ import {
 } from "@/components/helpdesk/ticket-status-badges";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { formatPKT } from "@/lib/format";
 
 export interface StaffQueueFilters {
@@ -78,67 +81,83 @@ export function StaffQueueTab({
         <div role="search" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <div className="relative">
             <Search
-              className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10"
               aria-hidden="true"
             />
-            <input
-              type="search"
-              dir="auto"
-              aria-label="Search staff queue"
-              placeholder="Search TKT- or subject..."
-              value={filters.search}
-              onChange={(e) => onFiltersChange({ ...filters, search: e.target.value })}
-              className="w-full rounded-small border border-border bg-card pl-8 pr-2.5 py-1.5 text-xs text-foreground"
-            />
+            <Field className="gap-0">
+              <FieldLabel className="sr-only">Search staff queue</FieldLabel>
+              <FieldControl>
+                <Input
+                  type="search"
+                  dir="auto"
+                  placeholder="Search TKT- or subject..."
+                  value={filters.search}
+                  onChange={(e) => onFiltersChange({ ...filters, search: e.target.value })}
+                  className="h-8 bg-card pl-8 pr-2.5 py-1.5 text-xs text-foreground"
+                />
+              </FieldControl>
+            </Field>
           </div>
 
-          <select
-            aria-label="Filter queue by status"
-            value={filters.status}
-            onChange={(e) =>
-              onFiltersChange({ ...filters, status: e.target.value as TicketStatus | "" })
-            }
-            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-          >
-            <option value="">All Statuses</option>
-            {TICKET_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {STATUS_LABELS[st]}
-              </option>
-            ))}
-          </select>
+          <Field className="gap-0">
+            <FieldLabel className="sr-only">Filter queue by status</FieldLabel>
+            <FieldControl>
+              <Select
+                value={filters.status}
+                onChange={(e) =>
+                  onFiltersChange({ ...filters, status: e.target.value as TicketStatus | "" })
+                }
+                className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <option value="">All Statuses</option>
+                {TICKET_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {STATUS_LABELS[st]}
+                  </option>
+                ))}
+              </Select>
+            </FieldControl>
+          </Field>
 
-          <select
-            aria-label="Filter queue by category"
-            value={filters.category}
-            onChange={(e) =>
-              onFiltersChange({ ...filters, category: e.target.value as TicketCategory | "" })
-            }
-            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-          >
-            <option value="">All Categories</option>
-            {TICKET_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {CATEGORY_LABELS[cat]}
-              </option>
-            ))}
-          </select>
+          <Field className="gap-0">
+            <FieldLabel className="sr-only">Filter queue by category</FieldLabel>
+            <FieldControl>
+              <Select
+                value={filters.category}
+                onChange={(e) =>
+                  onFiltersChange({ ...filters, category: e.target.value as TicketCategory | "" })
+                }
+                className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <option value="">All Categories</option>
+                {TICKET_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </Select>
+            </FieldControl>
+          </Field>
 
-          <select
-            aria-label="Filter queue by priority"
-            value={filters.priority}
-            onChange={(e) =>
-              onFiltersChange({ ...filters, priority: e.target.value as TicketPriority | "" })
-            }
-            className="rounded-small border border-border bg-card px-2.5 py-1.5 text-xs text-foreground"
-          >
-            <option value="">All Priorities</option>
-            {TICKET_PRIORITIES.map((pri) => (
-              <option key={pri} value={pri}>
-                {PRIORITY_LABELS[pri]}
-              </option>
-            ))}
-          </select>
+          <Field className="gap-0">
+            <FieldLabel className="sr-only">Filter queue by priority</FieldLabel>
+            <FieldControl>
+              <Select
+                value={filters.priority}
+                onChange={(e) =>
+                  onFiltersChange({ ...filters, priority: e.target.value as TicketPriority | "" })
+                }
+                className="h-8 bg-card px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <option value="">All Priorities</option>
+                {TICKET_PRIORITIES.map((pri) => (
+                  <option key={pri} value={pri}>
+                    {PRIORITY_LABELS[pri]}
+                  </option>
+                ))}
+              </Select>
+            </FieldControl>
+          </Field>
         </div>
       </CardHeader>
 

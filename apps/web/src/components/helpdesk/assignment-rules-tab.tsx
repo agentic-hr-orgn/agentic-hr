@@ -11,8 +11,12 @@ import {
 } from "@/components/helpdesk/ticket-status-badges";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useUpdateTicketRule } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
+import { parseDecimal } from "@/lib/form-utils";
 import { useToastStore } from "@/stores/toast-store";
 
 interface AssignmentRuleRowProps {
@@ -27,11 +31,11 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
 
   const [role, setRole] = useState<AssigneeRole>(rule.default_assignee_role);
   const [assigneeUserId, setAssigneeUserId] = useState<string>(rule.default_assignee_user_id ?? "");
-  const [slaHours, setSlaHours] = useState<number>(rule.sla_hours);
-  const [reminderBeforeHours, setReminderBeforeHours] = useState<number>(
-    rule.reminder_before_hours
+  const [slaHours, setSlaHours] = useState<string>(String(rule.sla_hours));
+  const [reminderBeforeHours, setReminderBeforeHours] = useState<string>(
+    String(rule.reminder_before_hours)
   );
-  const [reopenDays, setReopenDays] = useState<number>(rule.reopen_window_days);
+  const [reopenDays, setReopenDays] = useState<string>(String(rule.reopen_window_days));
   const [rowError, setRowError] = useState<string | null>(null);
 
   const categoryLabel = CATEGORY_LABELS[rule.category] ?? rule.category;
@@ -40,16 +44,38 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
     if (updateRule.isPending || isOffline) return;
     setRowError(null);
 
-    if (slaHours < 1 || slaHours > 720) {
-      setRowError(`${categoryLabel}: SLA hours must be between 1 and 720.`);
+    const parsedSla = parseDecimal(slaHours, {
+      min: 1,
+      max: 720,
+      decimals: 0,
+      label: `${categoryLabel} SLA hours`,
+    });
+    if (!parsedSla.ok) {
+      setRowError(parsedSla.message);
       return;
     }
-    if (reminderBeforeHours < 0 || reminderBeforeHours >= slaHours) {
+    const parsedReminder = parseDecimal(reminderBeforeHours, {
+      min: 0,
+      max: 719,
+      decimals: 0,
+      label: `${categoryLabel} reminder hours`,
+    });
+    if (!parsedReminder.ok) {
+      setRowError(parsedReminder.message);
+      return;
+    }
+    if (parsedReminder.value >= parsedSla.value) {
       setRowError(`${categoryLabel}: Reminder hours must be strictly less than SLA hours.`);
       return;
     }
-    if (reopenDays < 0 || reopenDays > 90) {
-      setRowError(`${categoryLabel}: Reopen window must be between 0 and 90 days.`);
+    const parsedReopen = parseDecimal(reopenDays, {
+      min: 0,
+      max: 90,
+      decimals: 0,
+      label: `${categoryLabel} reopen window`,
+    });
+    if (!parsedReopen.ok) {
+      setRowError(parsedReopen.message);
       return;
     }
 
@@ -59,15 +85,15 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
         payload: {
           default_assignee_role: role,
           default_assignee_user_id: assigneeUserId ? assigneeUserId : null,
-          sla_hours: slaHours,
-          reminder_before_hours: reminderBeforeHours,
-          reopen_window_days: reopenDays,
+          sla_hours: parsedSla.value,
+          reminder_before_hours: parsedReminder.value,
+          reopen_window_days: parsedReopen.value,
         },
       });
       pushToast({
         variant: "success",
         title: `Saved ${categoryLabel} Rule`,
-        description: `SLA ${slaHours}h, Reminder -${reminderBeforeHours}h, Reopen ${reopenDays}d.`,
+        description: `SLA ${parsedSla.value}h, Reminder -${parsedReminder.value}h, Reopen ${parsedReopen.value}d.`,
       });
     } catch (err: unknown) {
       if (!isOfflineError(err)) {
@@ -90,75 +116,92 @@ function AssignmentRuleRow({ rule, staffOptions, isOffline }: AssignmentRuleRowP
       </td>
 
       <td className="py-3 pr-2 align-top">
-        <select
-          aria-label={`${categoryLabel} default assignee role`}
-          value={role}
-          onChange={(e) => setRole(e.target.value as AssigneeRole)}
-          disabled={isOffline}
-          className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-        >
-          {ASSIGNEE_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {ASSIGNEE_ROLE_LABELS[r]}
-            </option>
-          ))}
-        </select>
+        <Field controlId={`rule-role-${rule.category}`} className="gap-0">
+          <FieldLabel className="sr-only">{`${categoryLabel} default assignee role`}</FieldLabel>
+          <FieldControl>
+            <Select
+              value={role}
+              onChange={(e) => setRole(e.target.value as AssigneeRole)}
+              disabled={isOffline}
+              className="h-8 bg-card px-2 py-1.5 text-xs text-foreground"
+            >
+              {ASSIGNEE_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ASSIGNEE_ROLE_LABELS[r]}
+                </option>
+              ))}
+            </Select>
+          </FieldControl>
+        </Field>
       </td>
 
       <td className="py-3 pr-2 align-top">
-        <select
-          aria-label={`${categoryLabel} default assignee user`}
-          value={assigneeUserId}
-          onChange={(e) => setAssigneeUserId(e.target.value)}
-          disabled={isOffline}
-          className="w-full rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-        >
-          <option value="">Fallback to Role</option>
-          {staffOptions.map((emp) => (
-            <option key={emp.user_id} value={emp.user_id}>
-              {emp.full_name}
-            </option>
-          ))}
-        </select>
+        <Field controlId={`rule-user-${rule.category}`} className="gap-0">
+          <FieldLabel className="sr-only">{`${categoryLabel} default assignee user`}</FieldLabel>
+          <FieldControl>
+            <Select
+              value={assigneeUserId}
+              onChange={(e) => setAssigneeUserId(e.target.value)}
+              disabled={isOffline}
+              className="h-8 bg-card px-2 py-1.5 text-xs text-foreground"
+            >
+              <option value="">Fallback to Role</option>
+              {staffOptions.map((emp) => (
+                <option key={emp.user_id} value={emp.user_id}>
+                  {emp.full_name}
+                </option>
+              ))}
+            </Select>
+          </FieldControl>
+        </Field>
       </td>
 
       <td className="py-3 pr-2 align-top">
-        <input
-          type="number"
-          min={1}
-          max={720}
-          aria-label={`${categoryLabel} SLA hours`}
-          value={slaHours}
-          onChange={(e) => setSlaHours(Number(e.target.value) || 0)}
-          disabled={isOffline}
-          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-        />
+        <Field controlId={`rule-sla-${rule.category}`} className="gap-0">
+          <FieldLabel className="sr-only">{`${categoryLabel} SLA hours`}</FieldLabel>
+          <FieldControl>
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={slaHours}
+              onChange={(e) => setSlaHours(e.target.value)}
+              disabled={isOffline}
+              className="h-8 w-20 bg-card px-2 py-1.5 text-xs text-foreground"
+            />
+          </FieldControl>
+        </Field>
       </td>
 
       <td className="py-3 pr-2 align-top">
-        <input
-          type="number"
-          min={0}
-          max={719}
-          aria-label={`${categoryLabel} reminder before hours`}
-          value={reminderBeforeHours}
-          onChange={(e) => setReminderBeforeHours(Number(e.target.value) || 0)}
-          disabled={isOffline}
-          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-        />
+        <Field controlId={`rule-reminder-${rule.category}`} className="gap-0">
+          <FieldLabel className="sr-only">{`${categoryLabel} reminder before hours`}</FieldLabel>
+          <FieldControl>
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={reminderBeforeHours}
+              onChange={(e) => setReminderBeforeHours(e.target.value)}
+              disabled={isOffline}
+              className="h-8 w-20 bg-card px-2 py-1.5 text-xs text-foreground"
+            />
+          </FieldControl>
+        </Field>
       </td>
 
       <td className="py-3 pr-2 align-top">
-        <input
-          type="number"
-          min={0}
-          max={90}
-          aria-label={`${categoryLabel} reopen window days`}
-          value={reopenDays}
-          onChange={(e) => setReopenDays(Number(e.target.value) || 0)}
-          disabled={isOffline}
-          className="w-20 rounded-small border border-border bg-card px-2 py-1.5 text-xs text-foreground"
-        />
+        <Field controlId={`rule-reopen-${rule.category}`} className="gap-0">
+          <FieldLabel className="sr-only">{`${categoryLabel} reopen window days`}</FieldLabel>
+          <FieldControl>
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={reopenDays}
+              onChange={(e) => setReopenDays(e.target.value)}
+              disabled={isOffline}
+              className="h-8 w-20 bg-card px-2 py-1.5 text-xs text-foreground"
+            />
+          </FieldControl>
+        </Field>
       </td>
 
       <td className="py-3 align-top text-right">

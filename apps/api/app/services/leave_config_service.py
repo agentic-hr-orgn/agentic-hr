@@ -594,6 +594,38 @@ class LeaveConfigService:
             )
 
         fields_set = payload.model_fields_set
+        effective_is_paid = (
+            payload.is_paid
+            if ("is_paid" in fields_set and payload.is_paid is not None)
+            else bool(lt.is_paid)
+        )
+        effective_allowance = (
+            payload.annual_allowance_days
+            if ("annual_allowance_days" in fields_set and payload.annual_allowance_days is not None)
+            else Decimal(str(lt.annual_allowance_days))
+        )
+        setting_allowance_to_zero = (
+            "annual_allowance_days" in fields_set
+            and payload.annual_allowance_days is not None
+            and payload.annual_allowance_days == Decimal("0.00")
+        )
+        flipping_paid_to_true = (
+            "is_paid" in fields_set and payload.is_paid is True and not bool(lt.is_paid)
+        )
+        if (
+            (setting_allowance_to_zero or flipping_paid_to_true)
+            and effective_is_paid
+            and effective_allowance == Decimal("0.00")
+            and not payload.confirm_zero_allowance
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "ZERO_ALLOWANCE_NOT_CONFIRMED: Setting a paid leave type to 0 "
+                    "annual_allowance_days requires confirm_zero_allowance=true."
+                ),
+            )
+
         updated_fields: list[str] = []
         for field_name in (
             "name",
