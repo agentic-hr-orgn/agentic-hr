@@ -5,6 +5,7 @@ import { SendHorizontal, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CharacterCounter } from "@/components/ui/character-counter";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
+import { LangText } from "@/components/ui/lang-text";
 import { Textarea } from "@/components/ui/textarea";
 import { countCodePoints, MAX_CHAT_MESSAGE_CHARS } from "@/lib/limits";
 
@@ -73,7 +74,7 @@ export function ChatComposer({
             onClick={() => onChange(item.prompt)}
             className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
           >
-            {item.label}
+            <LangText>{item.label}</LangText>
           </button>
         ))}
       </div>

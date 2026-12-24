@@ -43,8 +43,9 @@ import {
   useTicketDetail,
   useUpdateTicket,
 } from "@/hooks/use-tickets";
+import { LangText } from "@/components/ui/lang-text";
+import { useFormatters } from "@/hooks/use-formatters";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 import {
   countCodePoints,
   MAX_TICKET_MESSAGE_CHARS,
@@ -79,6 +80,7 @@ function TicketDetailBody({
   isOffline,
 }: TicketDetailBodyProps) {
   const nowMs = useClientNowMs();
+  const { formatDateTime } = useFormatters();
   const pushToast = useToastStore((s) => s.pushToast);
 
   const updateTicket = useUpdateTicket();
@@ -255,22 +257,23 @@ function TicketDetailBody({
       </div>
 
       <div>
-        <h3 dir="auto" className="text-sm font-bold text-foreground">
+        <LangText as="h3" className="text-sm font-bold text-foreground">
           {ticket.subject}
-        </h3>
-        <p
-          dir="auto"
+        </LangText>
+        <LangText
+          as="p"
           className="mt-1.5 rounded-small border border-border bg-background px-3 py-2.5 text-xs text-foreground leading-relaxed whitespace-pre-wrap"
         >
           {ticket.description}
-        </p>
+        </LangText>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-muted-foreground rounded-small border border-border bg-card p-3">
         <div className="flex items-center gap-1.5">
           <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           <span>
-            SLA Due: <strong className="text-foreground">{formatPKT(ticket.sla_due_at)}</strong>
+            SLA Due:{" "}
+            <strong className="text-foreground">{formatDateTime(ticket.sla_due_at)}</strong>
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -283,7 +286,7 @@ function TicketDetailBody({
           Source: <strong className="text-foreground">{ticket.source}</strong>
         </div>
         <div>
-          Created: <strong className="text-foreground">{formatPKT(ticket.created_at)}</strong>
+          Created: <strong className="text-foreground">{formatDateTime(ticket.created_at)}</strong>
         </div>
       </div>
 
@@ -413,12 +416,12 @@ function TicketDetailBody({
                         Internal Only
                       </Badge>
                     )}
-                    <span>{formatPKT(msg.created_at)}</span>
+                    <span>{formatDateTime(msg.created_at)}</span>
                   </div>
                 </div>
-                <p dir="auto" className="text-foreground whitespace-pre-wrap leading-relaxed">
+                <LangText as="p" className="text-foreground whitespace-pre-wrap leading-relaxed">
                   {msg.body}
-                </p>
+                </LangText>
               </div>
             ))}
           </div>
@@ -591,7 +594,7 @@ function TicketDetailBody({
               <p className="text-xs font-bold text-foreground">Need More Help?</p>
               {ticket.reopen_until && (
                 <span className="text-[11px] text-muted-foreground">
-                  Reopen window ends: {formatPKT(ticket.reopen_until)}
+                  Reopen window ends: {formatDateTime(ticket.reopen_until)}
                 </span>
               )}
             </div>

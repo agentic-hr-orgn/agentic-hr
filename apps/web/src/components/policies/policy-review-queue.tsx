@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, XCircle } from "lucide-react";
 import type { PolicyReviewQueueItem } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
+import { LangText } from "@/components/ui/lang-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -95,7 +96,9 @@ export function PolicyReviewQueue({
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-foreground">{doc.title}</span>
+                        <span className="text-xs font-bold text-foreground">
+                          <LangText>{doc.title}</LangText>
+                        </span>
                         <Badge variant="outline" className="text-[10px] font-mono">
                           v{doc.version ?? 1}
                         </Badge>

@@ -26,7 +26,7 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -182,12 +182,12 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
     expect(await screen.findByText("Policy archived")).toBeInTheDocument();
   });
 
-  it("PoliciesPage renders StandbyBanner when FastAPI backend is offline", () => {
+  it("PoliciesPage renders OfflineBanner when FastAPI backend is offline", () => {
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
-      status: "standby",
+      status: "offline",
       health: null,
       isLive: false,
-      isStandby: true,
+      isOffline: true,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -240,7 +240,7 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       data: {
         id: "emp-1",
         tenant_id: "t-acme",
-        full_name: "Ubaid Qureshi",
+        full_name: "Amina Siddiqui",
         email: "owner@acme.internal",
         job_title: "CEO",
         employment_type: "full_time",

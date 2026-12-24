@@ -58,7 +58,7 @@ test.describe("Stage 4 (Milestone B) E2E Smoke & Navigation Tests", () => {
     await expect(page.getByText("Company Structure").first()).toBeVisible();
     await expect(page.getByText("Add Employees").first()).toBeVisible();
     await expect(page.getByText("Test & Launch").first()).toBeVisible();
-    await expect(page.getByText("agentic.hr.test.ubaid.owner@gmail.com")).toBeVisible();
+    await expect(page.getByText(/Can't reach the server/i).first()).toBeVisible();
 
     expect(errors).toEqual([]);
   });

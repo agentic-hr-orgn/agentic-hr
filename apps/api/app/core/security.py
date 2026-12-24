@@ -6,6 +6,7 @@ Authoritative authorization is resolved strictly from verified JWT claims + loca
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -59,6 +60,8 @@ class AuthenticatedUserContext(BaseModel):
     is_payroll_admin: bool = False
     permissions: list[str] = []
     is_tenant_suspended: bool = False
+    tenant_timezone: str = "Asia/Karachi"
+    ui_locale: Literal["en", "ur"] = "en"
 
 
 async def _resolve_authenticated_context(

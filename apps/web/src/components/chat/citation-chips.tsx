@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { BookOpen, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import type { CitationItem } from "@agentic-hr/contracts";
+import { LangText } from "@/components/ui/lang-text";
 
 interface CitationChipsProps {
   citations: CitationItem[];
@@ -57,7 +58,7 @@ export function CitationChips({ citations }: CitationChipsProps) {
               className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-info/10 px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:bg-info/15 transition-colors"
             >
               <span>
-                {cit.title} &middot; v{cit.version} &middot; p.{pageLabel}
+                <LangText>{cit.title}</LangText> &middot; v{cit.version} &middot; p.{pageLabel}
               </span>
               <ExternalLink className="h-3 w-3 text-primary" aria-hidden="true" />
             </Link>
@@ -70,12 +71,12 @@ export function CitationChips({ citations }: CitationChipsProps) {
           {citations.map((cit, idx) => (
             <div key={`snippet-${cit.chunk_id}-${idx}`} className="text-[11px] space-y-0.5">
               <p className="font-semibold text-foreground">
-                {cit.title} (v{cit.version}
+                <LangText>{cit.title}</LangText> (v{cit.version}
                 {cit.section ? ` · ${cit.section}` : ""})
               </p>
-              <p dir="auto" className="text-muted-foreground leading-relaxed">
+              <LangText as="p" className="text-muted-foreground leading-relaxed">
                 {cit.snippet}
-              </p>
+              </LangText>
             </div>
           ))}
         </div>

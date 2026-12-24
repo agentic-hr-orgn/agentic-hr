@@ -10,7 +10,7 @@ import * as employeesHook from "@/hooks/use-employees";
 import * as notificationsHook from "@/hooks/use-notifications";
 import * as uiStoreHook from "@/stores/ui-store";
 import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
-import { getTodayPKTDateString } from "@/lib/format";
+import { getTodayDateString } from "@/lib/format";
 import type {
   EmployeeListResponse,
   EmployeeProfile,
@@ -46,7 +46,7 @@ const SAMPLE_LIST: EmployeeListResponse = {
       id: "emp-1",
       tenant_id: "tenant-1",
       employee_code: "EMP-001",
-      full_name: "Ubaid Qureshi",
+      full_name: "Amina Siddiqui",
       email: "ubaid@acme.internal",
       department_id: "dept-1",
       department_name: "Engineering",
@@ -108,7 +108,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -128,6 +128,8 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
         is_hr_head: true,
         is_payroll_admin: true,
         permissions: ["all"],
+        tenant_timezone: "Asia/Karachi",
+        ui_locale: "en",
       },
       isLoading: false,
       error: null,
@@ -174,7 +176,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       isPending: false,
     } as any);
 
-    const todayPkt = getTodayPKTDateString();
+    const todayPkt = getTodayDateString("Asia/Karachi");
     vi.spyOn(employeesHook, "useEmployeeDocuments").mockReturnValue({
       data: [
         {
@@ -231,7 +233,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
         {
           id: "emp-1",
           employee_code: "EMP-001",
-          full_name: "Ubaid Qureshi",
+          full_name: "Amina Siddiqui",
           job_title: "CTO",
           department_name: "Engineering",
           status: "active",
@@ -328,7 +330,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     const useEmpSpy = vi.spyOn(employeesHook, "useEmployees");
     render(<EmployeesPage />);
 
-    expect(screen.getByText("Ubaid Qureshi")).toBeInTheDocument();
+    expect(screen.getByText("Amina Siddiqui")).toBeInTheDocument();
     expect(screen.getByText("ubaid@acme.internal")).toBeInTheDocument();
     expect(screen.getByText(/Page/i)).toHaveTextContent("Page 1 of 2 • 20 total employees");
 
@@ -343,7 +345,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       expect.objectContaining({ search: "Zainab", page: 1 })
     );
 
-    // Offline -> StandbyBanner shown
+    // Offline -> OfflineBanner shown
     useEmpSpy.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -353,9 +355,9 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       refetch: vi.fn(),
     } as any);
     const { rerender } = render(<EmployeesPage />);
-    expect(screen.getByText(/Directory in Standby Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Directory Offline/i)).toBeInTheDocument();
 
-    // Live HTTP 403 -> explicit role="alert", NOT StandbyBanner
+    // Live HTTP 403 -> explicit role="alert", NOT OfflineBanner
     useEmpSpy.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -372,7 +374,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     mockUpdateEmployee.mockResolvedValueOnce(SENSITIVE_PROFILE);
     render(<EmployeesPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Ubaid Qureshi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Amina Siddiqui" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -413,7 +415,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     } as any);
 
     render(<EmployeesPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Ubaid Qureshi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Amina Siddiqui" }));
 
     expect(
       await screen.findByText(/Restricted — Owner, HR Head, Payroll Admin, or Self Only/i)
@@ -431,7 +433,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     });
 
     render(<EmployeesPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Ubaid Qureshi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Amina Siddiqui" }));
     fireEvent.click(await screen.findByRole("tab", { name: /Document Vault \(2\)/i }));
 
     expect(screen.getByText("Google Drive")).toBeInTheDocument();
@@ -476,7 +478,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     fireEvent.click(screen.getByRole("tab", { name: /Org Chart/i }));
 
     expect(screen.getByText(/Reporting Hierarchy \(3 Employees\)/i)).toBeInTheDocument();
-    expect(screen.getByText("Ubaid Qureshi")).toBeInTheDocument();
+    expect(screen.getByText("Amina Siddiqui")).toBeInTheDocument();
     expect(screen.getByText("1 direct report")).toBeInTheDocument();
     expect(screen.getByText("Zainab Ali")).toBeInTheDocument();
     expect(screen.getByText(/Unassigned \/ No Manager \(1\)/i)).toBeInTheDocument();
@@ -484,7 +486,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
 
     // Collapse root node hides child
     fireEvent.click(
-      screen.getByRole("button", { name: /Collapse direct reports for Ubaid Qureshi/i })
+      screen.getByRole("button", { name: /Collapse direct reports for Amina Siddiqui/i })
     );
     expect(screen.queryByText("Zainab Ali")).not.toBeInTheDocument();
   });
@@ -496,7 +498,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     fireEvent.click(screen.getByRole("button", { name: /Notifications \(1 unread\)/i }));
 
     expect(await screen.findByText("Security Clearance expires in 1 day")).toBeInTheDocument();
-    expect(screen.getByText("10:00 PKT", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/10:00\s+(?:PKT|GMT\+5)/)).toBeInTheDocument();
 
     // Click item to mark read
     fireEvent.click(screen.getByText("Security Clearance expires in 1 day"));

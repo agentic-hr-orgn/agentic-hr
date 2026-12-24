@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, RefreshCw, ShieldAlert } from "lucide-react";
 import type { OnboardingStepSaveRequest } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { Step1ConnectTools } from "@/components/onboarding/step1-connect-tools";
 import { Step2UploadPolicies } from "@/components/onboarding/step2-upload-policies";
 import { Step3CompanyStructure } from "@/components/onboarding/step3-company-structure";
@@ -22,7 +22,7 @@ export default function OnboardingPage() {
   const hydrated = useHydrated();
   const { data: currentUser } = useCurrentUser();
   const {
-    isStandby,
+    isOffline: isBackendOffline,
     useFakeIntegrations,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
@@ -53,7 +53,7 @@ export default function OnboardingPage() {
 
   const effectiveOnboardingState = hydrated ? onboardingState : undefined;
   const effectiveStateLoading = hydrated ? isStateLoading : false;
-  const isOffline = hydrated && (isStandby || isOfflineError(stateError));
+  const isOffline = hydrated && (isBackendOffline || isOfflineError(stateError));
   const liveHttpError =
     stepSaveError ||
     (hydrated && stateError && !isOfflineError(stateError) ? stateError.message : null);
@@ -122,11 +122,10 @@ export default function OnboardingPage() {
         </div>
       </div>
 
-      {/* StandbyBanner ONLY when FastAPI is genuinely offline */}
+      {/* OfflineBanner ONLY when FastAPI is genuinely offline */}
       {isOffline && (
-        <StandbyBanner
-          title="Onboarding Wizard in Standby Mode"
-          message="FastAPI backend is currently unreachable. Connect FastAPI to save onboarding progress, upload policies, and import employees to PostgreSQL."
+        <OfflineBanner
+          title="Onboarding Wizard Offline"
           onRetry={handleRetryBackend}
           isRetrying={isHealthFetching}
         />

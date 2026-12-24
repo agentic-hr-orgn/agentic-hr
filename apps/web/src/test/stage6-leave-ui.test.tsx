@@ -155,14 +155,14 @@ describe("Stage 6 Prompt 5 — Leave Workspace, AI Intake, Settings & Step 3 UI"
     vi.clearAllMocks();
     act(() => {
       useToastStore.getState().clearToasts();
-      useConnectorStore.setState({ bannerMessage: null, errorMessage: null });
+      useConnectorStore.getState().reset();
     });
 
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
@@ -651,7 +651,7 @@ describe("Stage 6 Prompt 5 — Leave Workspace, AI Intake, Settings & Step 3 UI"
     );
   });
 
-  it("shows StandbyBanner strictly on offline errors and role=alert on live HTTP errors", () => {
+  it("shows OfflineBanner strictly on offline errors and role=alert on live HTTP errors", () => {
     vi.spyOn(leaveHook, "useMyLeaveBalances").mockReturnValue({
       data: [],
       isLoading: false,

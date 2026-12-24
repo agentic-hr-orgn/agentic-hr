@@ -77,7 +77,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
     vi.mocked(backendStatusHook.useBackendStatus).mockReturnValue({
       status: "online",
       isOnline: true,
-      isStandby: false,
+      isOffline: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
@@ -466,7 +466,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
     expect(screen.getByText("Access Restricted")).toBeInTheDocument();
   });
 
-  it("shows StandbyBanner only on ApiOfflineError and renders live ApiHttpError in role=alert", () => {
+  it("shows OfflineBanner only on ApiOfflineError and renders live ApiHttpError in role=alert", () => {
     vi.mocked(chatHook.useChatSessions).mockReturnValue({
       data: [],
       isLoading: false,
@@ -477,7 +477,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
 
     const { rerender } = render(<PolicyChatPage />);
     expect(screen.getByRole("alert")).toHaveTextContent("Live HTTP validation error");
-    expect(screen.queryByText(/FastAPI Backend in Standby Mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend Offline/i)).not.toBeInTheDocument();
 
     vi.mocked(chatHook.useChatSessions).mockReturnValue({
       data: [],
@@ -488,7 +488,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
     } as unknown as ReturnType<typeof chatHook.useChatSessions>);
 
     rerender(<PolicyChatPage />);
-    expect(screen.getByText(/FastAPI Backend in Standby Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Backend Offline/i)).toBeInTheDocument();
   });
 
   it("resolves header route titles cleanly for /chat, /policy-gaps, and /helpdesk", () => {

@@ -27,8 +27,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useCreateEmployee } from "@/hooks/use-employees";
+import { useFormatters } from "@/hooks/use-formatters";
 import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
-import { getTodayPKTDateString } from "@/lib/format";
 import {
   MAX_EMPLOYEE_BANK_CHARS,
   MAX_EMPLOYEE_CNIC_CHARS,
@@ -142,6 +142,7 @@ export function AddEmployeeModal({
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [submitAttempt, setSubmitAttempt] = useState(0);
 
+  const { getTodayDateString } = useFormatters();
   const form = useForm<AddEmployeeFormValues>({
     resolver: zodResolver(addEmployeeSchema),
     shouldFocusError: false,
@@ -153,7 +154,7 @@ export function AddEmployeeModal({
       manager_id: "",
       job_title: "",
       employment_type: "full_time",
-      join_date: getTodayPKTDateString(),
+      join_date: getTodayDateString(),
       cnic: "",
       bank_account: "",
     },

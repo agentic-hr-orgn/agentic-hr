@@ -8,7 +8,7 @@ import { ChatHistorySidebar } from "@/components/chat/chat-history-sidebar";
 import { ChatMessageBubble } from "@/components/chat/chat-message-bubble";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import {
   useAskHrFromMessage,
@@ -37,7 +37,7 @@ export default function PolicyChatPage() {
   const pushToast = useToastStore((s) => s.pushToast);
 
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -90,7 +90,7 @@ export default function PolicyChatPage() {
 
   const isOffline =
     hydrated &&
-    (isBackendStandby ||
+    (isBackendOffline ||
       isOfflineError(sessionsError) ||
       isOfflineError(messagesError) ||
       isOfflineError(actionError));
@@ -382,7 +382,7 @@ export default function PolicyChatPage() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Policy Brain streaming chat requires a live backend connection."
           onRetry={() => {
             refetchHealth();

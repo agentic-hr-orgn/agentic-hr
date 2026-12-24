@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { formatPKT } from "@/lib/format";
+import { LangText } from "@/components/ui/lang-text";
+import { useFormatters } from "@/hooks/use-formatters";
 
 interface ChatHistorySidebarProps {
   sessions: ChatSession[];
@@ -32,6 +33,7 @@ export function ChatHistorySidebar({
   onCreateSession,
   onDeleteSession,
 }: ChatHistorySidebarProps) {
+  const { formatDateTime } = useFormatters();
   const [filterText, setFilterText] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -136,10 +138,10 @@ export function ChatHistorySidebar({
                         isActive ? "text-primary" : "text-foreground"
                       }`}
                     >
-                      {session.title || "New conversation"}
+                      <LangText>{session.title || "New conversation"}</LangText>
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                      <span>{formatPKT(timestamp)}</span>
+                      <span>{formatDateTime(timestamp)}</span>
                       <Badge variant="outline" className="text-[9px] uppercase px-1 py-0">
                         {session.language}
                       </Badge>

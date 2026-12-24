@@ -25,9 +25,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterCounter } from "@/components/ui/character-counter";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { StatePanel } from "@/components/ui/state-panel";
 import { Textarea } from "@/components/ui/textarea";
 import { useBackendStatus } from "@/hooks/use-backend-status";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useHydrated } from "@/hooks/use-hydrated";
 import {
@@ -37,7 +39,6 @@ import {
   useRejectMutation,
   useRequestChangesMutation,
 } from "@/hooks/use-approvals";
-import { formatPKT } from "@/lib/format";
 import {
   countCodePoints,
   MAX_APPROVAL_CHANGES_REASON_CHARS,
@@ -58,7 +59,8 @@ interface RevisionSummaryView {
 export default function ApprovalsPage() {
   const hydrated = useHydrated();
   const { data: currentUser } = useCurrentUser();
-  const { isStandby: isBackendStandby } = useBackendStatus();
+  const { isOffline: isBackendOffline } = useBackendStatus();
+  const { formatDate, formatDateTime } = useFormatters();
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null);
 
@@ -97,7 +99,7 @@ export default function ApprovalsPage() {
 
   const isOfflineStandby =
     hydrated &&
-    (isBackendStandby || (!!effectiveError && effectiveError.message.startsWith("OFFLINE:")));
+    (isBackendOffline || (!!effectiveError && effectiveError.message.startsWith("OFFLINE:")));
   const isHttpAuthOrApiError = hydrated && !!effectiveError && !isOfflineStandby;
   const isOfflineOrError = isOfflineStandby || isHttpAuthOrApiError;
   const cleanErrorMessage = effectiveError ? effectiveError.message.replace(/\.+$/, "") : "";
@@ -272,9 +274,8 @@ export default function ApprovalsPage() {
 
       {/* Read-Only Standby Banner ONLY when FastAPI is actually offline */}
       {isOfflineStandby && (
-        <StandbyBanner
-          title="Approvals Inbox in Read-Only Standby"
-          message="FastAPI backend is offline. Governance records are never fabricated in standby mode and decision actions are disabled."
+        <OfflineBanner
+          title="Approvals Inbox Offline"
           onRetry={() => refetch()}
           isRetrying={effectiveIsFetching}
         />
@@ -436,27 +437,13 @@ export default function ApprovalsPage() {
                 ))}
               </div>
             ) : isOfflineStandby ? (
-              <div className="rounded-lg border border-warning/30 bg-warning/10 p-8 text-center">
-                <AlertTriangle className="mx-auto h-8 w-8 text-warning" />
-                <p className="mt-2 text-sm font-semibold text-foreground">
-                  Governance Inbox Unavailable (Standby)
-                </p>
-                <p className="mt-1 text-xs text-warning">
-                  Connect the FastAPI backend to load live approvals from PostgreSQL.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => refetch()}
-                  disabled={effectiveIsFetching}
-                  className="mt-4"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 mr-1.5 ${effectiveIsFetching ? "animate-spin" : ""}`}
-                  />
-                  Retry Connection
-                </Button>
-              </div>
+              <StatePanel
+                variant="offline"
+                title="Governance Inbox Unavailable"
+                actionLabel="Retry Connection"
+                onAction={() => refetch()}
+                actionLoading={effectiveIsFetching}
+              />
             ) : isHttpAuthOrApiError ? (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-8 text-center">
                 <ShieldAlert className="mx-auto h-8 w-8 text-destructive" />
@@ -530,7 +517,7 @@ export default function ApprovalsPage() {
 
                     <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                       <span>By: {item.requester_name || item.requester_email || "System"}</span>
-                      <span>{formatPKT(item.created_at, false)}</span>
+                      <span>{formatDate(item.created_at)}</span>
                     </div>
                   </div>
                 );
@@ -567,7 +554,7 @@ export default function ApprovalsPage() {
                       "Corporate Policy Exception"}
                   </CardTitle>
                   <CardDescription>
-                    Submitted on {formatPKT(activeApproval.created_at)} by{" "}
+                    Submitted on {formatDateTime(activeApproval.created_at)} by{" "}
                     <span className="font-medium text-muted-foreground">
                       {activeApproval.requester_name || activeApproval.requester_email}
                     </span>
@@ -620,31 +607,31 @@ export default function ApprovalsPage() {
                           <div>
                             <span className="text-xs text-muted-foreground">Leave Type:</span>
                             <p className="font-medium text-foreground capitalize">
-                              {activeApproval.payload?.leave_type}
+                              {String(activeApproval.payload?.leave_type ?? "")}
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">Duration:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.days_count} business days
+                              {String(activeApproval.payload?.days_count ?? "")} business days
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">Start Date:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.start_date}
+                              {String(activeApproval.payload?.start_date ?? "")}
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">End Date:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.end_date}
+                              {String(activeApproval.payload?.end_date ?? "")}
                             </p>
                           </div>
                           <div className="col-span-2">
                             <span className="text-xs text-muted-foreground">Reason / Details:</span>
                             <p className="font-medium text-foreground mt-1">
-                              {activeApproval.payload?.reason}
+                              {String(activeApproval.payload?.reason ?? "")}
                             </p>
                           </div>
                         </div>
@@ -655,19 +642,19 @@ export default function ApprovalsPage() {
                           <div>
                             <span className="text-xs text-muted-foreground">Candidate Name:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.candidate_name}
+                              {String(activeApproval.payload?.candidate_name ?? "")}
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">Target Position:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.position}
+                              {String(activeApproval.payload?.position ?? "")}
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">Candidate Email:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.candidate_email}
+                              {String(activeApproval.payload?.candidate_email ?? "")}
                             </p>
                           </div>
                           <div>
@@ -686,7 +673,7 @@ export default function ApprovalsPage() {
                               Anticipated Joining Date:
                             </span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.start_date}
+                              {String(activeApproval.payload?.start_date ?? "")}
                             </p>
                           </div>
                         </div>
@@ -697,13 +684,13 @@ export default function ApprovalsPage() {
                           <div>
                             <span className="text-xs text-muted-foreground">Target Employee:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.employee_name}
+                              {String(activeApproval.payload?.employee_name ?? "")}
                             </p>
                           </div>
                           <div>
                             <span className="text-xs text-muted-foreground">Employee ID:</span>
                             <p className="font-medium text-foreground font-mono">
-                              {activeApproval.payload?.employee_id}
+                              {String(activeApproval.payload?.employee_id ?? "")}
                             </p>
                           </div>
                           <div>
@@ -741,7 +728,7 @@ export default function ApprovalsPage() {
                               Audit Justification:
                             </span>
                             <p className="font-medium text-foreground mt-1">
-                              {activeApproval.payload?.justification}
+                              {String(activeApproval.payload?.justification ?? "")}
                             </p>
                           </div>
                         </div>
@@ -752,7 +739,7 @@ export default function ApprovalsPage() {
                           <div>
                             <span className="text-xs text-muted-foreground">Policy Name:</span>
                             <p className="font-medium text-foreground">
-                              {activeApproval.payload?.policy_name}
+                              {String(activeApproval.payload?.policy_name ?? "")}
                             </p>
                           </div>
                           <div>
@@ -760,7 +747,7 @@ export default function ApprovalsPage() {
                               Exception Description:
                             </span>
                             <p className="font-medium text-foreground mt-1">
-                              {activeApproval.payload?.exception_description}
+                              {String(activeApproval.payload?.exception_description ?? "")}
                             </p>
                           </div>
                           <div>
@@ -768,7 +755,7 @@ export default function ApprovalsPage() {
                               Impact Assessment:
                             </span>
                             <p className="font-medium text-foreground mt-1">
-                              {activeApproval.payload?.impact_assessment}
+                              {String(activeApproval.payload?.impact_assessment ?? "")}
                             </p>
                           </div>
                         </div>
@@ -808,7 +795,7 @@ export default function ApprovalsPage() {
                               Round {rev.revision_number}
                             </span>
                             <span className="text-muted-foreground">
-                              {formatPKT(rev.submitted_at || activeApproval.created_at)}
+                              {formatDateTime(rev.submitted_at || activeApproval.created_at)}
                             </span>
                           </div>
                           <div className="text-muted-foreground">
@@ -824,7 +811,7 @@ export default function ApprovalsPage() {
                                   Outcome: {rev.decision.replace("_", " ")}
                                 </span>
                                 <span className="text-muted-foreground">
-                                  {rev.decided_at ? formatPKT(rev.decided_at) : ""}
+                                  {rev.decided_at ? formatDateTime(rev.decided_at) : ""}
                                 </span>
                               </div>
                               {rev.decider_name && (

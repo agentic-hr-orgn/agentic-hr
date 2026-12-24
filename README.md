@@ -41,6 +41,7 @@
 ### 2. Environment Setup
 Copy `.env.example` to `.env` (never commit real secrets) and ensure local development defaults are configured:
 - `ENVIRONMENT=development` & `USE_FAKE_INTEGRATIONS=true` (strictly forbidden in `production`)
+- `NEXT_PUBLIC_FEATURE_RECRUITMENT=` (leave blank until Stage 8 Recruitment backend APIs ship; hides `/candidates` and `/assessments` and returns HTTP 404 when disabled)
 - `DATABASE_URL` (`agentic_hr_app`) and `MIGRATION_DATABASE_URL` (`postgres`)
 - `REDIS_URL=redis://localhost:6379/0`
 - `TEMPORAL_ADDRESS=localhost:7233`

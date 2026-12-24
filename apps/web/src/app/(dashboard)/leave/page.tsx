@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { StandbyBanner } from "@/components/ui/standby-banner";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { HrOverviewTab } from "@/components/leave/hr-overview-tab";
 import { LeaveBalanceCards } from "@/components/leave/leave-balance-cards";
 import { LeaveRequestTab } from "@/components/leave/leave-request-tab";
@@ -48,7 +48,7 @@ export default function LeaveWorkspacePage() {
   const canManage = isHydrated && canManageLeave(currentUser);
 
   const {
-    isStandby: isBackendStandby,
+    isOffline: isBackendOffline,
     refetch: refetchHealth,
     isFetching: isHealthFetching,
   } = useBackendStatus();
@@ -80,7 +80,7 @@ export default function LeaveWorkspacePage() {
 
   const isOffline =
     isHydrated &&
-    (isBackendStandby ||
+    (isBackendOffline ||
       isOfflineError(balancesError) ||
       isOfflineError(typesError) ||
       isOfflineError(myRequestsError) ||
@@ -170,7 +170,7 @@ export default function LeaveWorkspacePage() {
       </div>
 
       {isOffline && (
-        <StandbyBanner
+        <OfflineBanner
           message="FastAPI backend is offline. Leave submissions, approvals, and live balance queries require an active backend connection."
           onRetry={() => {
             refetchHealth();

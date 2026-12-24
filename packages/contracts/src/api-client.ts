@@ -74,7 +74,9 @@ export interface paths {
         /**
          * Get Me
          * @description Returns the currently authenticated user's profile, active organization tenant,
-         *     resolved business role, and system permissions.
+         *     resolved business role, system permissions, tenant_timezone, and ui_locale.
+         *     Executes a single scalar-subquery SELECT for WorkWeek.timezone and
+         *     OnboardingState.structure_config so non-/me routes incur zero extra queries.
          */
         get: operations["get_me_api_v1_auth_me_get"];
         put?: never;
@@ -3308,6 +3310,17 @@ export interface components {
              * @default false
              */
             is_tenant_suspended: boolean;
+            /**
+             * Tenant Timezone
+             * @default Asia/Karachi
+             */
+            tenant_timezone: string;
+            /**
+             * Ui Locale
+             * @default en
+             * @enum {string}
+             */
+            ui_locale: "en" | "ur";
         };
         /** Body_upload_employee_document_api_v1_employees__employee_id__documents_post */
         Body_upload_employee_document_api_v1_employees__employee_id__documents_post: {

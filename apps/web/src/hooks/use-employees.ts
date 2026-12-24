@@ -10,15 +10,18 @@ import type {
   EmployeeUpdateRequest,
   OrgChartResponse,
 } from "@agentic-hr/contracts";
+import { useQueryScope } from "@/hooks/use-query-scope";
 import {
   ApiHttpError,
   ApiOfflineError,
   apiDownloadBlob,
   apiRequest,
   triggerBrowserBlobDownload,
+  UPLOAD_DOWNLOAD_TIMEOUT_MS,
 } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 export interface EmployeeListParams {
   search?: string;
@@ -42,7 +45,8 @@ function buildHeaders(authHeader: string | null, json = false): Record<string, s
 }
 
 export function useEmployees(params: EmployeeListParams = {}) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const {
     search = "",
     departmentId = "",
@@ -54,12 +58,15 @@ export function useEmployees(params: EmployeeListParams = {}) {
   } = params;
 
   return useQuery<EmployeeListResponse, Error>({
-    queryKey: [
-      "employees",
-      orgId,
-      { search, departmentId, status, employmentType, page, pageSize },
-    ],
-    queryFn: async () => {
+    queryKey: queryKeys.employees.list(scope, {
+      search,
+      departmentId,
+      status,
+      employmentType,
+      page,
+      pageSize,
+    }),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const url = new URL(`${API_BASE_URL}/api/v1/employees`);
       if (search.trim()) url.searchParams.set("search", search.trim());
@@ -71,7 +78,7 @@ export function useEmployees(params: EmployeeListParams = {}) {
 
       const res = await apiRequest<EmployeeListResponse>(
         url.toString(),
-        { headers: buildHeaders(authHeader, true) },
+        { headers: buildHeaders(authHeader, true), signal },
         "Failed to load employees"
       );
 
@@ -79,25 +86,28 @@ export function useEmployees(params: EmployeeListParams = {}) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function useEmployeeProfile(employeeId: string | null) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<EmployeeProfile, Error>({
-    queryKey: ["employees", "profile", orgId, employeeId],
-    queryFn: async () => {
+    queryKey: queryKeys.employees.profile(scope, employeeId),
+    queryFn: async ({ signal }) => {
       if (!employeeId) throw new Error("Employee ID required");
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<EmployeeProfile>(
         `${API_BASE_URL}/api/v1/employees/${employeeId}`,
-        { headers: buildHeaders(authHeader, true) },
+        { headers: buildHeaders(authHeader, true), signal },
         "Failed to load employee profile"
       );
 
@@ -105,10 +115,12 @@ export function useEmployeeProfile(employeeId: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && Boolean(employeeId),
+    enabled: ready && Boolean(employeeId),
     staleTime: 1000 * 15,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -139,9 +151,9 @@ export function useCreateEmployee() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      queryClient.invalidateQueries({ queryKey: ["employees", "org-chart"] });
-      queryClient.invalidateQueries({ queryKey: ["onboarding", "readiness"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.orgChartAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.readinessAll() });
     },
   });
 }
@@ -149,6 +161,7 @@ export function useCreateEmployee() {
 export function useUpdateEmployee() {
   const queryClient = useQueryClient();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope } = useQueryScope();
 
   return useMutation<
     EmployeeProfile,
@@ -171,31 +184,33 @@ export function useUpdateEmployee() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; employee updates could not be saved."
       );
     },
     onSuccess: (_updated, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      queryClient.invalidateQueries({ queryKey: ["employees", "profile"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.profilesAll() });
       queryClient.invalidateQueries({
-        queryKey: ["employees", "profile", variables.employeeId],
+        queryKey: queryKeys.employees.profile(scope, variables.employeeId),
       });
-      queryClient.invalidateQueries({ queryKey: ["employees", "org-chart"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.orgChartAll() });
     },
   });
 }
 
 export function useOrgChart(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<OrgChartResponse, Error>({
-    queryKey: ["employees", "org-chart", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.employees.orgChart(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<OrgChartResponse>(
         `${API_BASE_URL}/api/v1/employees/org-chart`,
-        { headers: buildHeaders(authHeader, true) },
+        { headers: buildHeaders(authHeader, true), signal },
         "Failed to load organization chart"
       );
 
@@ -203,25 +218,28 @@ export function useOrgChart(enabled = true) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function useEmployeeDocuments(employeeId: string | null) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<EmployeeDocument[], Error>({
-    queryKey: ["employees", "documents", orgId, employeeId],
-    queryFn: async () => {
+    queryKey: queryKeys.employees.documents(scope, employeeId),
+    queryFn: async ({ signal }) => {
       if (!employeeId) throw new Error("Employee ID required");
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<EmployeeDocument[]>(
         `${API_BASE_URL}/api/v1/employees/${employeeId}/documents`,
-        { headers: buildHeaders(authHeader, true) },
+        { headers: buildHeaders(authHeader, true), signal },
         "Failed to load employee documents"
       );
 
@@ -229,10 +247,12 @@ export function useEmployeeDocuments(employeeId: string | null) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && Boolean(employeeId),
+    enabled: ready && Boolean(employeeId),
     staleTime: 1000 * 15,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
@@ -268,7 +288,8 @@ export function useUploadEmployeeDocument(employeeId: string) {
           headers: buildHeaders(authHeader, false),
           body: formData,
         },
-        "Failed to upload employee document"
+        "Failed to upload employee document",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") return res.data;
@@ -280,7 +301,7 @@ export function useUploadEmployeeDocument(employeeId: string) {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees", "documents"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.documentsAll() });
     },
   });
 }
@@ -298,7 +319,8 @@ export function useDownloadEmployeeDocument() {
       const res = await apiDownloadBlob(
         `${API_BASE_URL}/api/v1/employees/${employeeId}/documents/${documentId}/download`,
         { headers: buildHeaders(authHeader, false) },
-        "Failed to download employee document"
+        "Failed to download employee document",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") {
@@ -341,7 +363,7 @@ export function useDeleteEmployeeDocument(employeeId: string) {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees", "documents"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.documentsAll() });
     },
   });
 }

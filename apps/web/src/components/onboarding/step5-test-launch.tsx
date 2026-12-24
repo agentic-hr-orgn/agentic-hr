@@ -16,10 +16,10 @@ import type { OnboardingLaunchResponse, OnboardingState } from "@agentic-hr/cont
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useCurrentUser } from "@/hooks/use-current-user";
+import { useAccess } from "@/hooks/use-access";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useLaunchWorkspace, useOnboardingReadiness } from "@/hooks/use-onboarding";
 import { isOfflineError } from "@/lib/api-request";
-import { formatPKT } from "@/lib/format";
 
 interface Step5TestLaunchProps {
   onboardingState?: OnboardingState;
@@ -32,7 +32,8 @@ export function Step5TestLaunch({
   onBack,
   onNavigateToStep,
 }: Step5TestLaunchProps) {
-  const { data: currentUser } = useCurrentUser();
+  const access = useAccess();
+  const { formatDateTime } = useFormatters();
   const {
     data: readiness,
     isLoading,
@@ -50,8 +51,7 @@ export function Step5TestLaunch({
 
   const isAlreadyLive = Boolean(launchResult?.is_live || onboardingState?.is_live);
   const launchedAtDisplay = launchResult?.launched_at || onboardingState?.launched_at || null;
-  const userRole = currentUser?.role?.toLowerCase() || "owner";
-  const canLaunchRole = userRole === "owner" || currentUser?.is_hr_head === true;
+  const canLaunchRole = access.isHrAdmin;
   const canGoLive = Boolean(readiness?.can_go_live);
 
   const liveReadinessError =
@@ -159,7 +159,8 @@ export function Step5TestLaunch({
                 <Badge variant="success">Launched</Badge>
               </div>
               <p className="text-xs text-success">
-                Launched at <span className="font-semibold">{formatPKT(launchedAtDisplay)}</span>.
+                Launched at{" "}
+                <span className="font-semibold">{formatDateTime(launchedAtDisplay)}</span>.
                 {launchResult && (
                   <>
                     {" "}

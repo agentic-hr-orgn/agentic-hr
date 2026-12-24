@@ -1,79 +1,160 @@
-const PKT_DATE_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Karachi",
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const timeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const isoDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
-const PKT_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Karachi",
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+export function resolveSafeTimeZone(timeZone?: string | null, fallback = "UTC"): string {
+  const candidate = typeof timeZone === "string" ? timeZone.trim() : "";
+  if (!candidate) return fallback;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return fallback;
+  }
+}
 
-const PKT_TIME_SECONDS_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Karachi",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-});
+export function resolveIntlLocale(uiLocale?: "en" | "ur" | string | null): string {
+  return uiLocale === "ur" ? "ur-PK" : "en-GB";
+}
 
-/**
- * Formats an ISO timestamp deterministically in Asia/Karachi (PKT, UTC+05:00)
- * so SSR and client hydration always produce identical output.
- */
-export function formatPKT(value: string | Date | null | undefined, includeTime = true): string {
-  if (!value) return "—";
+function getDateFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}`;
+  let formatter = dateFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      timeZone,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    dateFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function getDateTimeFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}`;
+  let formatter = dateTimeFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      timeZone,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZoneName: "short",
+    });
+    dateTimeFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function getTimeFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}`;
+  let formatter = timeFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZoneName: "short",
+    });
+    timeFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function getIsoDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = isoDateFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    isoDateFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function parseDateValue(value: string | Date | null | undefined): Date | null {
+  if (!value) return null;
   const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "—";
-  return includeTime
-    ? `${PKT_DATETIME_FORMATTER.format(date)} PKT`
-    : PKT_DATE_FORMATTER.format(date);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 /**
- * Formats a Date or ISO timestamp as HH:MM:SS PKT in Asia/Karachi timezone.
+ * Formats a date or ISO timestamp with a short timezone name derived strictly
+ * from `Intl.DateTimeFormat` for the provided IANA timezone and locale.
  */
-export function formatPKTTime(value: string | Date | null | undefined): string {
-  if (!value) return "—";
-  const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "—";
-  return `${PKT_TIME_SECONDS_FORMATTER.format(date)} PKT`;
+export function formatDateTime(
+  value: string | Date | null | undefined,
+  timeZone = "UTC",
+  locale = "en-GB"
+): string {
+  const date = parseDateValue(value);
+  if (!date) return "—";
+  const safeTz = resolveSafeTimeZone(timeZone, "UTC");
+  return getDateTimeFormatter(safeTz, locale).format(date);
 }
 
-const PKT_ISO_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Karachi",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 /**
- * Returns the calendar date string (`YYYY-MM-DD`) in `Asia/Karachi` (PKT, UTC+05:00).
+ * Formats a calendar date in the provided IANA timezone and locale.
  */
-export function getTodayPKTDateString(now: Date = new Date()): string {
-  return PKT_ISO_DATE_FORMATTER.format(now);
+export function formatDate(
+  value: string | Date | null | undefined,
+  timeZone = "UTC",
+  locale = "en-GB"
+): string {
+  const date = parseDateValue(value);
+  if (!date) return "—";
+  const safeTz = resolveSafeTimeZone(timeZone, "UTC");
+  return getDateFormatter(safeTz, locale).format(date);
 }
 
 /**
- * Computes whole calendar days between `referenceDatePkt` (defaults to today in Asia/Karachi)
+ * Formats a timestamp as HH:MM:SS with dynamic timezone label (`timeZoneName: "short"`).
+ */
+export function formatTime(
+  value: string | Date | null | undefined,
+  timeZone = "UTC",
+  locale = "en-GB"
+): string {
+  const date = parseDateValue(value);
+  if (!date) return "—";
+  const safeTz = resolveSafeTimeZone(timeZone, "UTC");
+  return getTimeFormatter(safeTz, locale).format(date);
+}
+
+/**
+ * Returns the calendar date string (`YYYY-MM-DD`) in the provided IANA timezone.
+ */
+export function getTodayDateString(timeZone = "UTC", now: Date = new Date()): string {
+  const safeTz = resolveSafeTimeZone(timeZone, "UTC");
+  return getIsoDateFormatter(safeTz).format(now);
+}
+
+/**
+ * Computes whole calendar days between `referenceDateIso` (defaults to today in `timeZone`)
  * and `expiryDateIso` (`YYYY-MM-DD`). Negative values mean already expired.
  */
-export function getPKTDaysUntil(
+export function getDaysUntil(
   expiryDateIso: string | null | undefined,
-  referenceDatePkt?: string
+  timeZone = "UTC",
+  referenceDateIso?: string
 ): number | null {
   if (!expiryDateIso) return null;
   const datePart = expiryDateIso.slice(0, 10);
   const expMatch = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!expMatch) return null;
 
-  const refStr = referenceDatePkt ?? getTodayPKTDateString();
+  const refStr = referenceDateIso ?? getTodayDateString(timeZone);
   const refMatch = refStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!refMatch) return null;
 

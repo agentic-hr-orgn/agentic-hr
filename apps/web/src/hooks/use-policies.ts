@@ -15,9 +15,16 @@ import type {
   PolicySearchRequest,
   PolicySearchResponse,
 } from "@agentic-hr/contracts";
-import { ApiHttpError, ApiOfflineError, apiRequest } from "@/lib/api-request";
-import { getAuthHeader, isAuthQueryReady } from "@/lib/auth-header";
+import { useQueryScope } from "@/hooks/use-query-scope";
+import {
+  ApiHttpError,
+  ApiOfflineError,
+  apiRequest,
+  UPLOAD_DOWNLOAD_TIMEOUT_MS,
+} from "@/lib/api-request";
+import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
+import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function buildAuthHeaders(authHeader: string | null, json = false): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -68,19 +75,20 @@ function buildPoliciesQueryString(filters?: PolicyListFilters): string {
 }
 
 export function usePolicies(filters?: PolicyListFilters) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
   const queryString = buildPoliciesQueryString(filters);
 
   return useQuery<PolicyDocumentItem[], Error>({
-    queryKey: ["policies", orgId, filters ?? {}],
-    queryFn: async () => {
+    queryKey: queryKeys.policies.list(scope, filters),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const url = queryString
         ? `${API_BASE_URL}/api/v1/policies?${queryString}`
         : `${API_BASE_URL}/api/v1/policies`;
       const res = await apiRequest<PolicyDocumentItem[]>(
         url,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load policies"
       );
 
@@ -88,10 +96,12 @@ export function usePolicies(filters?: PolicyListFilters) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn),
+    enabled: ready,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
     refetchInterval: (query) => {
       if (query.state.error) return false;
@@ -163,7 +173,8 @@ export function useUploadPolicy() {
           headers: buildAuthHeaders(authHeader, false),
           body: formData,
         },
-        "Failed to upload policy document"
+        "Failed to upload policy document",
+        { timeoutMs: UPLOAD_DOWNLOAD_TIMEOUT_MS }
       );
 
       if (res.kind === "live") return res.data;
@@ -175,9 +186,9 @@ export function useUploadPolicy() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "review-queue"] });
-      queryClient.invalidateQueries({ queryKey: ["onboarding", "readiness"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.reviewQueueAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.readinessAll() });
     },
   });
 }
@@ -207,23 +218,24 @@ export function useDeletePolicy() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "review-queue"] });
-      queryClient.invalidateQueries({ queryKey: ["onboarding", "readiness"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.reviewQueueAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.readinessAll() });
     },
   });
 }
 
 export function usePolicyReviewQueue(enabled = true) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<PolicyReviewQueueItem[], Error>({
-    queryKey: ["policies", "review-queue", orgId],
-    queryFn: async () => {
+    queryKey: queryKeys.policies.reviewQueue(scope),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<PolicyReviewQueueItem[]>(
         `${API_BASE_URL}/api/v1/policies/review-queue`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load policy review queue"
       );
 
@@ -231,24 +243,27 @@ export function usePolicyReviewQueue(enabled = true) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && enabled,
+    enabled: ready && enabled,
     staleTime: 1000 * 30,
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
   });
 }
 
 export function usePolicyPreview(policyId: string | null | undefined) {
-  const { getToken, orgId, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { scope, ready } = useQueryScope();
 
   return useQuery<PolicyPreviewResponse, Error>({
-    queryKey: ["policies", "preview", orgId, policyId],
-    queryFn: async () => {
+    queryKey: queryKeys.policies.preview(scope, policyId),
+    queryFn: async ({ signal }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
       const res = await apiRequest<PolicyPreviewResponse>(
         `${API_BASE_URL}/api/v1/policies/${policyId}/preview`,
-        { headers: buildAuthHeaders(authHeader, true) },
+        { headers: buildAuthHeaders(authHeader, true), signal },
         "Failed to load policy preview"
       );
 
@@ -256,9 +271,11 @@ export function usePolicyPreview(policyId: string | null | undefined) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
-    enabled: isAuthQueryReady(isLoaded, isSignedIn) && Boolean(policyId),
+    enabled: ready && Boolean(policyId),
+    gcTime: USER_SCOPED_GC_TIME,
     retry: false,
     refetchInterval: (query) => {
       if (query.state.error) return false;
@@ -296,8 +313,8 @@ export function useFixPolicyChunk(policyId: string) {
       throw new ApiOfflineError("OFFLINE: FastAPI backend is offline; chunk edit failed.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "preview"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.previewAll() });
     },
   });
 }
@@ -330,9 +347,9 @@ export function useFixPolicyPage(policyId: string) {
       throw new ApiOfflineError("OFFLINE: FastAPI backend is offline; page fix failed.");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "preview"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "review-queue"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.previewAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.reviewQueueAll() });
     },
   });
 }
@@ -370,9 +387,9 @@ export function usePublishPolicy() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "preview"] });
-      queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.previewAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
     },
   });
 }
@@ -402,9 +419,9 @@ export function useReingestPolicy() {
       );
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["policies"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "preview"] });
-      queryClient.invalidateQueries({ queryKey: ["policies", "review-queue"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.previewAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.policies.reviewQueueAll() });
     },
   });
 }

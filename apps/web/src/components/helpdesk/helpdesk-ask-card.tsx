@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { CharacterCounter } from "@/components/ui/character-counter";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { LangText } from "@/components/ui/lang-text";
 import { useAskHelpdesk } from "@/hooks/use-tickets";
 import { isOfflineError } from "@/lib/api-request";
 import {
@@ -199,9 +200,9 @@ export function HelpdeskAskCard({ isOffline, onOpenTicket }: HelpdeskAskCardProp
                   )}
                 </div>
 
-                <p dir="auto" className="text-xs text-muted-foreground leading-relaxed">
+                <LangText as="p" className="text-xs text-muted-foreground leading-relaxed">
                   {lastResult.answer}
-                </p>
+                </LangText>
               </div>
             )}
           </div>

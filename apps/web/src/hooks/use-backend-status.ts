@@ -3,7 +3,7 @@
 import { useHealthQuery } from "@/hooks/use-health";
 import { useHydrated } from "@/hooks/use-hydrated";
 
-export type BackendStatusKind = "live" | "standby" | "checking";
+export type BackendStatusKind = "live" | "offline" | "checking";
 
 export function useBackendStatus() {
   const hydrated = useHydrated();
@@ -14,9 +14,9 @@ export function useBackendStatus() {
       status: "checking" as BackendStatusKind,
       health: null,
       isLive: false,
-      isStandby: false,
+      isOffline: false,
       isChecking: true,
-      useFakeIntegrations: true,
+      useFakeIntegrations: false,
       refetch: query.refetch,
       isFetching: false,
     };
@@ -28,16 +28,16 @@ export function useBackendStatus() {
   if (query.data && isHealthy) {
     status = "live";
   } else if (query.isError || (query.data && !isHealthy)) {
-    status = "standby";
+    status = "offline";
   }
 
   return {
     status,
     health: query.data ?? null,
     isLive: status === "live",
-    isStandby: status === "standby",
+    isOffline: status === "offline",
     isChecking: status === "checking",
-    useFakeIntegrations: query.data?.use_fake_integrations ?? true,
+    useFakeIntegrations: query.data?.use_fake_integrations === true,
     refetch: query.refetch,
     isFetching: query.isFetching,
   };

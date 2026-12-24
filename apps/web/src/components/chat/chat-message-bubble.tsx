@@ -20,7 +20,8 @@ import { Button } from "@/components/ui/button";
 import { CharacterCounter } from "@/components/ui/character-counter";
 import { Field, FieldControl, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { formatPKT } from "@/lib/format";
+import { LangText } from "@/components/ui/lang-text";
+import { useFormatters } from "@/hooks/use-formatters";
 import { countCodePoints, MAX_FEEDBACK_COMMENT_CHARS } from "@/lib/limits";
 
 const STREAMING_NODE_LABELS: Record<string, string> = {
@@ -69,6 +70,7 @@ export function ChatMessageBubble({
   onFeedback,
   onAskHr,
 }: ChatMessageBubbleProps) {
+  const { formatDateTime } = useFormatters();
   const [showDownComment, setShowDownComment] = useState(false);
   const [downComment, setDownComment] = useState("");
   const isUser = message.role === "user";
@@ -77,11 +79,11 @@ export function ChatMessageBubble({
     return (
       <div className="flex justify-end">
         <div className="max-w-[82%] rounded-medium bg-primary px-4 py-3 text-primary-foreground shadow-sm">
-          <p dir="auto" className="text-xs leading-relaxed whitespace-pre-wrap">
+          <LangText as="p" className="text-xs leading-relaxed whitespace-pre-wrap">
             {message.content}
-          </p>
+          </LangText>
           <p className="mt-1.5 text-[10px] text-primary-foreground/80 text-right">
-            {formatPKT(message.created_at)}
+            {formatDateTime(message.created_at)}
           </p>
         </div>
       </div>
@@ -149,7 +151,7 @@ export function ChatMessageBubble({
               </Badge>
             )}
           </div>
-          <span>{formatPKT(message.created_at)}</span>
+          <span>{formatDateTime(message.created_at)}</span>
         </div>
 
         {isStreaming && !message.content && (
@@ -159,7 +161,11 @@ export function ChatMessageBubble({
         )}
 
         {(message.content || isStreaming) && (
-          <div dir="auto" className="text-xs leading-relaxed text-foreground whitespace-pre-wrap">
+          <LangText
+            as="div"
+            text={message.content}
+            className="text-xs leading-relaxed text-foreground whitespace-pre-wrap"
+          >
             {message.content}
             {isStreaming && (
               <span
@@ -167,7 +173,7 @@ export function ChatMessageBubble({
                 className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-primary align-middle"
               />
             )}
-          </div>
+          </LangText>
         )}
 
         {isStreaming && message.content && streamingNode && (

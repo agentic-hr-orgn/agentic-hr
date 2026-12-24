@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badges";
 import { useCheckIn } from "@/hooks/use-attendance";
-import { formatPKT } from "@/lib/format";
+import { useFormatters } from "@/hooks/use-formatters";
 import { useToastStore } from "@/stores/toast-store";
 
 interface SelfCheckInCardProps {
@@ -18,6 +18,7 @@ interface SelfCheckInCardProps {
 
 export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) {
   const checkInMutation = useCheckIn();
+  const { formatDateTime, timeZone } = useFormatters();
   const pushToast = useToastStore((s) => s.pushToast);
 
   if (!todayData.check_in_enabled) {
@@ -40,7 +41,7 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
       pushToast({
         variant: "success",
         title: action === "check_out" ? "Checked Out" : "Checked In",
-        description: `Recorded ${updated.status} for ${updated.attendance_date} (PKT).`,
+        description: `Recorded ${updated.status} for ${updated.attendance_date} (${timeZone}).`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update check-in status.";
@@ -55,7 +56,7 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
           <div className="flex flex-wrap items-center gap-2">
             <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
             <span className="text-sm font-bold text-foreground">
-              Today&apos;s Self Check-In &mdash; {todayData.today_date} (PKT)
+              Today&apos;s Self Check-In &mdash; {todayData.today_date} ({timeZone})
             </span>
             <AttendanceStatusBadge status={record?.status} />
             {isLocked && (
@@ -70,14 +71,14 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
               <>
                 Checked in at{" "}
                 <span className="font-semibold text-foreground">
-                  {formatPKT(record?.check_in_at)}
+                  {formatDateTime(record?.check_in_at)}
                 </span>
                 {hasCheckedOut && record?.check_out_at ? (
                   <>
                     {" "}
                     &bull; Checked out at{" "}
                     <span className="font-semibold text-foreground">
-                      {formatPKT(record.check_out_at)}
+                      {formatDateTime(record.check_out_at)}
                     </span>
                   </>
                 ) : null}

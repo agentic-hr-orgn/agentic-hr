@@ -5,6 +5,8 @@ Provides role-testing endpoints for RBAC verification.
 Provides membership management endpoint enforcing anti-self-promotion rules.
 """
 
+import logging
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -20,11 +22,15 @@ from app.core.security import (
     require_payroll_admin,
     require_role,
 )
+from app.core.timezones import DEFAULT_TIMEZONE, validate_iana_timezone
 from app.db.session import get_db
+from app.models.leave import WorkWeek
 from app.models.membership import Membership
+from app.models.onboarding_state import OnboardingState
 from app.models.role import Role
 from app.services.audit_service import write_audit
 
+logger = logging.getLogger("agentic_hr.auth")
 router = APIRouter()
 
 
@@ -47,12 +53,68 @@ class MembershipResponse(BaseModel):
 @router.get("/me", response_model=AuthenticatedUserContext)
 async def get_me(
     current_user: AuthenticatedUserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> AuthenticatedUserContext:
     """
     Returns the currently authenticated user's profile, active organization tenant,
-    resolved business role, and system permissions.
+    resolved business role, system permissions, tenant_timezone, and ui_locale.
+    Executes a single scalar-subquery SELECT for WorkWeek.timezone and
+    OnboardingState.structure_config so non-/me routes incur zero extra queries.
     """
-    return current_user
+    tenant_uuid = UUID(current_user.tenant_id)
+    stmt = select(
+        select(WorkWeek.timezone)
+        .where(WorkWeek.tenant_id == tenant_uuid)
+        .limit(1)
+        .scalar_subquery()
+        .label("work_week_timezone"),
+        select(OnboardingState.structure_config)
+        .where(OnboardingState.tenant_id == tenant_uuid)
+        .limit(1)
+        .scalar_subquery()
+        .label("structure_config"),
+    )
+    row = (await db.execute(stmt)).one()
+
+    ww_tz: str | None = None
+    if isinstance(row.work_week_timezone, str) and row.work_week_timezone.strip():
+        try:
+            ww_tz = validate_iana_timezone(row.work_week_timezone)
+        except ValueError:
+            logger.warning(
+                "Invalid WorkWeek.timezone for tenant_id=%s; ignoring value",
+                tenant_uuid,
+            )
+
+    onb_tz: str | None = None
+    raw_cfg = row.structure_config
+    if isinstance(raw_cfg, dict):
+        raw_onb_tz = raw_cfg.get("timezone")
+        if isinstance(raw_onb_tz, str) and raw_onb_tz.strip():
+            try:
+                onb_tz = validate_iana_timezone(raw_onb_tz)
+            except ValueError:
+                logger.warning(
+                    "Invalid onboarding_state timezone for tenant_id=%s; ignoring value",
+                    tenant_uuid,
+                )
+
+    if ww_tz is not None and (ww_tz != DEFAULT_TIMEZONE or onb_tz is None):
+        resolved_tz = ww_tz
+    elif onb_tz is not None:
+        resolved_tz = onb_tz
+    elif ww_tz is not None:
+        resolved_tz = ww_tz
+    else:
+        resolved_tz = DEFAULT_TIMEZONE
+
+    resolved_locale: Literal["en", "ur"] = "en"
+    if isinstance(raw_cfg, dict) and raw_cfg.get("locale") == "ur":
+        resolved_locale = "ur"
+
+    return current_user.model_copy(
+        update={"tenant_timezone": resolved_tz, "ui_locale": resolved_locale}
+    )
 
 
 @router.get("/test/owner")

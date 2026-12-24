@@ -9,10 +9,30 @@ import { useConnectorStore } from "@/stores/connector-store";
 import type { ConnectorResponse } from "@agentic-hr/contracts";
 
 vi.mock("@/hooks/use-backend-status");
-vi.mock("@/hooks/use-connectors");
+vi.mock("@/hooks/use-connectors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-connectors")>();
+  return {
+    ...actual,
+    useConnectors: vi.fn(),
+    useToggleReadOnly: vi.fn(),
+    useRefreshConnector: vi.fn(),
+    useRevokeConnector: vi.fn(),
+    useReconnectConnector: vi.fn(),
+    useGoogleAuthorize: vi.fn(),
+  };
+});
 vi.mock("@/hooks/use-current-user");
 
-describe("SettingsPage - Connector Subsystem UI", () => {
+type BackendStatusReturn = ReturnType<typeof backendStatusHook.useBackendStatus>;
+type CurrentUserReturn = ReturnType<typeof currentUserHook.useCurrentUser>;
+type ConnectorsReturn = ReturnType<typeof connectorsHook.useConnectors>;
+type ToggleReturn = ReturnType<typeof connectorsHook.useToggleReadOnly>;
+type RefreshReturn = ReturnType<typeof connectorsHook.useRefreshConnector>;
+type RevokeReturn = ReturnType<typeof connectorsHook.useRevokeConnector>;
+type ReconnectReturn = ReturnType<typeof connectorsHook.useReconnectConnector>;
+type AuthorizeReturn = ReturnType<typeof connectorsHook.useGoogleAuthorize>;
+
+describe("SettingsPage - Connector Subsystem UI (Truthful States)", () => {
   const mockToggleMutate = vi.fn();
   const mockRefreshMutate = vi.fn();
   const mockRevokeMutate = vi.fn();
@@ -23,7 +43,7 @@ describe("SettingsPage - Connector Subsystem UI", () => {
     id: "f63315da-87b3-4648-bb1f-eca593e60674",
     tenant_id: "b4ec4ca5-f07b-4f61-82a9-ab78b8252496",
     provider: "google",
-    account_email: "agentic.hr.test.ubaid.owner@gmail.com",
+    account_email: "owner@acme-tech.example",
     scopes: [
       "https://www.googleapis.com/auth/gmail.send",
       "https://www.googleapis.com/auth/drive.file",
@@ -39,79 +59,78 @@ describe("SettingsPage - Connector Subsystem UI", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    useConnectorStore.setState({
-      connector: baseConnector,
-      bannerMessage: null,
-      errorMessage: null,
-    });
+    useConnectorStore.getState().reset();
 
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
       status: "live",
       health: null,
       isLive: true,
-      isStandby: false,
+      isOffline: false,
       isChecking: false,
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as BackendStatusReturn);
 
     vi.spyOn(currentUserHook, "useCurrentUser").mockReturnValue({
       data: {
         user_id: "user-1",
         clerk_user_id: "clerk-1",
-        email: "owner@test.com",
-        name: "Test Owner",
+        email: "owner@acme-tech.example",
+        name: "Acme Owner",
         tenant_id: "b4ec4ca5-f07b-4f61-82a9-ab78b8252496",
-        clerk_org_id: "org_acme_tech_01",
+        clerk_org_id: "org_acme_example",
         tenant_name: "Acme Tech Solutions",
         role: "owner",
         is_hr_head: true,
         is_payroll_admin: true,
         permissions: ["all"],
+        tenant_timezone: "Asia/Karachi",
+        ui_locale: "en",
       },
       isLoading: false,
+      isError: false,
       error: null,
-    } as any);
+    } as unknown as CurrentUserReturn);
 
     vi.spyOn(connectorsHook, "useConnectors").mockReturnValue({
       data: [baseConnector],
       isLoading: false,
       error: null,
       refetch: vi.fn(),
-    } as any);
+    } as unknown as ConnectorsReturn);
 
     vi.spyOn(connectorsHook, "useToggleReadOnly").mockReturnValue({
       mutate: mockToggleMutate,
       isPending: false,
-    } as any);
+    } as unknown as ToggleReturn);
 
     vi.spyOn(connectorsHook, "useRefreshConnector").mockReturnValue({
       mutate: mockRefreshMutate,
       isPending: false,
-    } as any);
+    } as unknown as RefreshReturn);
 
     vi.spyOn(connectorsHook, "useRevokeConnector").mockReturnValue({
       mutate: mockRevokeMutate,
       isPending: false,
-    } as any);
+    } as unknown as RevokeReturn);
 
     vi.spyOn(connectorsHook, "useReconnectConnector").mockReturnValue({
       mutate: mockReconnectMutate,
       isPending: false,
-    } as any);
+    } as unknown as ReconnectReturn);
 
     vi.spyOn(connectorsHook, "useGoogleAuthorize").mockReturnValue({
       mutate: mockAuthorizeMutate,
       isPending: false,
-    } as any);
+    } as unknown as AuthorizeReturn);
   });
 
   it("renders connected Google Workspace card with account email, scopes, and Connected badge", () => {
     render(<SettingsPage />);
 
     expect(screen.getByText("Google Workspace Connector (ADR 006)")).toBeInTheDocument();
-    expect(screen.getByText("agentic.hr.test.ubaid.owner@gmail.com")).toBeInTheDocument();
+    expect(screen.getByText("owner@acme-tech.example")).toBeInTheDocument();
     expect(screen.getByText("gmail.send")).toBeInTheDocument();
     expect(screen.getByText("drive.file")).toBeInTheDocument();
     expect(screen.getByText("calendar.events")).toBeInTheDocument();
@@ -127,7 +146,8 @@ describe("SettingsPage - Connector Subsystem UI", () => {
       data: [{ ...baseConnector, is_read_only: true }],
       isLoading: false,
       error: null,
-    } as any);
+      refetch: vi.fn(),
+    } as unknown as ConnectorsReturn);
 
     render(<SettingsPage />);
 
@@ -136,18 +156,19 @@ describe("SettingsPage - Connector Subsystem UI", () => {
     expect(switchBtn).toHaveAttribute("aria-checked", "true");
   });
 
-  it("renders Needs Reconnect badge and urgent alert banner when status is needs_reconnect", () => {
+  it("renders Needs Reconnect badge and alert panel when status is needs_reconnect", () => {
     vi.spyOn(connectorsHook, "useConnectors").mockReturnValue({
       data: [{ ...baseConnector, status: "needs_reconnect", jobs_paused: true }],
       isLoading: false,
       error: null,
-    } as any);
+      refetch: vi.fn(),
+    } as unknown as ConnectorsReturn);
 
     render(<SettingsPage />);
 
-    expect(screen.getByText("Needs Reconnect")).toBeInTheDocument();
+    expect(screen.getAllByText("Needs Reconnect").length).toBeGreaterThanOrEqual(1);
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Authentication Expired (401 / invalid_grant)");
+    expect(alert).toHaveTextContent("Authentication expired (401 / invalid_grant)");
     expect(alert).toHaveTextContent("Automated outbound email jobs are paused");
   });
 
@@ -156,11 +177,12 @@ describe("SettingsPage - Connector Subsystem UI", () => {
       data: [{ ...baseConnector, status: "revoked" }],
       isLoading: false,
       error: null,
-    } as any);
+      refetch: vi.fn(),
+    } as unknown as ConnectorsReturn);
 
     render(<SettingsPage />);
 
-    expect(screen.getByText("Revoked")).toBeInTheDocument();
+    expect(screen.getAllByText("Revoked").length).toBeGreaterThanOrEqual(1);
   });
 
   it("clicking the read-only toggle triggers the toggleReadOnly mutation", () => {
@@ -171,10 +193,7 @@ describe("SettingsPage - Connector Subsystem UI", () => {
 
     expect(mockToggleMutate).toHaveBeenCalledTimes(1);
     expect(mockToggleMutate).toHaveBeenCalledWith(
-      {
-        credentialId: baseConnector.id,
-        isReadOnly: true,
-      },
+      { credentialId: baseConnector.id, isReadOnly: true },
       expect.any(Object)
     );
   });
@@ -193,7 +212,7 @@ describe("SettingsPage - Connector Subsystem UI", () => {
     vi.spyOn(connectorsHook, "useRefreshConnector").mockReturnValue({
       mutate: mockRefreshMutate,
       isPending: true,
-    } as any);
+    } as unknown as RefreshReturn);
 
     render(<SettingsPage />);
     expect(screen.getByText("Refreshing...")).toBeInTheDocument();
