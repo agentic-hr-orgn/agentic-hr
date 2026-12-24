@@ -14,6 +14,9 @@ import {
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 const Form = FormProvider;
 
 interface FormFieldContextValue<
@@ -141,7 +144,7 @@ const FormDescription = React.forwardRef<
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => {
   const { formDescriptionId, setHasDescription } = useFormField();
-  React.useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     setHasDescription(true);
     return () => setHasDescription(false);
   }, [setHasDescription]);
@@ -166,7 +169,7 @@ const FormMessage = React.forwardRef<HTMLParagraphElement, FormMessageProps>(
     const body = error ? String(error.message ?? "") : children;
     const isVisible = Boolean(body);
 
-    React.useLayoutEffect(() => {
+    useIsomorphicLayoutEffect(() => {
       setHasMessage(isVisible);
       return () => setHasMessage(false);
     }, [isVisible, setHasMessage]);

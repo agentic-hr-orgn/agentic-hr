@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { ApiHttpError } from "@/lib/api-request";
 
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 export interface ParseDecimalOptions {
   min?: number;
   max?: number;
@@ -164,9 +166,9 @@ export function mapErrorToForm<TField extends string>(
 }
 
 /**
- * Captures the element that held focus before a controlled overlay opened (in `useLayoutEffect`,
- * before child Radix `FocusScope` effects shift focus) and restores focus in `useEffect` cleanup
- * (after the overlay detaches and `aria-hidden` is removed).
+ * Captures the element that held focus before a controlled overlay opened (in
+ * `useIsomorphicLayoutEffect`, before child Radix `FocusScope` effects shift focus) and restores
+ * focus in `useEffect` cleanup (after the overlay detaches and `aria-hidden` is removed).
  */
 export function useReturnFocus(
   isOpen: boolean,
@@ -174,7 +176,7 @@ export function useReturnFocus(
 ): void {
   const capturedRef = useRef<HTMLElement | null>(null);
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!isOpen || typeof document === "undefined") {
       return;
     }

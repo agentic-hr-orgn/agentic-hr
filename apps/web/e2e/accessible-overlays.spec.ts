@@ -1,8 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-const ARTIFACT_DIR =
-  "C:/Users/Admin/.gemini/antigravity/brain/83455fae-6a33-49c9-a3b6-99d7cae158a9";
-
 async function mockOwnerApi(page: import("@playwright/test").Page) {
   await page.route("**/api/v1/health**", async (route) => {
     await route.fulfill({
@@ -84,7 +81,7 @@ async function mockOwnerApi(page: import("@playwright/test").Page) {
 test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish", () => {
   test("1280px viewport has zero horizontal overflow and high-contrast FAKE MODE sidebar badge", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
     await mockOwnerApi(page);
@@ -102,7 +99,7 @@ test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish
     await expect(badge).toBeVisible();
 
     await page.screenshot({
-      path: `${ARTIFACT_DIR}/s5-p5.2-1280px-shell-sidebar.png`,
+      path: testInfo.outputPath("s5-p5.2-1280px-shell-sidebar.png"),
       fullPage: false,
     });
   });
@@ -130,7 +127,7 @@ test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish
 
   test("Add Employee dialog traps Tab focus, closes on Escape, and returns focus to opener", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
     await mockOwnerApi(page);
@@ -146,7 +143,7 @@ test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish
 
     // Capture visual verification of keyboard-driven dialog
     await page.screenshot({
-      path: `${ARTIFACT_DIR}/s5-p5.2-dialog-add-employee.png`,
+      path: testInfo.outputPath("s5-p5.2-dialog-add-employee.png"),
       fullPage: false,
     });
 
@@ -168,7 +165,7 @@ test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish
 
   test("New Ticket dialog traps Tab focus, closes on Escape, and returns focus to opener", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.setExtraHTTPHeaders({ "x-e2e-test": "true" });
     await mockOwnerApi(page);
@@ -183,7 +180,7 @@ test.describe("Sprint 5 P2-25: Keyboard-only overlay traps & 1280px shell polish
     await expect(dialog).toBeVisible();
 
     await page.screenshot({
-      path: `${ARTIFACT_DIR}/s5-p5.2-dialog-new-ticket.png`,
+      path: testInfo.outputPath("s5-p5.2-dialog-new-ticket.png"),
       fullPage: false,
     });
 

@@ -5,6 +5,9 @@ import { Slot } from "@radix-ui/react-slot";
 import { Label, type LabelProps } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 interface FieldContextValue {
   controlId: string;
   descriptionId: string;
@@ -99,7 +102,7 @@ const FieldDescription = React.forwardRef<
   const ctx = React.useContext(FieldContext);
   const setHasDescription = ctx?.setHasDescription;
 
-  React.useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!setHasDescription) return;
     setHasDescription(true);
     return () => setHasDescription(false);
@@ -126,7 +129,7 @@ const FieldError = React.forwardRef<HTMLParagraphElement, FieldErrorProps>(
     const setHasError = ctx?.setHasError;
     const isVisible = Boolean(children);
 
-    React.useLayoutEffect(() => {
+    useIsomorphicLayoutEffect(() => {
       if (!setHasError) return;
       setHasError(isVisible);
       return () => setHasError(false);
