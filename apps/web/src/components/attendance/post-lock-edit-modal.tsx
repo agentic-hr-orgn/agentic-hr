@@ -33,6 +33,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRequestPostLockEdit } from "@/hooks/use-attendance";
+import { describeApiError } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
 import {
   MAX_ATTENDANCE_NOTES_CHARS,
@@ -199,18 +201,21 @@ export function PostLockEditModal({
       });
       onClose();
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to submit post-lock edit request.");
       for (const [field, message] of Object.entries(mapped.fieldErrors)) {
         if (message) {
           form.setError(field as keyof PostLockFormValues, { message });
         }
       }
-      setServerErrors(mapped.formErrors);
+      const desc = describeApiError(err, "Failed to submit post-lock edit request.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      setServerErrors(mapped.formErrors.length > 0 ? mapped.formErrors : [formatted]);
       setSubmitAttempt((c) => c + 1);
       pushToast({
         variant: "error",
-        title: "Post-Lock Edit Failed",
-        description: mapped.formErrors[0] ?? "Please review highlighted fields.",
+        title: desc.title,
+        description: formatted,
       });
     }
   };

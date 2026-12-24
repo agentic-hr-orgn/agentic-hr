@@ -221,18 +221,22 @@ export function Header({ onMenuClick }: HeaderProps) {
                   : "text-muted-foreground"
             }`}
           />
-          <span className="hidden xl:inline">FastAPI:</span>
+          <span className="hidden 2xl:inline">FastAPI:</span>
           <span>
-            {backendStatus === "live"
-              ? `Online (${apiHost})`
-              : backendStatus === "offline"
-                ? "Offline"
-                : "Checking..."}
+            {backendStatus === "live" ? (
+              <>
+                Online<span className="hidden 2xl:inline"> ({apiHost})</span>
+              </>
+            ) : backendStatus === "offline" ? (
+              "Offline"
+            ) : (
+              "Checking..."
+            )}
           </span>
         </div>
 
         {/* Multi-Tenant Security indicator */}
-        <div className="hidden xl:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-small px-2.5 py-1 bg-background whitespace-nowrap shrink-0">
+        <div className="hidden 2xl:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-small px-2.5 py-1 bg-background whitespace-nowrap shrink-0">
           <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
           <span>Tenant Isolated (ADR 002)</span>
         </div>

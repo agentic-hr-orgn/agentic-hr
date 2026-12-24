@@ -20,6 +20,7 @@ import {
   ApiHttpError,
   ApiOfflineError,
   apiRequest,
+  isAbortError,
   UPLOAD_DOWNLOAD_TIMEOUT_MS,
 } from "@/lib/api-request";
 import { getAuthHeader } from "@/lib/auth-header";
@@ -96,7 +97,7 @@ export function usePolicies(filters?: PolicyListFilters) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready,
@@ -181,6 +182,7 @@ export function useUploadPolicy() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; policy upload cannot proceed."
       );
@@ -213,6 +215,7 @@ export function useDeletePolicy() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; policy could not be archived."
       );
@@ -243,7 +246,7 @@ export function usePolicyReviewQueue(enabled = true) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && enabled,
@@ -271,7 +274,7 @@ export function usePolicyPreview(policyId: string | null | undefined) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
-      if (res.error instanceof ApiOfflineError) throw res.error;
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is unreachable.");
     },
     enabled: ready && Boolean(policyId),
@@ -310,6 +313,7 @@ export function useFixPolicyChunk(policyId: string) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is offline; chunk edit failed.");
     },
     onSuccess: () => {
@@ -344,6 +348,7 @@ export function useFixPolicyPage(policyId: string) {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError("OFFLINE: FastAPI backend is offline; page fix failed.");
     },
     onSuccess: () => {
@@ -382,6 +387,7 @@ export function usePublishPolicy() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; publish approval request failed."
       );
@@ -414,6 +420,7 @@ export function useReingestPolicy() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; re-ingestion cannot be started."
       );
@@ -454,6 +461,7 @@ export function useSearchPolicies() {
       if (res.kind === "http_error") {
         throw new ApiHttpError(res.status, res.code, res.message, res.body);
       }
+      if (isAbortError(res.error) || res.error instanceof ApiOfflineError) throw res.error;
       throw new ApiOfflineError(
         "OFFLINE: FastAPI backend is offline; policy search is unavailable."
       );

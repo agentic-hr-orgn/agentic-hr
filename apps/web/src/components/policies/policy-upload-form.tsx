@@ -21,7 +21,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useUploadPolicy } from "@/hooks/use-policies";
-import { isOfflineError } from "@/lib/api-request";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError, isOfflineError } from "@/lib/api-request";
 import { mapErrorToForm } from "@/lib/form-utils";
 import { countCodePoints } from "@/lib/limits";
 import { POLICY_UPLOAD_RULES } from "@/lib/upload-validation";
@@ -172,21 +173,21 @@ export function PolicyUploadForm({
       });
       onUploaded?.(uploaded);
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       if (isOfflineError(err)) {
-        setServerErrors(["FastAPI backend is offline; policy upload cannot proceed."]);
-      } else {
-        const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to upload policy document.");
-        for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
-          form.setError(field as keyof PolicyUploadFormValues, { message: msg });
-        }
-        setServerErrors(mapped.formErrors);
+        const offlineMsg = "FastAPI backend is offline; policy upload cannot proceed.";
+        setServerErrors([offlineMsg]);
+        setSubmitAttempt((c) => c + 1);
+        pushToast({ variant: "error", title: "Policy upload failed", description: offlineMsg });
+        return;
       }
+      const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to upload policy document.");
+      for (const [field, msg] of Object.entries(mapped.fieldErrors)) {
+        form.setError(field as keyof PolicyUploadFormValues, { message: msg });
+      }
+      const message = formatApiErrorMessage(err, "Failed to upload policy document.");
+      setServerErrors(mapped.formErrors.length > 0 ? [message] : [message]);
       setSubmitAttempt((c) => c + 1);
-      const message = isOfflineError(err)
-        ? "FastAPI backend is offline; policy upload cannot proceed."
-        : err instanceof Error
-          ? err.message
-          : "Failed to upload policy document.";
       pushToast({ variant: "error", title: "Policy upload failed", description: message });
     }
   };

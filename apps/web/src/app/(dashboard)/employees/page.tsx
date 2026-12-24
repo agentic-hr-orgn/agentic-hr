@@ -32,6 +32,7 @@ import { useDepartments } from "@/hooks/use-departments";
 import { useEmployees } from "@/hooks/use-employees";
 import { useFormatters } from "@/hooks/use-formatters";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { formatApiErrorMessage } from "@/lib/api-errors";
 import { isOfflineError } from "@/lib/api-request";
 
 const PAGE_SIZE = 15;
@@ -85,10 +86,14 @@ export default function EmployeesPage() {
   const totalPages = Math.max(1, hydrated ? (data?.total_pages ?? 1) : 1);
 
   const isOffline = hydrated && (isBackendOffline || isOfflineError(error));
-  const liveHttpError = hydrated && error && !isOfflineError(error) ? error.message : null;
+  const liveHttpError =
+    hydrated && error && !isOfflineError(error)
+      ? formatApiErrorMessage(error, "Failed to load employee directory.")
+      : null;
 
-  const canManage = hydrated && access.canManageConnectors;
-  const canEditSensitive = hydrated && (access.isHrAdmin || access.isPayrollAdmin);
+  const canCreateEmployee = hydrated && access.isHrAdmin;
+  const canViewFullDirectory = hydrated && access.canViewFullDirectory;
+  const canEditSensitive = hydrated && access.canEditSensitivePii;
 
   const handleReload = async () => {
     refetchHealth();
@@ -230,7 +235,7 @@ export default function EmployeesPage() {
             Bulk Import (.xlsx)
           </Link>
 
-          {canManage && (
+          {canCreateEmployee && (
             <Button
               type="button"
               size="sm"
@@ -428,7 +433,17 @@ export default function EmployeesPage() {
                             </button>
                           </th>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
-                            {emp.email ?? "—"}
+                            {emp.email ??
+                              (!canViewFullDirectory ? (
+                                <span
+                                  aria-label="Work email restricted by role"
+                                  className="font-sans italic text-muted-foreground"
+                                >
+                                  Restricted
+                                </span>
+                              ) : (
+                                "—"
+                              ))}
                           </td>
                           <td className="px-3 py-2.5 text-muted-foreground">
                             {emp.department_name || "Unassigned"}
@@ -446,7 +461,17 @@ export default function EmployeesPage() {
                             </Badge>
                           </td>
                           <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
-                            {emp.join_date ?? "—"}
+                            {emp.join_date ??
+                              (!canViewFullDirectory ? (
+                                <span
+                                  aria-label="Join date restricted by role"
+                                  className="font-sans italic text-muted-foreground"
+                                >
+                                  Restricted
+                                </span>
+                              ) : (
+                                "—"
+                              ))}
                           </td>
                         </tr>
                       ))}
@@ -503,7 +528,7 @@ export default function EmployeesPage() {
       )}
 
       {/* Add Employee Modal */}
-      {isAddModalOpen && (
+      {isAddModalOpen && canCreateEmployee && (
         <AddEmployeeModal
           onClose={() => setIsAddModalOpen(false)}
           departments={effectiveDepartments}

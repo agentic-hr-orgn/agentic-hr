@@ -36,8 +36,10 @@ import { useQueryScope } from "@/hooks/use-query-scope";
 import {
   ApiHttpError,
   ApiOfflineError,
+  ApiTimeoutError,
   createTimedSignal,
   DEFAULT_API_TIMEOUT_MS,
+  isAbortError,
 } from "@/lib/api-request";
 import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
@@ -45,13 +47,33 @@ import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
 
 function unwrapStage7Result<T>(
   res: Stage7ApiResult<T>,
-  offlineMessage = "OFFLINE: FastAPI backend is unreachable."
+  offlineMessage = "OFFLINE: FastAPI backend is unreachable.",
+  timedOut = false
 ): T {
   if (res.kind === "live") return res.data;
   if (res.kind === "http_error") {
     throw new ApiHttpError(res.status, res.code, res.message, res.body);
   }
+  if (timedOut) {
+    throw new ApiTimeoutError(DEFAULT_API_TIMEOUT_MS);
+  }
+  if (isAbortError(res.error) || res.error instanceof ApiOfflineError) {
+    throw res.error;
+  }
   throw new ApiOfflineError(offlineMessage);
+}
+
+async function runTimedStage7<T>(
+  fn: (signal: AbortSignal) => Promise<Stage7ApiResult<T>>,
+  offlineMessage: string
+): Promise<T> {
+  const timed = createTimedSignal(null, DEFAULT_API_TIMEOUT_MS);
+  try {
+    const res = await fn(timed.signal);
+    return unwrapStage7Result(res, offlineMessage, timed.didTimeout());
+  } finally {
+    timed.cleanup();
+  }
 }
 
 export function useMyTickets(filters?: { status?: TicketStatus }, options?: { enabled?: boolean }) {
@@ -71,7 +93,7 @@ export function useMyTickets(filters?: { status?: TicketStatus }, options?: { en
           authHeader,
           signal: timed.signal,
         });
-        return unwrapStage7Result(res);
+        return unwrapStage7Result(res, undefined, timed.didTimeout());
       } finally {
         timed.cleanup();
       }
@@ -112,7 +134,7 @@ export function useStaffTicketQueue(
           authHeader,
           signal: timed.signal,
         });
-        return unwrapStage7Result(res);
+        return unwrapStage7Result(res, undefined, timed.didTimeout());
       } finally {
         timed.cleanup();
       }
@@ -144,7 +166,7 @@ export function useTicketDetail(
           authHeader,
           signal: timed.signal,
         });
-        return unwrapStage7Result(res);
+        return unwrapStage7Result(res, undefined, timed.didTimeout());
       } finally {
         timed.cleanup();
       }
@@ -163,9 +185,8 @@ export function useCreateTicket() {
   return useMutation<Ticket, Error, TicketCreateRequest>({
     mutationFn: async (payload) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await createTicket(payload, { baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) => createTicket(payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; ticket could not be created."
       );
     },
@@ -182,12 +203,8 @@ export function useUpdateTicket() {
   return useMutation<Ticket, Error, { ticketId: string; payload: TicketUpdateRequest }>({
     mutationFn: async ({ ticketId, payload }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await updateTicket(ticketId, payload, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) => updateTicket(ticketId, payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; ticket could not be updated."
       );
     },
@@ -208,12 +225,9 @@ export function useAddTicketMessage() {
   >({
     mutationFn: async ({ ticketId, payload }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await addTicketMessage(ticketId, payload, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) =>
+          addTicketMessage(ticketId, payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; reply could not be posted."
       );
     },
@@ -230,12 +244,8 @@ export function useRateTicket() {
   return useMutation<Ticket, Error, { ticketId: string; payload: TicketRateRequest }>({
     mutationFn: async ({ ticketId, payload }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await rateTicket(ticketId, payload, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) => rateTicket(ticketId, payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; rating could not be submitted."
       );
     },
@@ -252,12 +262,8 @@ export function useReopenTicket() {
   return useMutation<Ticket, Error, { ticketId: string; payload: TicketReopenRequest }>({
     mutationFn: async ({ ticketId, payload }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await reopenTicket(ticketId, payload, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) => reopenTicket(ticketId, payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; ticket could not be reopened."
       );
     },
@@ -288,7 +294,7 @@ export function useTicketRules(options?: { enabled?: boolean }) {
           authHeader,
           signal: timed.signal,
         });
-        return unwrapStage7Result(res);
+        return unwrapStage7Result(res, undefined, timed.didTimeout());
       } finally {
         timed.cleanup();
       }
@@ -311,12 +317,9 @@ export function useUpdateTicketRule() {
   >({
     mutationFn: async ({ category, payload }) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await updateTicketRule(category, payload, {
-        baseUrl: API_BASE_URL,
-        authHeader,
-      });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) =>
+          updateTicketRule(category, payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; routing rule could not be saved."
       );
     },
@@ -333,9 +336,8 @@ export function useAskHelpdesk() {
   return useMutation<HelpdeskAskResponse, Error, HelpdeskAskRequest>({
     mutationFn: async (payload) => {
       const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
-      const res = await askHelpdesk(payload, { baseUrl: API_BASE_URL, authHeader });
-      return unwrapStage7Result(
-        res,
+      return runTimedStage7(
+        (signal) => askHelpdesk(payload, { baseUrl: API_BASE_URL, authHeader, signal }),
         "OFFLINE: FastAPI backend is offline; Helpdesk assistant is unreachable."
       );
     },

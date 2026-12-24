@@ -28,6 +28,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useCreateEmployee } from "@/hooks/use-employees";
 import { useFormatters } from "@/hooks/use-formatters";
+import { describeApiError } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { mapErrorToForm, useReturnFocus } from "@/lib/form-utils";
 import {
   MAX_EMPLOYEE_BANK_CHARS,
@@ -213,18 +215,29 @@ export function AddEmployeeModal({
       });
       onClose();
     } catch (err: unknown) {
+      if (isAbortError(err)) return;
       const mapped = mapErrorToForm(err, FIELD_NAMES, "Failed to create employee record.");
       for (const [field, message] of Object.entries(mapped.fieldErrors)) {
         if (message) {
           form.setError(field as keyof AddEmployeeFormValues, { message });
         }
       }
-      setServerErrors(mapped.formErrors);
+      const desc = describeApiError(err, "Failed to create employee record.");
+      const formatted = desc.action ? `${desc.message} ${desc.action}` : desc.message;
+      const hasKnownCode =
+        desc.code === "USER_NOT_IN_TENANT" ||
+        desc.code === "USER_ALREADY_LINKED" ||
+        desc.code === "FIELD_EDIT_FORBIDDEN" ||
+        desc.code === "PII_EDIT_FORBIDDEN" ||
+        desc.code === "USER_LINK_FORBIDDEN";
+      setServerErrors(
+        hasKnownCode ? [formatted] : mapped.formErrors.length > 0 ? mapped.formErrors : [formatted]
+      );
       setSubmitAttempt((c) => c + 1);
       pushToast({
         variant: "error",
-        title: "Could not add employee",
-        description: mapped.formErrors[0] ?? "Please review highlighted fields.",
+        title: hasKnownCode ? desc.title : "Could not add employee",
+        description: hasKnownCode ? formatted : (mapped.formErrors[0] ?? formatted),
       });
     }
   };

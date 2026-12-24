@@ -23,6 +23,8 @@ import {
 } from "@/hooks/use-attendance";
 import { useDepartments } from "@/hooks/use-departments";
 import { useFormatters } from "@/hooks/use-formatters";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { countCodePoints, MAX_ATTENDANCE_NOTES_CHARS } from "@/lib/limits";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -129,9 +131,14 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
         description: `Saved ${res.upserted_count} attendance record(s) for ${res.target_date}.`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to save daily attendance grid.";
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to save daily attendance grid.");
+      const msg =
+        desc.code === "ATTENDANCE_MONTH_LOCKED"
+          ? `${desc.message.includes(yearMonth) ? desc.message : `Attendance for ${yearMonth} is locked for payroll and cannot be edited directly.`} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Failed to save daily attendance grid.");
       setActionError(msg);
-      pushToast({ variant: "error", title: "Save Daily Grid Failed", description: msg });
+      pushToast({ variant: "error", title: desc.title, description: msg });
     }
   };
 
@@ -149,9 +156,14 @@ export function DailyGridTab({ canAccess, canManage, isOffline }: DailyGridTabPr
         description: `Populated ${res.total_filled} day(s) (${res.filled_weekend_days} weekends, ${res.filled_holiday_days} holidays, ${res.filled_leave_days} leave days).`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to auto-fill attendance month.";
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to auto-fill attendance month.");
+      const msg =
+        desc.code === "ATTENDANCE_MONTH_LOCKED"
+          ? `${desc.message.includes(yearMonth) ? desc.message : `Attendance for ${yearMonth} is locked for payroll and cannot be edited directly.`} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Failed to auto-fill attendance month.");
       setActionError(msg);
-      pushToast({ variant: "error", title: "Auto-Fill Failed", description: msg });
+      pushToast({ variant: "error", title: desc.title, description: msg });
     }
   };
 

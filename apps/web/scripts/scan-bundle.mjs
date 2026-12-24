@@ -3,10 +3,16 @@ import path from "node:path";
 
 const SCANNABLE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".json", ".html", ".map", ".txt"]);
 
+const FORBIDDEN_PERSONAL_DOMAIN = ["@", "gmail", ".com"].join("");
+const FORBIDDEN_PERSONAL_DOMAIN_ORG_LABEL = `${FORBIDDEN_PERSONAL_DOMAIN}:org_`;
+const FORBIDDEN_PERSONAL_DOMAIN_ORG_RE = new RegExp(
+  `${FORBIDDEN_PERSONAL_DOMAIN.replace(".", "\\.")}:org_`
+);
+
 const FORBIDDEN_PATTERNS = [
   { label: "Bearer mock:", regex: /Bearer mock:/ },
   { label: "quote-mock:", regex: /["'`]mock:/ },
-  { label: "@gmail.com:org_", regex: /@gmail\.com:org_/ },
+  { label: FORBIDDEN_PERSONAL_DOMAIN_ORG_LABEL, regex: FORBIDDEN_PERSONAL_DOMAIN_ORG_RE },
   { label: "DEV_MOCK_BEARER", regex: /DEV_MOCK_BEARER/ },
   { label: "navigator.webdriver", regex: /navigator\.webdriver/ },
   { label: "E2E_MOCK_BEARER", regex: /E2E_MOCK_BEARER/ },

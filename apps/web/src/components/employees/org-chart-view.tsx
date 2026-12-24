@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LangText } from "@/components/ui/lang-text";
 import { OfflineBanner } from "@/components/ui/offline-banner";
+import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useOrgChart } from "@/hooks/use-employees";
+import { formatApiErrorMessage } from "@/lib/api-errors";
 import { isOfflineError } from "@/lib/api-request";
 
 interface OrgChartViewProps {
@@ -19,6 +21,7 @@ interface OrgChartViewProps {
 interface TreeNodeProps {
   node: OrgChartNode;
   depth: number;
+  showEmails: boolean;
   collapsedIds: Set<string>;
   onToggleCollapse: (id: string) => void;
   onSelectEmployee: (id: string) => void;
@@ -37,6 +40,7 @@ function collectParentIds(nodes: OrgChartNode[], out: Set<string>): void {
 function OrgTreeNode({
   node,
   depth,
+  showEmails,
   collapsedIds,
   onToggleCollapse,
   onSelectEmployee,
@@ -84,7 +88,13 @@ function OrgTreeNode({
               <LangText>{node.full_name}</LangText>
             </span>
             <span className="block text-[11px] text-muted-foreground truncate">
-              {node.job_title} • <span className="font-mono">{node.email ?? "—"}</span>
+              {node.job_title}
+              {showEmails ? (
+                <>
+                  {" "}
+                  • <span className="font-mono">{node.email ?? "—"}</span>
+                </>
+              ) : null}
             </span>
           </button>
         </div>
@@ -113,6 +123,7 @@ function OrgTreeNode({
               key={child.id}
               node={child}
               depth={depth + 1}
+              showEmails={showEmails}
               collapsedIds={collapsedIds}
               onToggleCollapse={onToggleCollapse}
               onSelectEmployee={onSelectEmployee}
@@ -125,12 +136,17 @@ function OrgTreeNode({
 }
 
 export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
+  const access = useAccess();
   const { isOffline: isBackendOffline } = useBackendStatus();
   const { data, isLoading, error, refetch, isFetching } = useOrgChart(true);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
+  const showEmails = access.canViewFullDirectory;
   const isOffline = isBackendOffline || isOfflineError(error);
-  const liveHttpError = error && !isOfflineError(error) ? error.message : null;
+  const liveHttpError =
+    error && !isOfflineError(error)
+      ? formatApiErrorMessage(error, "Failed to load organization chart.")
+      : null;
 
   const handleToggleCollapse = (id: string) => {
     setCollapsedIds((prev) => {
@@ -232,6 +248,7 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
                       key={root.id}
                       node={root}
                       depth={0}
+                      showEmails={showEmails}
                       collapsedIds={collapsedIds}
                       onToggleCollapse={handleToggleCollapse}
                       onSelectEmployee={onSelectEmployee}
@@ -254,6 +271,7 @@ export function OrgChartView({ onSelectEmployee }: OrgChartViewProps) {
                         key={orphan.id}
                         node={orphan}
                         depth={0}
+                        showEmails={showEmails}
                         collapsedIds={collapsedIds}
                         onToggleCollapse={handleToggleCollapse}
                         onSelectEmployee={onSelectEmployee}

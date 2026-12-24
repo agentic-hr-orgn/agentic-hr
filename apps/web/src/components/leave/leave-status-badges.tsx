@@ -1,8 +1,30 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import {
+  AlertTriangle,
+  CalendarCheck2,
+  CalendarClock,
+  CalendarMinus,
+  RefreshCw,
+} from "lucide-react";
+import type { LeaveRequestResponse } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useAccess } from "@/hooks/use-access";
 import type { AuthenticatedUserContext } from "@/hooks/use-current-user";
+import { useRetryLeaveCalendarSync } from "@/hooks/use-leave";
+import { describeApiError } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
+import { useToastStore } from "@/stores/toast-store";
 
 export interface ParsedRuleReason {
   rule: string;
@@ -118,5 +140,165 @@ export function PolicyCheckBadge({ status }: { status: string | null | undefined
     <Badge variant="success" className="text-[10px]">
       Policy OK
     </Badge>
+  );
+}
+
+export function CalendarSyncBadge({
+  status,
+}: {
+  status: LeaveRequestResponse["calendar_sync"] | string | null | undefined;
+}) {
+  const norm = (status || "not_applicable").toLowerCase();
+
+  if (norm === "synced") {
+    return (
+      <Badge variant="success" className="text-[10px] inline-flex items-center gap-1">
+        <CalendarCheck2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>Calendar Synced</span>
+      </Badge>
+    );
+  }
+  if (norm === "pending") {
+    return (
+      <Badge variant="info" className="text-[10px] inline-flex items-center gap-1">
+        <CalendarClock className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>Calendar Sync Pending</span>
+      </Badge>
+    );
+  }
+  if (norm === "failed") {
+    return (
+      <Badge variant="destructive" className="text-[10px] inline-flex items-center gap-1">
+        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>Calendar Sync Failed</span>
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="text-[10px] inline-flex items-center gap-1">
+      <CalendarMinus className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>Calendar N/A</span>
+    </Badge>
+  );
+}
+
+export function RetryCalendarSyncDialogButton({
+  request,
+  isOffline,
+}: {
+  request: LeaveRequestResponse;
+  isOffline: boolean;
+}) {
+  const access = useAccess();
+  const retryMutation = useRetryLeaveCalendarSync();
+  const pushToast = useToastStore((s) => s.pushToast);
+
+  const [open, setOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+
+  if (!access.isHrAdmin || request.calendar_sync !== "failed") {
+    return null;
+  }
+
+  const handleConfirm = async () => {
+    if (retryMutation.isPending || isOffline) return;
+    setDialogError(null);
+    try {
+      await retryMutation.mutateAsync(request.id);
+      setOpen(false);
+      pushToast({
+        variant: "success",
+        title: "Calendar Sync Retry Queued",
+        description: `Queued Google Calendar retry for ${request.employee_name}'s ${request.leave_type_name} (${request.start_date} to ${request.end_date}).`,
+      });
+    } catch (err: unknown) {
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to retry Google Calendar sync.");
+      setDialogError(desc.action ? `${desc.title}: ${desc.message} ${desc.action}` : desc.message);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={retryMutation.isPending || isOffline}
+        onClick={() => {
+          setDialogError(null);
+          setOpen(true);
+        }}
+        className="text-[11px] h-7 px-2.5 border-destructive/30 text-destructive hover:bg-destructive/10 inline-flex items-center gap-1"
+      >
+        <RefreshCw
+          className={`h-3 w-3 ${retryMutation.isPending ? "animate-spin" : ""}`}
+          aria-hidden="true"
+        />
+        Retry calendar sync
+      </Button>
+
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!retryMutation.isPending) {
+            setOpen(nextOpen);
+            if (!nextOpen) setDialogError(null);
+          }
+        }}
+      >
+        <DialogContent
+          closeLabel="Cancel calendar sync retry"
+          closeDisabled={retryMutation.isPending}
+          onEscapeKeyDown={(e) => {
+            if (retryMutation.isPending) e.preventDefault();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Retry Google Calendar Sync?</DialogTitle>
+            <DialogDescription>
+              This resets the failed calendar outbox job for{" "}
+              <span className="font-semibold text-foreground">{request.employee_name}</span> (
+              {request.start_date} to {request.end_date}) to pending so the background worker
+              retries creating the all-day calendar event(s).
+            </DialogDescription>
+          </DialogHeader>
+
+          {dialogError && (
+            <div
+              role="alert"
+              className="rounded-small border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {dialogError}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={retryMutation.isPending}
+              onClick={() => {
+                setOpen(false);
+                setDialogError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={retryMutation.isPending || isOffline}
+              onClick={() => void handleConfirm()}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${retryMutation.isPending ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              {retryMutation.isPending ? "Queuing Retry..." : "Confirm Retry"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

@@ -24,7 +24,7 @@ import type {
   WorkWeekUpdateRequest,
 } from "@agentic-hr/contracts";
 import { useQueryScope } from "@/hooks/use-query-scope";
-import { ApiHttpError, ApiOfflineError, apiRequest } from "@/lib/api-request";
+import { ApiHttpError, ApiOfflineError, apiRequest, isAbortError } from "@/lib/api-request";
 import { getAuthHeader } from "@/lib/auth-header";
 import { API_BASE_URL } from "@/lib/platform";
 import { queryKeys, USER_SCOPED_GC_TIME } from "@/lib/query-keys";
@@ -47,6 +47,9 @@ function unwrapApiResult<T>(
   if (res.kind === "live") return res.data;
   if (res.kind === "http_error") {
     throw new ApiHttpError(res.status, res.code, res.message, res.body);
+  }
+  if (isAbortError(res.error) || res.error instanceof ApiOfflineError) {
+    throw res.error;
   }
   throw new ApiOfflineError(offlineMessage);
 }
@@ -211,6 +214,7 @@ export function useDeleteLeaveType() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.leave.typesAll() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.balancesAll() });
     },
   });
 }
@@ -634,6 +638,33 @@ export function useCancelLeaveRequest() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.leave.all() });
       queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.approvals.all() });
+    },
+  });
+}
+
+export function useRetryLeaveCalendarSync() {
+  const queryClient = useQueryClient();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+
+  return useMutation<LeaveRequestResponse, Error, string>({
+    mutationFn: async (requestId) => {
+      const authHeader = await getAuthHeader(getToken, isLoaded, isSignedIn);
+      const res = await apiRequest<LeaveRequestResponse>(
+        `${API_BASE_URL}/api/v1/leave/requests/${requestId}/calendar/retry`,
+        {
+          method: "POST",
+          headers: buildAuthHeaders(authHeader, true),
+        },
+        "Failed to retry Google Calendar sync"
+      );
+      return unwrapApiResult(
+        res,
+        "OFFLINE: FastAPI backend is offline; calendar sync retry could not be queued."
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.leave.all() });
     },
   });
 }

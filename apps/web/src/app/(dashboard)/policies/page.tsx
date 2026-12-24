@@ -49,7 +49,8 @@ import {
   usePublishPolicy,
   useReingestPolicy,
 } from "@/hooks/use-policies";
-import { isOfflineError } from "@/lib/api-request";
+import { formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError, isOfflineError } from "@/lib/api-request";
 import { useToastStore } from "@/stores/toast-store";
 
 type PolicyWorkspaceTab = "library" | "search" | "review";
@@ -131,7 +132,9 @@ export default function PoliciesPage() {
     isHydrated &&
     (isBackendOffline || isOfflineError(policiesError) || isOfflineError(reviewQueueError));
   const liveHttpError =
-    isHydrated && policiesError && !isOfflineError(policiesError) ? policiesError.message : null;
+    isHydrated && policiesError && !isOfflineError(policiesError) && !isAbortError(policiesError)
+      ? formatApiErrorMessage(policiesError, "Failed to load corporate policies.")
+      : null;
   const displayedError = actionError || liveHttpError;
 
   const visibleTabs: Array<{ id: PolicyWorkspaceTab; domId: string; label: string }> = canManage
@@ -187,8 +190,8 @@ export default function PoliciesPage() {
         actionHref: "/approvals",
       });
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to submit policy for publish approval.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to submit policy for publish approval.");
       setActionError(message);
       pushToast({ variant: "error", title: "Publish request failed", description: message });
     } finally {
@@ -208,7 +211,8 @@ export default function PoliciesPage() {
         description: `'${title}' status is now '${updated.ingestion_status}'.`,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to trigger re-ingestion.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to trigger re-ingestion.");
       setActionError(message);
       pushToast({ variant: "error", title: "Re-ingest failed", description: message });
     } finally {
@@ -237,7 +241,8 @@ export default function PoliciesPage() {
         description: `'${title}' has been archived in the tenant policy vault.`,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to archive policy document.";
+      if (isAbortError(err)) return;
+      const message = formatApiErrorMessage(err, "Failed to archive policy document.");
       setActionError(message);
       pushToast({ variant: "error", title: "Archive failed", description: message });
     } finally {
@@ -471,7 +476,11 @@ export default function PoliciesPage() {
 
               <CardContent>
                 {effectivePoliciesLoading ? (
-                  <p className="py-8 text-center text-xs text-muted-foreground">
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="py-8 text-center text-xs text-muted-foreground"
+                  >
                     Loading corporate policy library...
                   </p>
                 ) : effectivePolicies.length === 0 ? (
@@ -612,8 +621,11 @@ export default function PoliciesPage() {
                                     </span>
                                   )}
                                   {policy.error_message && (
-                                    <span className="inline-flex items-center rounded-small border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium text-destructive max-w-[220px]">
-                                      {policy.error_message}
+                                    <span className="inline-flex items-center rounded-small border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium text-destructive max-w-[240px]">
+                                      {formatApiErrorMessage(
+                                        policy.error_message,
+                                        policy.error_message
+                                      )}
                                     </span>
                                   )}
                                 </div>
@@ -794,7 +806,9 @@ export default function PoliciesPage() {
             </div>
             <div className="flex items-center gap-1.5 text-success font-semibold pt-0.5">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Cited Q&amp;A arrives in Stage 7</span>
+              <Link href="/chat" className="hover:underline">
+                Grounded Cited Q&amp;A active in Policy Brain Chat
+              </Link>
             </div>
           </CardContent>
         </Card>

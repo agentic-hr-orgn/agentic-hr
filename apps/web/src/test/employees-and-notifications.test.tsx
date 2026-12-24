@@ -11,6 +11,7 @@ import * as notificationsHook from "@/hooks/use-notifications";
 import * as uiStoreHook from "@/stores/ui-store";
 import { ApiHttpError, ApiOfflineError } from "@/lib/api-request";
 import { getTodayDateString } from "@/lib/format";
+import { TEST_IDENTITIES } from "@/test/test-identities";
 import type {
   EmployeeListResponse,
   EmployeeProfile,
@@ -47,7 +48,7 @@ const SAMPLE_LIST: EmployeeListResponse = {
       tenant_id: "tenant-1",
       employee_code: "EMP-001",
       full_name: "Amina Siddiqui",
-      email: "ubaid@acme.internal",
+      email: TEST_IDENTITIES.aminaEmail,
       department_id: "dept-1",
       department_name: "Engineering",
       manager_id: null,
@@ -119,7 +120,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       data: {
         user_id: "user-1",
         clerk_user_id: "clerk-1",
-        email: "owner@acme.internal",
+        email: TEST_IDENTITIES.ownerEmail,
         name: "Acme Owner",
         tenant_id: "tenant-1",
         clerk_org_id: "org_acme_tech_01",
@@ -237,7 +238,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
           job_title: "CTO",
           department_name: "Engineering",
           status: "active",
-          email: "ubaid@acme.internal",
+          email: TEST_IDENTITIES.aminaEmail,
           manager_id: null,
           direct_reports_count: 1,
           children: [
@@ -248,7 +249,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
               job_title: "Staff Engineer",
               department_name: "Engineering",
               status: "active",
-              email: "zainab@acme.internal",
+              email: TEST_IDENTITIES.zainabEmail,
               manager_id: "emp-1",
               direct_reports_count: 0,
               children: [],
@@ -264,7 +265,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
           job_title: "Advisor",
           department_name: "Operations",
           status: "active",
-          email: "orphan@acme.internal",
+          email: TEST_IDENTITIES.orphanEmail,
           manager_id: "missing-id",
           direct_reports_count: 0,
           children: [],
@@ -286,7 +287,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
             id: "notif-1",
             tenant_id: "tenant-1",
             recipient_user_id: "user-1",
-            recipient_email: "owner@acme.internal",
+            recipient_email: TEST_IDENTITIES.ownerEmail,
             category: "document_expiry",
             severity: "critical",
             title: "Security Clearance expires in 1 day",
@@ -331,7 +332,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     render(<EmployeesPage />);
 
     expect(screen.getByText("Amina Siddiqui")).toBeInTheDocument();
-    expect(screen.getByText("ubaid@acme.internal")).toBeInTheDocument();
+    expect(screen.getByText(TEST_IDENTITIES.aminaEmail)).toBeInTheDocument();
     expect(screen.getByText(/Page/i)).toHaveTextContent("Page 1 of 2 • 20 total employees");
 
     // Advance to page 2

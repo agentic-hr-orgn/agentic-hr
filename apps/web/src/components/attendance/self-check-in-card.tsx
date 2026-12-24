@@ -9,6 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badges";
 import { useCheckIn } from "@/hooks/use-attendance";
 import { useFormatters } from "@/hooks/use-formatters";
+import { describeApiError, formatApiErrorMessage } from "@/lib/api-errors";
+import { isAbortError } from "@/lib/api-request";
 import { useToastStore } from "@/stores/toast-store";
 
 interface SelfCheckInCardProps {
@@ -44,8 +46,13 @@ export function SelfCheckInCard({ todayData, isOffline }: SelfCheckInCardProps) 
         description: `Recorded ${updated.status} for ${updated.attendance_date} (${timeZone}).`,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to update check-in status.";
-      pushToast({ variant: "error", title: "Check-In Error", description: msg });
+      if (isAbortError(err)) return;
+      const desc = describeApiError(err, "Failed to update check-in status.");
+      const msg =
+        desc.code === "ATTENDANCE_MONTH_LOCKED"
+          ? `${desc.message.includes(todayData.today_date.slice(0, 7)) ? desc.message : `Attendance for ${todayData.today_date.slice(0, 7)} is locked for payroll and cannot be edited directly.`} ${desc.action ?? ""}`.trim()
+          : formatApiErrorMessage(err, "Failed to update check-in status.");
+      pushToast({ variant: "error", title: desc.title, description: msg });
     }
   };
 

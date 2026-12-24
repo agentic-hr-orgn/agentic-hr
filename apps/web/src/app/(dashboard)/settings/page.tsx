@@ -20,6 +20,8 @@ import { Badge } from "@/components/ui/badge";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { StatePanel } from "@/components/ui/state-panel";
 import { LeaveAttendanceConfigPanel } from "@/components/leave/leave-attendance-config-panel";
+import { SecurityTab } from "@/components/settings/security-tab";
+import { SpreadsheetsPanel } from "@/components/settings/spreadsheets-panel";
 import { useAccess } from "@/hooks/use-access";
 import { useBackendStatus } from "@/hooks/use-backend-status";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -64,12 +66,15 @@ export default function SettingsPage() {
   const setErrorMessage = useConnectorStore((s) => s.setErrorMessage);
 
   const isHydrated = useHydrated();
-  const [activeTab, setActiveTab] = useState<"connectors" | "leave-rules">("connectors");
+  const [activeTab, setActiveTab] = useState<"connectors" | "leave-rules" | "security">(
+    "connectors"
+  );
   const tabConnId = useId();
   const tabLeaveId = useId();
-  const tabRefs = useRef<Partial<Record<"connectors" | "leave-rules", HTMLButtonElement | null>>>(
-    {}
-  );
+  const tabSecurityId = useId();
+  const tabRefs = useRef<
+    Partial<Record<"connectors" | "leave-rules" | "security", HTMLButtonElement | null>>
+  >({});
 
   const hydratedUser = isHydrated ? currentUser : undefined;
   const hydratedOffline = isHydrated && (isHealthOffline || isOfflineError(connectorsError));
@@ -80,6 +85,7 @@ export default function SettingsPage() {
 
   const canManage = isHydrated && access.canManageConnectors;
   const canManageLeaveRules = isHydrated && access.canManageLeaveRules;
+  const canViewSecurity = isHydrated && access.isHrAdmin;
 
   const activeConnector = isHydrated ? selectPrimaryConnector(connectors) : null;
   const isLoadingPanel = !isHydrated || isConnectorsLoading;
@@ -87,14 +93,32 @@ export default function SettingsPage() {
   const settingsTabs = [
     { id: "connectors" as const, domId: tabConnId, label: "Platform & Connectors" },
     { id: "leave-rules" as const, domId: tabLeaveId, label: "Leave & Attendance Rules" },
+    ...(canViewSecurity
+      ? [{ id: "security" as const, domId: tabSecurityId, label: "Security" }]
+      : []),
   ];
 
+  const resolvedActiveTab: "connectors" | "leave-rules" | "security" =
+    activeTab === "security" && !canViewSecurity ? "connectors" : activeTab;
+
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIdx = (idx + 1) % settingsTabs.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + settingsTabs.length) % settingsTabs.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = settingsTabs.length - 1;
+    }
+    if (nextIdx !== null) {
       e.preventDefault();
-      const next = settingsTabs[(idx + 1) % settingsTabs.length];
-      setActiveTab(next.id);
-      tabRefs.current[next.id]?.focus();
+      const next = settingsTabs[nextIdx];
+      if (next) {
+        setActiveTab(next.id);
+        tabRefs.current[next.id]?.focus();
+      }
     }
   };
 
@@ -492,7 +516,7 @@ export default function SettingsPage() {
       <div className="border-b border-border bg-card rounded-t-medium px-2">
         <div role="tablist" aria-label="Settings sections" className="flex gap-1 overflow-x-auto">
           {settingsTabs.map((tab, idx) => {
-            const selected = activeTab === tab.id;
+            const selected = resolvedActiveTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -519,13 +543,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {activeTab === "leave-rules" ? (
+      {resolvedActiveTab === "leave-rules" ? (
         <div role="tabpanel" aria-labelledby={tabLeaveId}>
           <LeaveAttendanceConfigPanel
             mode="settings"
             canManage={canManageLeaveRules}
             isOffline={hydratedOffline}
           />
+        </div>
+      ) : resolvedActiveTab === "security" ? (
+        <div role="tabpanel" aria-labelledby={tabSecurityId}>
+          <SecurityTab isOffline={hydratedOffline} />
         </div>
       ) : (
         <div
@@ -638,6 +666,13 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Google Sheets Synced Views Registry (ADR 005 & ADR 012) */}
+          <SpreadsheetsPanel
+            activeConnector={activeConnector}
+            isOffline={hydratedOffline}
+            useFakeIntegrations={useFakeIntegrations}
+          />
 
           {/* AI Model Routing Matrix (ADR 007 Four-Tier Governance) */}
           <Card className="md:col-span-2 border border-border shadow-sm bg-card">
