@@ -173,6 +173,7 @@ agentic-hr/
   - Branches: `feat/<name>` or `fix/<name>`
   - Commits: Conventional commits: `feat(scope): message` or `fix(scope): message`.
 - **UI Design System**: All UI components must use tokens defined in `src/styles/theme.css` (Navy Blue `#102C54`, Royal Blue `#2A5BDB`, and `#F8F9FD` background).
+- **CI Supply-Chain Hygiene**: Every GitHub Actions `uses:` reference in `.github/workflows/*.yml` must target a `node24` release pinned to its full dereferenced 40-hex commit SHA with a trailing `# vX.Y.Z` tag comment, paired with least-privilege workflow `permissions` and explicit job `timeout-minutes` (see `docs/runbooks/ci-actions-upgrade.md`).
 
 ---
 

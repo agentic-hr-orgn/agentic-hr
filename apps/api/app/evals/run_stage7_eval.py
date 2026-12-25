@@ -257,6 +257,10 @@ def _resolve_and_validate_routes(
 
 
 _REAL_MODE_RETRY_BACKOFFS: tuple[int, ...] = (5, 10, 20, 30)
+EXIT_OK = 0
+EXIT_GATE_FAILED = 1
+EXIT_PROVIDER_UNAVAILABLE = 3
+EXIT_INCOMPLETE = 4
 _TRANSIENT_PROVIDER_MARKERS: tuple[str, ...] = (
     "503",
     "unavailable",
@@ -777,33 +781,215 @@ def _aggregate_route_usage(traces: list[dict[str, Any]]) -> dict[str, dict[str, 
     return by_route
 
 
+def _build_eval_report(
+    *,
+    mode: Literal["fake", "real"],
+    force_model_nodes: bool,
+    resolved_models: dict[str, str],
+    classifier_summary: dict[str, Any],
+    results: list[dict[str, Any]],
+    total_dataset_cases: int,
+    node_samples: dict[str, list[float]],
+    traces: list[dict[str, Any]],
+    llm_judge: bool,
+    llm_judge_stats: dict[str, Any],
+    interruption_error_class: str | None = None,
+) -> dict[str, Any]:
+    """
+    Constructs the structured Stage 7 evaluation report with clean separation between:
+    - Evaluated cases (subject to assertion, citation, abstention, faithfulness & p95 gates)
+    - `provider_error` cases (exhausted transient provider failures -> `provider_unavailable`)
+    - Incomplete runs (`interruption_error_class` set -> `incomplete`)
+    """
+    evaluated_results = [r for r in results if r.get("status") != "provider_error"]
+    provider_error_results = [r for r in results if r.get("status") == "provider_error"]
+
+    evaluated_count = len(evaluated_results)
+    provider_error_count = len(provider_error_results)
+    incomplete = interruption_error_class is not None
+
+    if incomplete:
+        run_status = "incomplete"
+    elif provider_error_count > 0:
+        run_status = "provider_unavailable"
+    else:
+        run_status = "complete"
+
+    passed_count = sum(1 for r in evaluated_results if r["passed"])
+    cit_ok_count = sum(1 for r in evaluated_results if r["citations_ok"])
+    abst_cases = [r for r in evaluated_results if r["expected_abstained"]]
+    abst_passed = sum(1 for r in abst_cases if r["passed"] and r["abstained"])
+    abst_pct = round((abst_passed / len(abst_cases)) * 100.0, 2) if abst_cases else 100.0
+
+    total_claims = sum(int(r["numeric_claims_total"]) for r in evaluated_results)
+    unsupported_count = sum(int(r["unsupported_numeric_claims"]) for r in evaluated_results)
+    supported_claims = max(0, total_claims - unsupported_count)
+    faithfulness_pct = (
+        round((supported_claims / total_claims) * 100.0, 2) if total_claims else 100.0
+    )
+
+    latencies = [float(r["latency_ms"]) for r in evaluated_results]
+    avg_latency = round(sum(latencies) / evaluated_count, 2) if evaluated_count else 0.0
+    p50_latency = _percentile(latencies, 50.0)
+    p95_latency = _percentile(latencies, 95.0)
+    accuracy_pct = round((passed_count / evaluated_count) * 100.0, 2) if evaluated_count else 0.0
+    cit_pct = round((cit_ok_count / evaluated_count) * 100.0, 2) if evaluated_count else 0.0
+
+    gate_failures: list[str] = []
+    if incomplete:
+        gate_failures.append("incomplete")
+    if provider_error_count > 0:
+        gate_failures.append("provider_unavailable")
+
+    if evaluated_count > 0:
+        if passed_count != evaluated_count:
+            gate_failures.append(f"eval_cases_failed ({passed_count}/{evaluated_count})")
+        if cit_pct < 100.0:
+            gate_failures.append(f"citation_verification_pct={cit_pct} (< 100.0)")
+        if abst_cases and abst_pct < 90.0:
+            gate_failures.append(f"abstention_accuracy_pct={abst_pct} (< 90.0)")
+        if unsupported_count > 0 or faithfulness_pct < 100.0:
+            gate_failures.append(
+                f"faithfulness_pct={faithfulness_pct} unsupported={unsupported_count}"
+            )
+        if mode == "real" and p95_latency > float(settings.POLICY_BRAIN_P95_BUDGET_MS):
+            gate_failures.append(
+                f"p95_latency_ms={p95_latency} (> {settings.POLICY_BRAIN_P95_BUDGET_MS}ms budget)"
+            )
+    elif provider_error_count == 0 and not incomplete:
+        gate_failures.append("eval_cases_failed (0/0)")
+
+    clf_passed = int(classifier_summary.get("passed", 0))
+    clf_total = int(classifier_summary.get("total", 0))
+    if not incomplete and (
+        clf_passed != clf_total or (clf_total == 0 and provider_error_count == 0)
+    ):
+        gate_failures.append(f"classifier_phrasings_failed ({clf_passed}/{clf_total})")
+
+    if incomplete:
+        gate_reason: str | None = "incomplete"
+    elif provider_error_count > 0:
+        gate_reason = "provider_unavailable"
+    elif gate_failures:
+        gate_reason = "gate_failed"
+    else:
+        gate_reason = None
+
+    node_timings_summary = {
+        n_name: {
+            "count": len(vals),
+            "p50_ms": _percentile(vals, 50.0),
+            "p95_ms": _percentile(vals, 95.0),
+        }
+        for n_name, vals in node_samples.items()
+    }
+    route_usage = _aggregate_route_usage(traces)
+
+    llm_judge_out: dict[str, Any] | None = None
+    if mode == "real" and llm_judge:
+        j_tot = llm_judge_stats["total"]
+        j_sup = llm_judge_stats["supported"]
+        llm_judge_out = {
+            "total": j_tot,
+            "supported": j_sup,
+            "pass_pct": round((j_sup / j_tot) * 100.0, 2) if j_tot else 100.0,
+        }
+
+    return {
+        "mode": mode,
+        "force_model_nodes": force_model_nodes,
+        "timestamp_pkt": to_karachi(datetime.now(UTC)).isoformat(),
+        "models": resolved_models,
+        "classifier": classifier_summary,
+        "route_usage": route_usage,
+        "node_timings_summary": node_timings_summary,
+        "summary": {
+            "total": total_dataset_cases,
+            "evaluated_count": evaluated_count,
+            "provider_error_count": provider_error_count,
+            "run_status": run_status,
+            "incomplete": incomplete,
+            "interruption_error_class": interruption_error_class,
+            "passed": passed_count,
+            "accuracy_pct": accuracy_pct,
+            "citation_verified": cit_ok_count,
+            "citation_verification_pct": cit_pct,
+            "abstentions_total": len(abst_cases),
+            "abstentions_passed": abst_passed,
+            "abstention_accuracy_pct": abst_pct,
+            "total_numeric_claims": total_claims,
+            "supported_numeric_claims": supported_claims,
+            "unsupported_numeric_claims": unsupported_count,
+            "faithfulness_pct": faithfulness_pct,
+            "avg_latency_ms": avg_latency,
+            "p50_latency_ms": p50_latency,
+            "p95_latency_ms": p95_latency,
+            "prompt_tokens": sum(int(r["prompt_tokens"]) for r in evaluated_results),
+            "completion_tokens": sum(int(r["completion_tokens"]) for r in evaluated_results),
+            "total_tokens": sum(int(r["total_tokens"]) for r in evaluated_results),
+            "total_cost_usd": round(sum(float(r["cost_usd"]) for r in evaluated_results), 6),
+            "llm_judge": llm_judge_out,
+            "gate_passed": len(gate_failures) == 0,
+            "gate_reason": gate_reason,
+            "gate_failures": gate_failures,
+        },
+        "results": results,
+    }
+
+
 def _render_markdown_report(report: dict[str, Any]) -> str:
     s = report["summary"]
     clf = report.get("classifier") or {}
+    evaluated_count = int(s.get("evaluated_count", s["total"]))
+    provider_error_count = int(s.get("provider_error_count", 0))
+    total_cases = int(s.get("total", evaluated_count + provider_error_count))
+    not_run_count = max(0, total_cases - evaluated_count - provider_error_count)
+    run_status = str(s.get("run_status", "complete"))
+
+    notes_parts: list[str] = []
+    if provider_error_count > 0:
+        notes_parts.append(f"{provider_error_count} provider_error")
+    if s.get("incomplete") and not_run_count > 0:
+        notes_parts.append(f"{not_run_count} not_run of {total_cases} total")
+    denom_note = f" ({', '.join(notes_parts)})" if notes_parts else ""
+    if denom_note:
+        questions_display = (
+            f"{s['passed']}/{evaluated_count} evaluated{denom_note} — {s['accuracy_pct']:.1f}%"
+        )
+    else:
+        questions_display = f"{s['passed']}/{evaluated_count} evaluated ({s['accuracy_pct']:.1f}%)"
+
     lines = [
         "# Stage 7 Policy Brain & Helpdesk Evaluation Report",
         "",
         f"- **Mode**: `{report['mode']}` (force_model_nodes=`{report.get('force_model_nodes', False)}`)",
-        f"- **Timestamp (PKT)**: `{report['timestamp_pkt']}`",
-        (
-            f"- **Models**: `cheap={report['models']['cheap']}`, "
-            f"`strong={report['models']['strong']}`, `embedding={report['models']['embedding']}`"
-        ),
-        "",
-        "## Summary Metrics",
-        "",
-        "| Metric | Value |",
-        "| :--- | :--- |",
-        f"| Questions Evaluated | {s['passed']} / {s['total']} ({s['accuracy_pct']:.1f}%) |",
-        f"| Classifier Phrasings | {clf.get('passed', 0)} / {clf.get('total', 0)} ({clf.get('accuracy_pct', 0.0):.1f}%) |",
-        f"| Citation Verification Pass Rate | {s['citation_verified']} / {s['total']} ({s['citation_verification_pct']:.1f}%) |",
-        f"| Abstention Accuracy | {s['abstentions_passed']} / {s['abstentions_total']} ({s['abstention_accuracy_pct']:.1f}%) |",
-        f"| Numeric Faithfulness | {s['supported_numeric_claims']} / {s['total_numeric_claims']} ({s['faithfulness_pct']:.1f}%) |",
-        f"| Latency (avg / p50 / p95 ms) | {s['avg_latency_ms']:.1f} / {s['p50_latency_ms']:.1f} / {s['p95_latency_ms']:.1f} ms |",
-        f"| Tokens (prompt / completion / total) | {s['prompt_tokens']} / {s['completion_tokens']} / {s['total_tokens']} |",
-        f"| Estimated Cost (USD) | ${s['total_cost_usd']:.6f} |",
-        f"| Gate Status | {'PASS' if s['gate_passed'] else 'FAIL'} |",
+        f"- Run status: {run_status}",
     ]
+    if s.get("incomplete") and s.get("interruption_error_class"):
+        lines.append(f"- Interruption error class: {s['interruption_error_class']}")
+    lines.extend(
+        [
+            f"- **Timestamp (PKT)**: `{report['timestamp_pkt']}`",
+            (
+                f"- **Models**: `cheap={report['models']['cheap']}`, "
+                f"`strong={report['models']['strong']}`, `embedding={report['models']['embedding']}`"
+            ),
+            "",
+            "## Summary Metrics",
+            "",
+            "| Metric | Value |",
+            "| :--- | :--- |",
+            f"| Questions Evaluated | {questions_display} |",
+            f"| Classifier Phrasings | {clf.get('passed', 0)} / {clf.get('total', 0)} ({clf.get('accuracy_pct', 0.0):.1f}%) |",
+            f"| Citation Verification Pass Rate | {s['citation_verified']} / {evaluated_count} ({s['citation_verification_pct']:.1f}%) |",
+            f"| Abstention Accuracy | {s['abstentions_passed']} / {s['abstentions_total']} ({s['abstention_accuracy_pct']:.1f}%) |",
+            f"| Numeric Faithfulness | {s['supported_numeric_claims']} / {s['total_numeric_claims']} ({s['faithfulness_pct']:.1f}%) |",
+            f"| Latency (avg / p50 / p95 ms) | {s['avg_latency_ms']:.1f} / {s['p50_latency_ms']:.1f} / {s['p95_latency_ms']:.1f} ms |",
+            f"| Tokens (prompt / completion / total) | {s['prompt_tokens']} / {s['completion_tokens']} / {s['total_tokens']} |",
+            f"| Estimated Cost (USD) | ${s['total_cost_usd']:.6f} |",
+            f"| Gate Status | {'PASS' if s['gate_passed'] else 'FAIL'} |",
+        ]
+    )
     if s.get("llm_judge") is not None:
         lj = s["llm_judge"]
         lines.append(
@@ -843,6 +1029,10 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
                 f"| {node_name} | {stats['count']} | {stats['p50_ms']:.2f} | {stats['p95_ms']:.2f} |"
             )
 
+    evaluated_rows = [r for r in report["results"] if r.get("status") != "provider_error"]
+    provider_error_rows = [r for r in report["results"] if r.get("status") == "provider_error"]
+    assertion_failed_rows = [r for r in evaluated_rows if not r["passed"]]
+
     lines.extend(
         [
             "",
@@ -852,7 +1042,7 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
             "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- |",
         ]
     )
-    for r in report["results"]:
+    for r in evaluated_rows:
         pass_badge = "PASS" if r["passed"] else "FAIL"
         cit_badge = "PASS" if r["citations_ok"] else "FAIL"
         notes = "; ".join(r["failures"]) if r["failures"] else "OK"
@@ -860,6 +1050,30 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
             f"| {r['id']} | {r['category']} | {r['endpoint']} | {pass_badge} | "
             f"{cit_badge} | {r['abstained']} | {r['latency_ms']:.1f} | {r['total_tokens']} | {notes} |"
         )
+
+    if provider_error_rows:
+        lines.extend(
+            [
+                "",
+                "## Provider Error Cases",
+                "",
+                "| ID | Category | Endpoint | Error Class | Attempts | Elapsed (ms) |",
+                "| :--- | :--- | :--- | :--- | ---: | ---: |",
+            ]
+        )
+        for r in provider_error_rows:
+            lines.append(
+                f"| {r['id']} | {r['category']} | {r['endpoint']} | "
+                f"{r.get('error_class') or 'UnknownError'} | {r.get('attempts', 1)} | "
+                f"{float(r.get('elapsed_ms', r.get('latency_ms', 0.0))):.1f} |"
+            )
+
+    if assertion_failed_rows:
+        lines.extend(["", "## Assertion Failures", ""])
+        for r in assertion_failed_rows:
+            detail = "; ".join(r.get("failures") or []) or "failed"
+            lines.append(f"- `{r['id']}` ({r['category']}): {detail}")
+
     if s.get("gate_failures"):
         lines.extend(["", "## Gate Failures", ""])
         for gf in s["gate_failures"]:
@@ -912,11 +1126,24 @@ async def run_stage7_eval(
 
     sandbox: EvalSandboxActors | None = None
     results: list[dict[str, Any]] = []
-    resolved_models: dict[str, str] = {}
+    resolved_models: dict[str, str] = {
+        "cheap": "unconfigured",
+        "strong": "unconfigured",
+        "embedding": settings.EMBEDDING_MODEL,
+    }
     node_samples: dict[str, list[float]] = {}
-    classifier_summary: dict[str, Any] = {}
+    classifier_summary: dict[str, Any] = {
+        "total": 0,
+        "passed": 0,
+        "accuracy_pct": 0.0,
+        "failures": [],
+    }
     llm_judge_stats = {"total": 0, "supported": 0, "pass_pct": 100.0}
     trace_start_idx = len(model_gateway.trace_sink.traces)
+    interruption_exc: BaseException | None = None
+    report: dict[str, Any] | None = None
+    total_cases = len(cases)
+    force_model_nodes_snapshot = bool(settings.POLICY_BRAIN_FORCE_MODEL_NODES)
 
     try:
         resolved_models = _resolve_and_validate_routes(mode, allow_same_model=allow_same_model)
@@ -924,7 +1151,6 @@ async def run_stage7_eval(
             sandbox = await _provision_eval_sandbox(mig_db, corpus)
 
         sessions_by_group: dict[str, UUID] = {}
-        total_cases = len(cases)
         max_retries = len(_REAL_MODE_RETRY_BACKOFFS) if mode == "real" else 0
 
         async with app_factory() as app_db:
@@ -942,6 +1168,8 @@ async def run_stage7_eval(
                 endpoint = str(case.get("endpoint") or "chat")
                 sg = str(case.get("session_group") or case["id"])
 
+                case_t0 = time.perf_counter()
+                case_provider_error = False
                 attempt = 0
                 while True:
                     t0 = time.perf_counter()
@@ -1038,13 +1266,7 @@ async def run_stage7_eval(
                                     cost_usd = fallback
                         break
                     except Exception as exc:
-                        if (
-                            mode == "real"
-                            and attempt < max_retries
-                            and _is_transient_model_error(exc)
-                        ):
-                            wait_s = _REAL_MODE_RETRY_BACKOFFS[attempt]
-                            attempt += 1
+                        if _is_transient_model_error(exc):
                             if endpoint != "helpdesk" and sg in sessions_by_group:
                                 await app_db.rollback()
                                 async with mig_factory() as cleanup_mig_db:
@@ -1057,16 +1279,63 @@ async def run_stage7_eval(
                                     )
                             else:
                                 await app_db.rollback()
+
+                            if mode == "real" and attempt < max_retries:
+                                wait_s = _REAL_MODE_RETRY_BACKOFFS[attempt]
+                                attempt += 1
+                                print(
+                                    f"[{idx:02d}/{total_cases:02d}] {case['id']} transient "
+                                    f"{type(exc).__name__} - retry {attempt}/{max_retries} "
+                                    f"in {wait_s}s...",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                                await asyncio.sleep(wait_s)
+                                continue
+
+                            case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
+                            err_class = type(exc).__name__
+                            results.append(
+                                {
+                                    "id": case["id"],
+                                    "category": case["category"],
+                                    "endpoint": endpoint,
+                                    "status": "provider_error",
+                                    "passed": False,
+                                    "error_class": err_class,
+                                    "attempts": attempt + 1,
+                                    "elapsed_ms": round(case_elapsed_ms, 2),
+                                    "citations_ok": False,
+                                    "abstained": False,
+                                    "expected_abstained": bool(
+                                        case.get("expected_abstained", False)
+                                    ),
+                                    "latency_ms": round(case_elapsed_ms, 2),
+                                    "node_timings_ms": {},
+                                    "prompt_tokens": 0,
+                                    "completion_tokens": 0,
+                                    "total_tokens": 0,
+                                    "cost_usd": 0.0,
+                                    "numeric_claims_total": 0,
+                                    "unsupported_numeric_claims": 0,
+                                    "failures": [],
+                                }
+                            )
                             print(
-                                f"[{idx:02d}/{total_cases:02d}] {case['id']} transient "
-                                f"{type(exc).__name__} - retry {attempt}/{max_retries} "
-                                f"in {wait_s}s...",
+                                f"[{idx:02d}/{total_cases:02d}] {case['id']} ({case['category']}) "
+                                f"-> PROVIDER_ERROR ({err_class}) after {attempt + 1} attempt(s) "
+                                f"| {case_elapsed_ms:.0f}ms",
                                 file=sys.stderr,
                                 flush=True,
                             )
-                            await asyncio.sleep(wait_s)
-                            continue
+                            if mode == "real" and idx < total_cases and effective_delay > 0:
+                                await asyncio.sleep(effective_delay)
+                            case_provider_error = True
+                            break
                         raise
+
+                if case_provider_error:
+                    continue
 
                 await set_tenant_context(app_db, str(sandbox.tenant_id), actor.clerk_user_id)
                 cit_db_ok, cit_err, cited_texts = await _verify_citations_against_db(
@@ -1154,12 +1423,17 @@ async def run_stage7_eval(
                         llm_judge_stats["supported"] += 1
 
                 citations_ok = cit_db_ok and (len(cits) >= int(case.get("min_citations", 0)))
+                case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
                 results.append(
                     {
                         "id": case["id"],
                         "category": case["category"],
                         "endpoint": endpoint,
+                        "status": "evaluated",
                         "passed": passed,
+                        "error_class": None,
+                        "attempts": attempt + 1,
+                        "elapsed_ms": round(case_elapsed_ms, 2),
                         "citations_ok": citations_ok,
                         "abstained": abstained,
                         "expected_abstained": bool(case.get("expected_abstained", False)),
@@ -1187,114 +1461,40 @@ async def run_stage7_eval(
                     )
                     if idx < total_cases and effective_delay > 0:
                         await asyncio.sleep(effective_delay)
+    except BaseException as exc:
+        interruption_exc = exc
+        raise
     finally:
         settings.USE_FAKE_INTEGRATIONS = orig_fake
         settings.INGEST_INLINE = orig_inline
-        if sandbox is not None:
-            async with mig_factory() as cleanup_db:
-                await _cleanup_eval_tenant_mutable_data(cleanup_db, sandbox.tenant_id)
-        await app_engine.dispose()
-        await migration_engine.dispose()
+        try:
+            report = _build_eval_report(
+                mode=mode,
+                force_model_nodes=force_model_nodes_snapshot,
+                resolved_models=resolved_models,
+                classifier_summary=classifier_summary,
+                results=results,
+                total_dataset_cases=total_cases,
+                node_samples=node_samples,
+                traces=model_gateway.trace_sink.traces[trace_start_idx:],
+                llm_judge=llm_judge,
+                llm_judge_stats=llm_judge_stats,
+                interruption_error_class=(
+                    type(interruption_exc).__name__ if interruption_exc is not None else None
+                ),
+            )
+            if output_path is not None:
+                out_p = Path(output_path)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(_render_markdown_report(report), encoding="utf-8")
+        finally:
+            if sandbox is not None:
+                async with mig_factory() as cleanup_db:
+                    await _cleanup_eval_tenant_mutable_data(cleanup_db, sandbox.tenant_id)
+            await app_engine.dispose()
+            await migration_engine.dispose()
 
-    total = len(results)
-    passed_count = sum(1 for r in results if r["passed"])
-    cit_ok_count = sum(1 for r in results if r["citations_ok"])
-    abst_cases = [r for r in results if r["expected_abstained"]]
-    abst_passed = sum(1 for r in abst_cases if r["passed"] and r["abstained"])
-    abst_pct = round((abst_passed / len(abst_cases)) * 100.0, 2) if abst_cases else 100.0
-
-    total_claims = sum(int(r["numeric_claims_total"]) for r in results)
-    unsupported_count = sum(int(r["unsupported_numeric_claims"]) for r in results)
-    supported_claims = max(0, total_claims - unsupported_count)
-    faithfulness_pct = (
-        round((supported_claims / total_claims) * 100.0, 2) if total_claims else 100.0
-    )
-
-    latencies = [float(r["latency_ms"]) for r in results]
-    avg_latency = round(sum(latencies) / total, 2) if total else 0.0
-    p50_latency = _percentile(latencies, 50.0)
-    p95_latency = _percentile(latencies, 95.0)
-    accuracy_pct = round((passed_count / total) * 100.0, 2) if total else 0.0
-    cit_pct = round((cit_ok_count / total) * 100.0, 2) if total else 0.0
-
-    gate_failures: list[str] = []
-    if passed_count != total or total == 0:
-        gate_failures.append(f"eval_cases_failed ({passed_count}/{total})")
-    if classifier_summary.get("passed", 0) != classifier_summary.get("total", 0):
-        gate_failures.append(
-            f"classifier_phrasings_failed ({classifier_summary.get('passed')}/{classifier_summary.get('total')})"
-        )
-    if cit_pct < 100.0:
-        gate_failures.append(f"citation_verification_pct={cit_pct} (< 100.0)")
-    if abst_pct < 90.0:
-        gate_failures.append(f"abstention_accuracy_pct={abst_pct} (< 90.0)")
-    if unsupported_count > 0 or faithfulness_pct < 100.0:
-        gate_failures.append(f"faithfulness_pct={faithfulness_pct} unsupported={unsupported_count}")
-    if mode == "real" and p95_latency > float(settings.POLICY_BRAIN_P95_BUDGET_MS):
-        gate_failures.append(
-            f"p95_latency_ms={p95_latency} (> {settings.POLICY_BRAIN_P95_BUDGET_MS}ms budget)"
-        )
-
-    node_timings_summary = {
-        n_name: {
-            "count": len(vals),
-            "p50_ms": _percentile(vals, 50.0),
-            "p95_ms": _percentile(vals, 95.0),
-        }
-        for n_name, vals in node_samples.items()
-    }
-    route_usage = _aggregate_route_usage(model_gateway.trace_sink.traces[trace_start_idx:])
-
-    llm_judge_out: dict[str, Any] | None = None
-    if mode == "real" and llm_judge:
-        j_tot = llm_judge_stats["total"]
-        j_sup = llm_judge_stats["supported"]
-        llm_judge_out = {
-            "total": j_tot,
-            "supported": j_sup,
-            "pass_pct": round((j_sup / j_tot) * 100.0, 2) if j_tot else 100.0,
-        }
-
-    report = {
-        "mode": mode,
-        "force_model_nodes": bool(settings.POLICY_BRAIN_FORCE_MODEL_NODES),
-        "timestamp_pkt": to_karachi(datetime.now(UTC)).isoformat(),
-        "models": resolved_models,
-        "classifier": classifier_summary,
-        "route_usage": route_usage,
-        "node_timings_summary": node_timings_summary,
-        "summary": {
-            "total": total,
-            "passed": passed_count,
-            "accuracy_pct": accuracy_pct,
-            "citation_verified": cit_ok_count,
-            "citation_verification_pct": cit_pct,
-            "abstentions_total": len(abst_cases),
-            "abstentions_passed": abst_passed,
-            "abstention_accuracy_pct": abst_pct,
-            "total_numeric_claims": total_claims,
-            "supported_numeric_claims": supported_claims,
-            "unsupported_numeric_claims": unsupported_count,
-            "faithfulness_pct": faithfulness_pct,
-            "avg_latency_ms": avg_latency,
-            "p50_latency_ms": p50_latency,
-            "p95_latency_ms": p95_latency,
-            "prompt_tokens": sum(int(r["prompt_tokens"]) for r in results),
-            "completion_tokens": sum(int(r["completion_tokens"]) for r in results),
-            "total_tokens": sum(int(r["total_tokens"]) for r in results),
-            "total_cost_usd": round(sum(float(r["cost_usd"]) for r in results), 6),
-            "llm_judge": llm_judge_out,
-            "gate_passed": len(gate_failures) == 0,
-            "gate_failures": gate_failures,
-        },
-        "results": results,
-    }
-
-    if output_path is not None:
-        out_p = Path(output_path)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(_render_markdown_report(report), encoding="utf-8")
-
+    assert report is not None
     return report
 
 
@@ -1338,20 +1538,43 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    CLI entrypoint for the Stage 7 evaluation harness.
+
+    Exit codes:
+        0: Complete run passing all assertion and threshold gates.
+        1: Complete run failing assertion, citation, abstention, classifier, faithfulness, or p95 gates.
+        3: `provider_unavailable` (one or more cases hit exhausted transient provider errors).
+        4: `incomplete` (unexpected non-transient exception or `KeyboardInterrupt` aborted mid-run).
+    """
     args = _parse_args()
-    report = asyncio.run(
-        run_stage7_eval(
-            mode=args.mode,
-            output_path=args.output,
-            dataset_path=args.dataset,
-            delay_seconds=args.delay_seconds,
-            allow_same_model=args.allow_same_model,
-            llm_judge=args.llm_judge,
+    try:
+        report = asyncio.run(
+            run_stage7_eval(
+                mode=args.mode,
+                output_path=args.output,
+                dataset_path=args.dataset,
+                delay_seconds=args.delay_seconds,
+                allow_same_model=args.allow_same_model,
+                llm_judge=args.llm_judge,
+            )
         )
-    )
+    except (KeyboardInterrupt, Exception) as exc:
+        print(
+            f"Stage 7 eval aborted ({type(exc).__name__}); partial report emitted if --output was set.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(EXIT_INCOMPLETE)
+
     print(_render_markdown_report(report))
-    if not report["summary"]["gate_passed"]:
-        sys.exit(1)
+    summary = report["summary"]
+    if summary.get("incomplete"):
+        sys.exit(EXIT_INCOMPLETE)
+    if int(summary.get("provider_error_count", 0)) > 0:
+        sys.exit(EXIT_PROVIDER_UNAVAILABLE)
+    if not summary["gate_passed"]:
+        sys.exit(EXIT_GATE_FAILED)
 
 
 if __name__ == "__main__":
