@@ -3,7 +3,7 @@ Stage 4 Prompt 5 — Daily Temporal Document Expiry Schedule (30/7/1 Days),
 In-App Notifications Engine & Role-Based Visibility Tests.
 
 Verifies:
-1. Sandboxed `DocumentExpiryScanWorkflow` via `WorkflowEnvironment.start_time_skipping()`:
+1. Sandboxed `DocumentExpiryScanWorkflow` via `start_time_skipping_env()`:
    - Matches ONLY documents expiring in 30, 7, and 1 days for `active` / `on_leave` employees.
    - Ignores documents expiring in 15 or 60 days and documents belonging to `terminated` employees.
    - Assigns severities `info` (30d), `warning` (7d), and `critical` (1d).
@@ -40,7 +40,6 @@ import httpx
 import pytest
 import pytest_asyncio
 from temporalio.client import Schedule, ScheduleAlreadyRunningError, ScheduleUpdateInput
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.encryption import EncryptionContext, encrypt_field
@@ -59,6 +58,7 @@ from app.workflows import (
     scan_tenant_expiring_documents_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 REF_DATE = date(2030, 6, 1)
 
@@ -294,7 +294,7 @@ async def test_01_workflow_time_skipping_creates_alerts_for_30_7_1_only(
         is_read_only=False,
     )
 
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-doc-expiry-queue-01"
     async with (
         env,
@@ -382,7 +382,7 @@ async def test_02_rescan_is_fully_idempotent(
         is_read_only=False,
     )
 
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-doc-expiry-queue-02"
     async with (
         env,

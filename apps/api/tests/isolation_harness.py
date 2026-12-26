@@ -26,6 +26,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app.core.clerk import register_test_signing_key
 from app.core.config import settings
+from app.core.dev_identities import get_candidate2_email
+from scripts.ephemeral_db import (
+    CROSS_COMPANY_CLERK_USER_ID,
+    ensure_cross_company_user_conn,
+)
 
 # Deterministic RSA Key Setup for Test Suite
 TEST_ISOLATION_KID = "test-isolation-kid-04"
@@ -135,6 +140,14 @@ async def get_contexted_connection(
     return conn
 
 
+async def ensure_cross_company_user(admin_conn: asyncpg.Connection) -> str:
+    """
+    Idempotently ensures the cross-company test user (``user_test_candidate2_06``)
+    exists with memberships in Company A (employee) and Company B (manager, is_hr_head=True).
+    """
+    return await ensure_cross_company_user_conn(admin_conn, email=get_candidate2_email())
+
+
 async def load_multi_tenant_context() -> MultiTenantTestContext:
     """
     Connects to the database to resolve UUIDs for Company A and Company B,
@@ -154,7 +167,10 @@ async def load_multi_tenant_context() -> MultiTenantTestContext:
                 "Database missing seed companies (org_acme_tech_01 or org_globex_corp_02)"
             )
 
-        # 2. Fetch Memberships & Users
+        # Ensure the test-only cross-company user exists (removed from dev seed.py)
+        await ensure_cross_company_user(admin_conn)
+
+        # 2. Fetch Memberships & Users (no fragile cross-company ordering hack)
         mem_rows = await admin_conn.fetch("""
             SELECT 
                 m.id AS membership_id,
@@ -169,39 +185,63 @@ async def load_multi_tenant_context() -> MultiTenantTestContext:
             JOIN public.users u ON m.user_id = u.id
             JOIN public.roles r ON m.role_id = r.id
             ORDER BY
-                (u.clerk_user_id = 'user_test_candidate2_06') DESC,
                 m.is_hr_head DESC,
                 m.is_payroll_admin DESC,
                 u.clerk_user_id ASC;
         """)
 
+        def _row_to_profile(m: asyncpg.Record, org_id: str) -> UserTestProfile:
+            rk = m["role_key"]
+            token = create_isolation_token(
+                sub=m["clerk_user_id"],
+                org_id=org_id,
+                org_role="admin" if rk == "owner" else "member",
+            )
+            return UserTestProfile(
+                user_id=str(m["user_id"]),
+                clerk_user_id=m["clerk_user_id"],
+                email=m["email"],
+                membership_id=str(m["membership_id"]),
+                role_key=rk,
+                is_hr_head=m["is_hr_head"],
+                is_payroll_admin=m["is_payroll_admin"],
+                token=token,
+            )
+
         def build_company_profile(org_id: str) -> CompanyTestProfile:
             t_row = tenants[org_id]
             t_id = str(t_row["id"])
             members = [m for m in mem_rows if str(m["tenant_id"]) == t_id]
+            single_tenant_members = [
+                m for m in members if m["clerk_user_id"] != CROSS_COMPANY_CLERK_USER_ID
+            ]
 
             profiles: dict[str, UserTestProfile] = {}
             memberships_by_role: dict[str, str] = {}
 
-            for m in members:
+            # Pass 1: explicitly exclude cross-company user from standard role profiles
+            # (later rows overwrite earlier rows so ORDER BY m.is_hr_head DESC leaves the
+            # non-HR-head plain manager as company_a.manager, matching legacy harness semantics).
+            for m in single_tenant_members:
                 rk = m["role_key"]
-                token = create_isolation_token(
-                    sub=m["clerk_user_id"],
-                    org_id=org_id,
-                    org_role="admin" if rk == "owner" else "member",
-                )
-                prof = UserTestProfile(
-                    user_id=str(m["user_id"]),
-                    clerk_user_id=m["clerk_user_id"],
-                    email=m["email"],
-                    membership_id=str(m["membership_id"]),
-                    role_key=rk,
-                    is_hr_head=m["is_hr_head"],
-                    is_payroll_admin=m["is_payroll_admin"],
-                    token=token,
-                )
+                prof = _row_to_profile(m, org_id)
                 profiles[rk] = prof
-                memberships_by_role[rk] = str(m["membership_id"])
+                memberships_by_role[rk] = prof.membership_id
+
+            # Pass 2: explicit fallback only if a required role has no single-tenant member
+            for required_role in ("owner", "manager", "employee"):
+                if required_role in profiles:
+                    continue
+                fallback_matches = [
+                    m
+                    for m in members
+                    if m["clerk_user_id"] == CROSS_COMPANY_CLERK_USER_ID
+                    and m["role_key"] == required_role
+                ]
+                if fallback_matches:
+                    prof = _row_to_profile(fallback_matches[0], org_id)
+                    profiles[required_role] = prof
+                    memberships_by_role[required_role] = prof.membership_id
 
             return CompanyTestProfile(
                 tenant_id=t_id,
@@ -217,13 +257,13 @@ async def load_multi_tenant_context() -> MultiTenantTestContext:
         company_b = build_company_profile("org_globex_corp_02")
 
         # Candidate 2 (Cross-company user)
-        candidate2_rows = [m for m in mem_rows if m["clerk_user_id"] == "user_test_candidate2_06"]
+        candidate2_rows = [m for m in mem_rows if m["clerk_user_id"] == CROSS_COMPANY_CLERK_USER_ID]
         c2_user_id = str(candidate2_rows[0]["user_id"]) if candidate2_rows else str(uuid.uuid4())
         cross_token_a = create_isolation_token(
-            "user_test_candidate2_06", "org_acme_tech_01", "member"
+            CROSS_COMPANY_CLERK_USER_ID, "org_acme_tech_01", "member"
         )
         cross_token_b = create_isolation_token(
-            "user_test_candidate2_06", "org_globex_corp_02", "member"
+            CROSS_COMPANY_CLERK_USER_ID, "org_globex_corp_02", "member"
         )
 
         # Orphan user (outsider with no tenant memberships)

@@ -21,7 +21,7 @@ from typing import Any
 import asyncpg
 import pytest
 from temporalio import activity
-from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
+from temporalio.testing import ActivityEnvironment
 from temporalio.worker import Worker
 
 from app.db.session import AsyncSessionLocal
@@ -44,6 +44,7 @@ from app.workflows import (
     list_active_tenant_ids_page_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL
+from tests.support.temporal_env import start_time_skipping_env
 
 
 async def _collect_all_via_page_activity(
@@ -216,7 +217,7 @@ async def test_fanout_workflows_continue_as_new_and_isolate_failures() -> None:
         return {"expired_count": 1, "restarted_count": 0, "drifts_detected": 0}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-tenant-paging-q",

@@ -12,7 +12,6 @@ import uuid
 import asyncpg
 import pytest
 from sqlalchemy import select
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.config import settings
@@ -43,6 +42,7 @@ from app.workflows import (
     parse_policy_document_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -494,7 +494,7 @@ async def test_05_sandboxed_temporal_policy_ingestion_workflow(
 ) -> None:
     """
     Verifies `PolicyIngestionWorkflow` executes end-to-end inside Temporal's deterministic
-    workflow sandbox (`WorkflowEnvironment.start_time_skipping()`) with `sandboxed=True`,
+    workflow sandbox (`start_time_skipping_env()`) with `sandboxed=True`,
     populating pages, chunks, and 768D L2-normalized embeddings while keeping
     `lifecycle_status == 'draft'`.
     """
@@ -544,7 +544,7 @@ async def test_05_sandboxed_temporal_policy_ingestion_workflow(
 
         task_queue = f"test-stage5-ingestion-{suffix}"
         async with (
-            await WorkflowEnvironment.start_time_skipping() as env,
+            await start_time_skipping_env() as env,
             Worker(
                 env.client,
                 task_queue=task_queue,

@@ -6,7 +6,7 @@ Stage 6 Prompt 2 Verification Suite:
    - `run_monthly_accrual` (monthly-only, `idempotency_key`, zero double-credit on re-run)
    - `run_year_end_carry_forward` (cap enforcement, shared `init-balance` key, ledger reconciliation)
 3. Sandboxed Temporal workflow tests (`LeaveAccrualWorkflow`, `LeaveCarryForwardWorkflow`)
-   via `WorkflowEnvironment.start_time_skipping()` and idempotent `ensure_leave_accrual_schedules`.
+   via `start_time_skipping_env()` and idempotent `ensure_leave_accrual_schedules`.
 """
 
 import uuid
@@ -19,7 +19,6 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from temporalio.client import Schedule, ScheduleAlreadyRunningError, ScheduleUpdateInput
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.db.session import AsyncSessionLocal
@@ -56,6 +55,7 @@ from app.workflows import (
     run_tenant_monthly_accrual_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -594,7 +594,7 @@ async def test_08_sandboxed_leave_accrual_workflow_and_schedule_helper(
             globex.tenant_id,
         )
 
-        env = await WorkflowEnvironment.start_time_skipping()
+        env = await start_time_skipping_env()
         task_queue = "test-stage6-leave-accrual-q"
         async with (
             env,

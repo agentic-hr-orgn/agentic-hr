@@ -121,10 +121,24 @@ jobs:
       - name: Provision Database Role Credentials
         run: uv run --package agentic-hr-api python scripts/provision_db_roles.py
 
-      - name: Seed Synthetic Multi-Tenant Database
+      - name: Resolve Temporal SDK Version from uv.lock
+        id: temporal-version
+        shell: bash
         run: |
-          cd apps/api
-          uv run python scripts/seed.py
+          set -euo pipefail
+          TEMPORAL_VER="$(python -c 'import tomllib, pathlib; lock = tomllib.loads(pathlib.Path("uv.lock").read_text(encoding="utf-8")); print(next(p["version"] for p in lock["package"] if p["name"] == "temporalio"))')"
+          echo "version=${TEMPORAL_VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore Cached Temporal Test Server Binary
+        id: temporal-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/temporal-test-server
+          key: temporal-test-server-${{ runner.os }}-temporalio-${{ steps.temporal-version.outputs.version }}
+
+      - name: Prefetch Temporal Test Server Binary
+        if: steps.temporal-cache.outputs.cache-hit != 'true'
+        run: uv run --package agentic-hr-api python apps/api/scripts/prefetch_temporal_test_server.py
 
       - name: Run Ruff (Lint & Format Check)
         run: |
@@ -150,8 +164,10 @@ jobs:
       - name: Run TypeScript Workspace Typechecks
         run: pnpm -r typecheck
 
-      - name: Run Backend Tests (Pytest + HTTPX)
-        run: uv run --package agentic-hr-api pytest apps/api/tests/ -v
+      - name: Run Backend Tests (Pytest + HTTPX, Offline Hermetic)
+        env:
+          TEMPORAL_TEST_OFFLINE: "1"
+        run: uv run --package agentic-hr-api pytest apps/api/tests/ -v --disable-socket --allow-hosts=127.0.0.1,localhost,::1
 
       - name: Run Frontend Tests (Vitest)
         run: pnpm --filter @agentic-hr/web test
@@ -271,3 +287,116 @@ jobs:
         with:
           name: stage7-eval-model-nodes-report
           path: eval-model-nodes.md
+
+  backend-random-order:
+    name: Backend Hermetic Random-Order Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ephemeral-random
+          POSTGRES_DB: agentic_hr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agentic_hr"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ENVIRONMENT: test
+      USE_FAKE_INTEGRATIONS: "true"
+      TEMPORAL_TEST_OFFLINE: "1"
+      CLERK_ISSUER: https://clerk.ci.agentic-hr.local
+      CLERK_JWKS_URL: https://clerk.ci.agentic-hr.local/.well-known/jwks.json
+      REDIS_URL: redis://localhost:6379/0
+      STRONG_MODEL_API_KEY: fake-ci-test-key
+      CHEAP_MODEL_API_KEY: fake-ci-test-key
+      EMBEDDING_MODEL_API_KEY: fake-ci-test-key
+      FIELD_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      FIELD_ENCRYPTION_KEY_ID: "ci-test-kek-v1"
+      CI: "true"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+
+      - name: Install Python Dependencies
+        run: uv sync --all-packages
+
+      - name: Bootstrap Ephemeral CI Credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          if [ -z "${SVC_PG_PW}" ]; then
+            echo "ERROR: Failed to extract POSTGRES_PASSWORD from postgres service container." >&2
+            exit 1
+          fi
+          echo "::add-mask::${SVC_PG_PW}"
+          export POSTGRES_PASSWORD="${SVC_PG_PW}"
+          while IFS= read -r line; do
+            [ -z "${line}" ] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -n "${val}" ]; then
+              echo "::add-mask::${val}"
+            fi
+            echo "${key}=${val}" >> "${GITHUB_ENV}"
+          done < <(uv run python scripts/bootstrap_env.py --ci)
+
+      - name: Apply Alembic Migrations & Provision DB Roles
+        run: |
+          cd apps/api
+          uv run alembic upgrade head
+          cd ../..
+          uv run --package agentic-hr-api python scripts/provision_db_roles.py
+
+      - name: Resolve Temporal SDK Version from uv.lock
+        id: temporal-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEMPORAL_VER="$(python -c 'import tomllib, pathlib; lock = tomllib.loads(pathlib.Path("uv.lock").read_text(encoding="utf-8")); print(next(p["version"] for p in lock["package"] if p["name"] == "temporalio"))')"
+          echo "version=${TEMPORAL_VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore Cached Temporal Test Server Binary
+        id: temporal-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/temporal-test-server
+          key: temporal-test-server-${{ runner.os }}-temporalio-${{ steps.temporal-version.outputs.version }}
+
+      - name: Prefetch Temporal Test Server Binary
+        if: steps.temporal-cache.outputs.cache-hit != 'true'
+        run: uv run --package agentic-hr-api python apps/api/scripts/prefetch_temporal_test_server.py
+
+      # Non-blocking until pre-existing legacy order-dependent tests logged in Prompt 6.1 walkthrough are migrated to ephemeral_tenant
+      - name: Run Backend Tests in Random Order (Offline Hermetic)
+        continue-on-error: true
+        run: uv run --package agentic-hr-api pytest apps/api/tests/ -q --random-order --disable-socket --allow-hosts=127.0.0.1,localhost,::1

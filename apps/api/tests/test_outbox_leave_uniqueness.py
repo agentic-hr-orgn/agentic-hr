@@ -10,6 +10,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 import pytest
@@ -163,6 +164,19 @@ async def test_02_distinct_event_types_for_same_leave_request_coexist(
             await conn.close()
 
 
+def _plan_uses_index(plan_node: dict[str, Any], index_name: str) -> bool:
+    """Recursively walks an EXPLAIN (FORMAT JSON) plan tree looking for an index scan."""
+    node_type = plan_node.get("Node Type")
+    if node_type in ("Index Scan", "Index Only Scan") and plan_node.get("Index Name") == index_name:
+        return True
+    nested = plan_node.get("Plans")
+    if isinstance(nested, list):
+        return any(
+            isinstance(child, dict) and _plan_uses_index(child, index_name) for child in nested
+        )
+    return False
+
+
 @pytest.mark.asyncio
 async def test_03_migration_0028_deduplicates_builds_valid_index_and_is_reversible(
     isolation_context: MultiTenantTestContext,
@@ -170,12 +184,14 @@ async def test_03_migration_0028_deduplicates_builds_valid_index_and_is_reversib
     """
     Downgrades to 0027, seeds duplicate `leave.approved` + `calendar.event.requested` rows,
     upgrades 0027 -> 0028, verifies 1 active row + `leave.duplicate_suppressed` history,
-    verifies `uq_outbox_leave_event_once` is valid and used by EXPLAIN, and verifies
-    reversible `downgrade -1 -> upgrade head`.
+    verifies `uq_outbox_leave_event_once` is valid and used by transaction-scoped
+    EXPLAIN (FORMAT JSON) with >= 500 analyzed rows, and verifies reversible
+    `downgrade -1 -> upgrade head`.
     """
     ctx = isolation_context
     tid = ctx.company_a.tenant_id
     req_id = str(uuid.uuid4())
+    batch_tag = f"p3-51-{uuid.uuid4().hex[:12]}"
 
     await engine.dispose()
     try:
@@ -254,32 +270,74 @@ async def test_03_migration_0028_deduplicates_builds_valid_index_and_is_reversib
             )
             assert indisvalid is True
 
-            await conn.execute("SET enable_seqscan = off;")
-            plan_rows = await conn.fetch(
+            # Seed >= 500 synthetic rows so planner statistics realistically favor index usage
+            await conn.execute(
                 """
-                EXPLAIN (FORMAT TEXT)
-                SELECT id FROM public.outbox_events
-                WHERE tenant_id = $1::uuid
-                  AND event_type = 'leave.approved'
-                  AND (event_payload->>'leave_request_id') = $2
-                  AND event_payload ? 'leave_request_id'
-                  AND (event_type LIKE 'leave.%' OR event_type LIKE 'calendar.event.%')
-                  AND event_type <> 'leave.duplicate_suppressed';
+                INSERT INTO public.outbox_events (
+                    tenant_id, event_type, event_payload, status, attempts, created_at
+                )
+                SELECT
+                    $1::uuid,
+                    'leave.approved',
+                    jsonb_build_object(
+                        'leave_request_id', gen_random_uuid()::text,
+                        'batch_tag', $2::text
+                    ),
+                    'published',
+                    0,
+                    NOW() - (g || ' seconds')::interval
+                FROM generate_series(1, 520) AS g;
                 """,
                 tid,
-                req_id,
+                batch_tag,
             )
-            await conn.execute("SET enable_seqscan = on;")
-            plan_text = "\n".join(r[0] for r in plan_rows)
-            assert "uq_outbox_leave_event_once" in plan_text
+            # ANALYZE must run outside the EXPLAIN transaction
+            await conn.execute("ANALYZE public.outbox_events;")
+
+            await conn.execute("BEGIN;")
+            try:
+                await conn.execute("SET LOCAL enable_seqscan = off;")
+                await conn.execute("SET LOCAL enable_bitmapscan = off;")
+                raw_plan = await conn.fetchval(
+                    """
+                    EXPLAIN (FORMAT JSON)
+                    SELECT id FROM public.outbox_events
+                    WHERE tenant_id = $1::uuid
+                      AND event_type = 'leave.approved'
+                      AND (event_payload->>'leave_request_id') = $2
+                      AND event_payload ? 'leave_request_id'
+                      AND (event_type LIKE 'leave.%' OR event_type LIKE 'calendar.event.%')
+                      AND event_type <> 'leave.duplicate_suppressed';
+                    """,
+                    tid,
+                    req_id,
+                )
+                parsed_plan = json.loads(raw_plan) if isinstance(raw_plan, str) else raw_plan
+                assert isinstance(parsed_plan, list) and len(parsed_plan) == 1
+                root_node = parsed_plan[0]["Plan"]
+                assert _plan_uses_index(root_node, "uq_outbox_leave_event_once"), (
+                    f"Expected Index Scan/Index Only Scan on uq_outbox_leave_event_once, got:\n"
+                    f"{json.dumps(parsed_plan, indent=2)}"
+                )
+            finally:
+                await conn.execute("ROLLBACK;")
+
+            # Verify zero session-level GUC leak on the exact same connection
+            assert (await conn.fetchval("SHOW enable_seqscan;")) == "on"
+            assert (await conn.fetchval("SHOW enable_bitmapscan;")) == "on"
 
             await conn.execute(
                 """
                 DELETE FROM public.outbox_events
-                WHERE tenant_id = $1::uuid AND event_payload->>'leave_request_id' = $2;
+                WHERE tenant_id = $1::uuid
+                  AND (
+                      event_payload->>'leave_request_id' = $2
+                      OR event_payload->>'batch_tag' = $3
+                  );
                 """,
                 tid,
                 req_id,
+                batch_tag,
             )
         finally:
             await conn.close()
@@ -296,10 +354,40 @@ async def test_03_migration_0028_deduplicates_builds_valid_index_and_is_reversib
             await conn.execute(
                 """
                 DELETE FROM public.outbox_events
-                WHERE tenant_id = $1::uuid AND event_payload->>'leave_request_id' = $2;
+                WHERE tenant_id = $1::uuid
+                  AND (
+                      event_payload->>'leave_request_id' = $2
+                      OR event_payload->>'batch_tag' = $3
+                  );
                 """,
                 tid,
                 req_id,
+                batch_tag,
             )
         finally:
             await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_04_set_local_planner_guc_never_leaks_on_exception() -> None:
+    """Confirms ROLLBACK restores enable_seqscan and enable_bitmapscan after a mid-tx error."""
+    conn = await asyncpg.connect(MIGRATION_DB_URL)
+    try:
+        assert (await conn.fetchval("SHOW enable_seqscan;")) == "on"
+        assert (await conn.fetchval("SHOW enable_bitmapscan;")) == "on"
+
+        with pytest.raises(RuntimeError, match="Simulated EXPLAIN interruption"):
+            await conn.execute("BEGIN;")
+            try:
+                await conn.execute("SET LOCAL enable_seqscan = off;")
+                await conn.execute("SET LOCAL enable_bitmapscan = off;")
+                assert (await conn.fetchval("SHOW enable_seqscan;")) == "off"
+                assert (await conn.fetchval("SHOW enable_bitmapscan;")) == "off"
+                raise RuntimeError("Simulated EXPLAIN interruption")
+            finally:
+                await conn.execute("ROLLBACK;")
+
+        assert (await conn.fetchval("SHOW enable_seqscan;")) == "on"
+        assert (await conn.fetchval("SHOW enable_bitmapscan;")) == "on"
+    finally:
+        await conn.close()

@@ -21,7 +21,6 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.encryption import EncryptionContext, encrypt_field
@@ -41,6 +40,7 @@ from app.workflows import (
     send_leave_reminder_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -711,7 +711,7 @@ async def test_05_temporal_workflow_silent_manager_escalation_and_expiry(
         owner_user_id=globex.owner.user_id,
     )
 
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     set_temporal_client(env.client)
     task_queue = "agentic-hr-task-queue"
 
