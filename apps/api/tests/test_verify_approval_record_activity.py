@@ -23,7 +23,7 @@ import asyncpg
 import httpx
 import pytest
 from temporalio.exceptions import ApplicationError
-from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
+from temporalio.testing import ActivityEnvironment
 from temporalio.worker import Worker
 
 import app.workflows.activities as activities_mod
@@ -44,6 +44,7 @@ from tests.isolation_harness import (
     MultiTenantTestContext,
     _public_key,
 )
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest.fixture(autouse=True)
@@ -218,7 +219,7 @@ async def test_wait_for_approval_workflow_ignores_spoofed_signal_tenant_id(
     assert resp_b.status_code == 201
     appr_b_id = resp_b.json()["id"]
 
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     tq = f"tq-wait-tenant-{uuid.uuid4().hex[:8]}"
     async with (
         env,

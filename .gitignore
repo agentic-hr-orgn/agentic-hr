@@ -32,6 +32,9 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
+# Test caches (e.g., cached Temporal test server binary)
+.cache/
+
 # Pre-commit Cache
 .pre-commit-cache/
 

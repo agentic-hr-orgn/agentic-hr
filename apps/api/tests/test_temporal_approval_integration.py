@@ -24,6 +24,7 @@ Verifies:
 """
 
 import asyncio
+import os
 from datetime import timedelta
 
 import httpx
@@ -50,6 +51,7 @@ from tests.support.demo_workflows import (
     DummyWorkflowInput,
     register_demo_workflows,
 )
+from tests.support.temporal_env import start_dev_server_env, start_time_skipping_env
 
 
 @pytest.fixture(autouse=True)
@@ -62,14 +64,17 @@ def setup_isolation_keys():
 async def get_test_environment() -> WorkflowEnvironment:
     """
     Returns a Temporal WorkflowEnvironment.
-    Prefers connecting to the active local test server (localhost:7233) for faithful worker-restart testing.
-    Falls back to start_time_skipping() if local server is unreachable.
+    Prefers a local dev server when ``TEMPORAL_USE_DEV_SERVER=1``, otherwise tries
+    connecting to the active local test server (localhost:7233), and falls back to
+    the cached offline time-skipping environment.
     """
+    if os.environ.get("TEMPORAL_USE_DEV_SERVER", "").strip().lower() in ("1", "true", "yes"):
+        return await start_dev_server_env()
     try:
         client = await Client.connect(settings.TEMPORAL_ADDRESS)
         return WorkflowEnvironment.from_client(client)
     except Exception:
-        return await WorkflowEnvironment.start_time_skipping()
+        return await start_time_skipping_env()
 
 
 # ==============================================================================

@@ -8,7 +8,6 @@ Complies with Stage 2 specifications.
 import pytest
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.temporal import ApprovalDecisionSignal
@@ -25,12 +24,13 @@ from tests.support.demo_workflows import (
     DummyWorkflowInput,
     register_demo_workflows,
 )
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest.mark.asyncio
 async def test_approval_workflow_normal_approval() -> None:
     """Verifies workflow executes to APPROVED when receiving decision_signal('approved')."""
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-approval-queue-01"
 
     async with (
@@ -80,7 +80,7 @@ async def test_approval_workflow_multi_round_corrections() -> None:
     Verifies multi-round correction cycle:
     Round 1: changes_requested -> resubmit_signal -> Round 2: approved.
     """
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-approval-queue-02"
 
     async with (
@@ -149,7 +149,7 @@ async def test_approval_workflow_multi_round_corrections() -> None:
 @pytest.mark.asyncio
 async def test_approval_workflow_signal_deduplication() -> None:
     """Verifies duplicate signals do not corrupt workflow state."""
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-approval-queue-03"
 
     async with (
@@ -214,7 +214,7 @@ async def test_dummy_approval_workflow_queued_signals_and_transient_retry() -> N
     2. When verify_approval_record_activity encounters a transient database error,
        VERIFY_RETRY_POLICY retries the verification rather than discarding the valid signal.
     """
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     task_queue = "test-approval-queue-04"
     call_counts = {"attempts": 0}
 

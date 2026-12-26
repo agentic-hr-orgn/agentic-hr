@@ -20,7 +20,6 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.encryption import EncryptionContext, encrypt_field
@@ -45,6 +44,7 @@ from tests.isolation_harness import (
     MultiTenantTestContext,
     get_app_connection,
 )
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -648,7 +648,7 @@ async def test_01_all_16_required_leave_cases_end_to_end(
         results_log.append("Case 14: Manager rejects -> reservation released")
 
         # Case 15: Manager silent -> Temporal reminder + backup escalation + expiry release
-        env = await WorkflowEnvironment.start_time_skipping()
+        env = await start_time_skipping_env()
         try:
             set_temporal_client(env.client)
             async with (

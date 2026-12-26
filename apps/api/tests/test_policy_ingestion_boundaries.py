@@ -17,7 +17,6 @@ import asyncpg
 import docx
 import pytest
 from sqlalchemy import func, select
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.config import settings
@@ -41,6 +40,7 @@ from app.workflows import (
     parse_policy_document_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 def _build_docx_bomb_bytes(uncompressed_mb: int = 120) -> bytes:
@@ -400,7 +400,7 @@ async def test_03_temporal_parse_error_is_non_retryable_and_marks_document_faile
             side_effect=counting_isolated,
         ):
             async with (
-                await WorkflowEnvironment.start_time_skipping() as env,
+                await start_time_skipping_env() as env,
                 Worker(
                     env.client,
                     task_queue=task_queue,

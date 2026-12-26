@@ -20,7 +20,6 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.encryption import EncryptionContext, encrypt_field
@@ -32,6 +31,7 @@ from app.workflows import (
     send_ticket_sla_reminder_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -751,7 +751,7 @@ async def test_05_temporal_ticket_sla_workflow_reminder_and_escalation(
     await _seed_globex_google_connector(globex.tenant_id)
 
     try:
-        env = await WorkflowEnvironment.start_time_skipping()
+        env = await start_time_skipping_env()
         set_temporal_client(env.client)
         try:
             async with (

@@ -32,7 +32,6 @@ import pytest
 from temporalio import activity
 from temporalio.client import WorkflowHistory
 from temporalio.exceptions import ApplicationError
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
 from app.db.session import AsyncSessionLocal
@@ -56,6 +55,7 @@ from app.workflows import (
     TicketSLAWorkflowInput,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 def test_retry_policies_and_ticket_sla_profile() -> None:
@@ -125,7 +125,7 @@ async def test_approve_survives_over_10_minute_simulated_outage() -> None:
         return {"status": "approved", "leave_request_id": req.leave_request_id}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-outage-q",
@@ -207,7 +207,7 @@ async def test_permanent_terminal_failure_compensation_and_alerting(outcome: str
         return {"status": "alerted"}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-comp-q",
@@ -300,7 +300,7 @@ async def test_approve_failure_returns_failed_needs_attention_even_if_alert_fail
         raise ApplicationError("NotFound", type="NotFound", non_retryable=True)
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-alert-fail-q",
@@ -372,7 +372,7 @@ async def test_signal_order_matrix_and_hr_exception_two_step() -> None:
         return {"status": "approved"}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-signals-q",
@@ -559,7 +559,7 @@ async def test_replayer_proves_patched_and_pre_patch_history_safety() -> None:
         return {"status": "approved"}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-replay-q",
@@ -744,7 +744,7 @@ async def test_ticket_sla_workflow_uses_notify_retry_policy() -> None:
         return {"status": "escalated"}
 
     async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
+        await start_time_skipping_env() as env,
         Worker(
             env.client,
             task_queue="test-sla-retry-q",

@@ -27,7 +27,6 @@ import pytest
 from temporalio.api.enums.v1 import IndexedValueType
 from temporalio.api.operatorservice.v1 import AddSearchAttributesRequest
 from temporalio.common import SearchAttributePair, TypedSearchAttributes
-from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from app.core.config import settings
@@ -48,6 +47,7 @@ from app.workflows import (
     run_tenant_monthly_accrual_activity,
 )
 from tests.isolation_harness import MIGRATION_DB_URL, MultiTenantTestContext
+from tests.support.temporal_env import start_time_skipping_env
 
 
 def test_zero_hardcoded_plus_5h_offset_in_accrual_modules() -> None:
@@ -189,7 +189,7 @@ async def test_delayed_execution_uses_temporal_scheduled_start_time_and_catchup(
 
         # Scheduled for 2027-04-01 00:05 PKT (even though workflow.now() is different!)
         scheduled_dt = datetime(2027, 3, 31, 19, 5, tzinfo=UTC)
-        async with await WorkflowEnvironment.start_time_skipping() as env:
+        async with await start_time_skipping_env() as env:
             await env.client.operator_service.add_search_attributes(
                 AddSearchAttributesRequest(
                     namespace=env.client.namespace,

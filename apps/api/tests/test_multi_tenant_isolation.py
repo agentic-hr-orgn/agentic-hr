@@ -37,6 +37,7 @@ from tests.isolation_harness import (
     assert_table_tenant_isolation,
     get_app_connection,
 )
+from tests.support.tenant_factory import IsolatedUser
 
 
 @pytest.fixture(autouse=True)
@@ -481,17 +482,11 @@ async def test_api_negative_05_user_without_active_tenant_blocked(
 async def test_api_negative_06_user_without_membership_blocked(
     async_client: httpx.AsyncClient,
     isolation_context: MultiTenantTestContext,
+    isolated_outsider: IsolatedUser,
 ) -> None:
-    """NEGATIVE 6 (API): User attempting to access organization where they have no membership is rejected."""
+    """NEGATIVE 6 (API): User with zero memberships in target organization is rejected (403)."""
     ctx = isolation_context
-    # Company A Employee attempts to access Company B organization
-    from tests.isolation_harness import create_isolation_token
-
-    rogue_token = create_isolation_token(
-        sub=ctx.company_a.employee.clerk_user_id,
-        org_id=ctx.company_b.clerk_org_id,
-    )
-    headers = {"Authorization": f"Bearer {rogue_token}"}
+    headers = isolated_outsider.headers_for_org(ctx.company_b.clerk_org_id)
     resp = await async_client.get("/api/v1/auth/me", headers=headers)
 
     assert resp.status_code == 403

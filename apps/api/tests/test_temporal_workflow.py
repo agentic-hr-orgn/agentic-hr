@@ -4,7 +4,7 @@ Verifies activity logic, fake integration boundaries, and end-to-end workflow ex
 """
 
 import pytest
-from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
+from temporalio.testing import ActivityEnvironment
 from temporalio.worker import Worker
 
 from tests.support.demo_workflows import (
@@ -14,6 +14,7 @@ from tests.support.demo_workflows import (
     schedule_interview_activity,
     send_welcome_notification,
 )
+from tests.support.temporal_env import start_time_skipping_env
 
 
 @pytest.mark.asyncio
@@ -64,7 +65,7 @@ async def test_sample_onboarding_workflow_e2e() -> None:
     Executes SampleOnboardingWorkflow in an isolated Temporal test environment,
     verifying end-to-end orchestration of all three activities.
     """
-    env = await WorkflowEnvironment.start_time_skipping()
+    env = await start_time_skipping_env()
     async with (
         env,
         Worker(

@@ -20,7 +20,6 @@ from sqlalchemy.pool import NullPool
 from app.core.config import settings
 from app.core.dev_identities import (
     get_candidate1_email,
-    get_candidate2_email,
     get_employee_email,
     get_globex_owner_email,
     get_hm_email,
@@ -883,7 +882,6 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
     hm_email = get_hm_email()
     employee_email = get_employee_email()
     candidate1_email = get_candidate1_email()
-    candidate2_email = get_candidate2_email()
     globex_owner_email = get_globex_owner_email()
 
     users_data = [
@@ -892,7 +890,6 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
         (hm_email, "user_test_hm_03", "Ubaid Hiring Manager"),
         (employee_email, "user_test_employee_04", "Ubaid Staff Employee"),
         (candidate1_email, "user_test_candidate1_05", "Ubaid Candidate One"),
-        (candidate2_email, "user_test_candidate2_06", "Ubaid Cross-Company Candidate Two"),
         (globex_owner_email, "user_test_globex_owner_07", "Globex Owner"),
     ]
     users: dict[str, User] = {}
@@ -923,8 +920,6 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
         (hm_email, "org_acme_tech_01", "manager", False, False),
         (employee_email, "org_acme_tech_01", "employee", False, False),
         (candidate1_email, "org_globex_corp_02", "employee", False, False),
-        (candidate2_email, "org_acme_tech_01", "employee", False, False),
-        (candidate2_email, "org_globex_corp_02", "manager", True, False),
         (globex_owner_email, "org_globex_corp_02", "owner", True, True),
     ]
 

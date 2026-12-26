@@ -1,1 +1,1 @@
-"""Test-only support utilities and relocated Stage 1/2 demo workflows."""
+"""Test-only support utilities, tenant factories, Temporal helpers, and relocated demo workflows."""
