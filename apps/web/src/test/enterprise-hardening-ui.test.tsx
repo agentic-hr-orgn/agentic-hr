@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PoliciesPage from "@/app/(dashboard)/policies/page";
 import { ToastProvider } from "@/components/ui/toast-provider";
 import { EmployeeProfileDrawer } from "@/components/employees/employee-profile-drawer";
@@ -31,7 +31,7 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof backendStatusHook.useBackendStatus>);
 
     vi.spyOn(currentUserHook, "useCurrentUser").mockReturnValue({
       data: {
@@ -50,31 +50,31 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       },
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof currentUserHook.useCurrentUser>);
 
     vi.spyOn(policiesHook, "usePolicyReviewQueue").mockReturnValue({
       data: [],
       isLoading: false,
       error: null,
       refetch: vi.fn(),
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.usePolicyReviewQueue>);
 
     vi.spyOn(policiesHook, "usePublishPolicy").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.usePublishPolicy>);
 
     vi.spyOn(policiesHook, "useReingestPolicy").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useReingestPolicy>);
 
     vi.spyOn(policiesHook, "useSearchPolicies").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
       data: undefined,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useSearchPolicies>);
   });
 
   it("PoliciesPage displays live uploaded policies, uploads a PDF with metadata, archives a policy, and triggers toasts", async () => {
@@ -96,7 +96,6 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       created_at: "2026-11-21T10:00:00+05:00",
     });
     const deleteMutateAsync = vi.fn().mockResolvedValue({ status: "archived", id: "pol-1" });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
 
     vi.spyOn(policiesHook, "usePolicies").mockReturnValue({
       data: [
@@ -128,17 +127,17 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       error: null,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.usePolicies>);
 
     vi.spyOn(policiesHook, "useUploadPolicy").mockReturnValue({
       mutateAsync: uploadMutateAsync,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useUploadPolicy>);
 
     vi.spyOn(policiesHook, "useDeletePolicy").mockReturnValue({
       mutateAsync: deleteMutateAsync,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useDeletePolicy>);
 
     render(
       <>
@@ -173,8 +172,21 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
     });
     expect(await screen.findByText("Policy uploaded")).toBeInTheDocument();
 
+    // Cancel aborts archiving
+    fireEvent.click(screen.getByRole("button", { name: /Archive policy Leave Handbook/i }));
+    const cancelDialog = await screen.findByRole("alertdialog", {
+      name: /Archive Corporate Policy/i,
+    });
+    fireEvent.click(within(cancelDialog).getByRole("button", { name: /^Cancel$/i }));
+    expect(deleteMutateAsync).not.toHaveBeenCalled();
+
+    // Confirm archives policy
+    fireEvent.click(screen.getByRole("button", { name: /Archive policy Leave Handbook/i }));
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: /Archive Corporate Policy/i,
+    });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Archive policy Leave Handbook/i }));
+      fireEvent.click(within(confirmDialog).getByRole("button", { name: /^Archive Policy$/i }));
     });
     await waitFor(() => {
       expect(deleteMutateAsync).toHaveBeenCalledWith("pol-1");
@@ -192,7 +204,7 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof backendStatusHook.useBackendStatus>);
 
     vi.spyOn(policiesHook, "usePolicies").mockReturnValue({
       data: [],
@@ -200,15 +212,15 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       error: new Error("OFFLINE: FastAPI backend is unreachable."),
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.usePolicies>);
     vi.spyOn(policiesHook, "useUploadPolicy").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useUploadPolicy>);
     vi.spyOn(policiesHook, "useDeletePolicy").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof policiesHook.useDeletePolicy>);
 
     render(<PoliciesPage />);
     expect(
@@ -255,28 +267,28 @@ describe("Pre-Stage 5 Enterprise Hardening UI (Live Policies, Toasts & Drawer Fo
       },
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployeeProfile>);
     vi.spyOn(employeesHook, "useUpdateEmployee").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useUpdateEmployee>);
     vi.spyOn(employeesHook, "useEmployeeDocuments").mockReturnValue({
       data: [],
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployeeDocuments>);
     vi.spyOn(employeesHook, "useUploadEmployeeDocument").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useUploadEmployeeDocument>);
     vi.spyOn(employeesHook, "useDownloadEmployeeDocument").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useDownloadEmployeeDocument>);
     vi.spyOn(employeesHook, "useDeleteEmployeeDocument").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useDeleteEmployeeDocument>);
 
     function Harness() {
       const [openId, setOpenId] = React.useState<string | null>(null);

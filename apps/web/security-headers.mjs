@@ -49,6 +49,41 @@ export function extractClerkFrontendHost(publishableKey) {
 }
 
 /**
+ * Derives the deterministic Clerk Account Portal origin (https://<slug>.accounts.dev)
+ * from a dev Clerk Frontend API origin (https://<slug>.clerk.accounts.dev).
+ * Returns null for custom production domains or invalid origins (zero wildcards).
+ * @param {string | null | undefined} clerkFrontendOrigin
+ * @returns {string | null}
+ */
+export function extractClerkAccountsPortalHost(clerkFrontendOrigin) {
+  if (typeof clerkFrontendOrigin !== "string" || !clerkFrontendOrigin.trim()) {
+    return null;
+  }
+  try {
+    const parsed = new URL(clerkFrontendOrigin.trim());
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    const suffix = ".clerk.accounts.dev";
+    if (!hostname.endsWith(suffix)) {
+      return null;
+    }
+    const slug = hostname.slice(0, -suffix.length);
+    if (!slug || slug.includes(".")) {
+      return null;
+    }
+    const portalHost = `${slug}.accounts.dev`;
+    if (!HOSTNAME_PATTERN.test(portalHost)) {
+      return null;
+    }
+    return new URL(`https://${portalHost}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Extracts a safe http/https origin from an API URL without throwing.
  * @param {string | null | undefined} apiUrl
  * @returns {string | null}
@@ -98,6 +133,7 @@ export function buildCsp({
   }
 
   const clerkHost = extractClerkFrontendHost(clerkPublishableKey);
+  const clerkAccountsPortalHost = extractClerkAccountsPortalHost(clerkHost);
   const apiOrigin = extractHttpOrigin(apiUrl);
 
   const scriptSrc = ["'self'", "'unsafe-inline'"];
@@ -107,7 +143,7 @@ export function buildCsp({
   if (clerkHost) {
     scriptSrc.push(clerkHost);
   }
-  scriptSrc.push("https://challenges.cloudflare.com");
+  scriptSrc.push("https://challenges.cloudflare.com", "https://cdn.protect.clerk.com");
 
   const connectSrc = ["'self'"];
   if (apiOrigin) {
@@ -115,6 +151,9 @@ export function buildCsp({
   }
   if (clerkHost) {
     connectSrc.push(clerkHost);
+  }
+  if (clerkAccountsPortalHost) {
+    connectSrc.push(clerkAccountsPortalHost);
   }
   connectSrc.push("https://clerk-telemetry.com");
 
@@ -158,7 +197,15 @@ export function buildSecurityHeaders({
   clerkPublishableKey = undefined,
   mode = undefined,
 } = {}) {
-  const effectiveMode = (mode ?? process.env.CSP_MODE ?? "report-only").trim().toLowerCase();
+  // Keep report-only as default in both development and NODE_ENV=production until
+  // Clerk Bot Protection stops probing random per-load nonce subdomains
+  // (https://1-<nonce>-p.client.protect.clerk.com/<instance>/probe), which cannot
+  // be allowlisted under the zero-wildcard CSP policy. Explicit CSP_MODE always wins.
+  const effectiveMode = (
+    mode?.trim() ||
+    process.env.CSP_MODE?.trim() ||
+    "report-only"
+  ).toLowerCase();
 
   const headers = [
     { key: "X-Frame-Options", value: "DENY" },

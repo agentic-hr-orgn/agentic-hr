@@ -8,11 +8,14 @@ authorized test user accounts across multi-tenant memberships, and Stage 4
 
 import asyncio
 import logging
+import os
 import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -45,6 +48,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] [seed] %(message)s",
 )
 logger = logging.getLogger("agentic_hr.seed")
+REPO_DOTENV_PATH: Path = Path(__file__).resolve().parents[3] / ".env"
 
 
 def _build_seed_session_factory() -> tuple[Any, async_sessionmaker[AsyncSession]]:
@@ -110,7 +114,7 @@ def _build_acme_40_employees_spec() -> list[dict[str, Any]]:
         # Level 0: Root CEO (1)
         (
             "EMP-001",
-            "Ubaid Qureshi",
+            "Amna Khan",
             get_owner_email(),
             "Engineering",
             None,
@@ -747,7 +751,7 @@ async def seed_acme_stage4_data(
         {
             "employee_code": "EMP-001",
             "document_type": "contract",
-            "title": "Executive Employment Agreement - Ubaid Qureshi",
+            "title": "Executive Employment Agreement - Amna Khan",
             "file_name": "emp-001-executive-agreement.pdf",
             "mime_type": "application/pdf",
             "size_bytes": 854200,
@@ -885,11 +889,11 @@ async def _seed_database_in_session(session: AsyncSession) -> None:
     globex_owner_email = get_globex_owner_email()
 
     users_data = [
-        (owner_email, "user_test_owner_01", "Ubaid Owner"),
-        (recruiter_email, "user_test_recruiter_02", "Ubaid Recruiter"),
-        (hm_email, "user_test_hm_03", "Ubaid Hiring Manager"),
-        (employee_email, "user_test_employee_04", "Ubaid Staff Employee"),
-        (candidate1_email, "user_test_candidate1_05", "Ubaid Candidate One"),
+        (owner_email, "user_test_owner_01", "Amna Owner"),
+        (recruiter_email, "user_test_recruiter_02", "Bilal Recruiter"),
+        (hm_email, "user_test_hm_03", "Sana Hiring Manager"),
+        (employee_email, "user_test_employee_04", "Hamza Staff Employee"),
+        (candidate1_email, "user_test_candidate1_05", "Zara Candidate One"),
         (globex_owner_email, "user_test_globex_owner_07", "Globex Owner"),
     ]
     users: dict[str, User] = {}
@@ -1134,8 +1138,13 @@ def main() -> None:
             file=sys.stderr,
         )
         raise SystemExit(2)
+    if settings.is_non_production and REPO_DOTENV_PATH.is_file():
+        # Populate os.environ for dev_identities SEED_*_EMAIL overrides without
+        # overriding real process environment variables.
+        load_dotenv(dotenv_path=REPO_DOTENV_PATH, override=False)
     try:
-        decode_and_validate_key(settings.FIELD_ENCRYPTION_KEY)
+        effective_key = os.environ.get("FIELD_ENCRYPTION_KEY", settings.FIELD_ENCRYPTION_KEY)
+        decode_and_validate_key(effective_key)
         asyncio.run(async_main())
     except (MissingKeyError, KeyConfigurationError):
         print(

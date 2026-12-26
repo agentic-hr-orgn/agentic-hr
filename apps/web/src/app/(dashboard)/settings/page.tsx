@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { StatePanel } from "@/components/ui/state-panel";
 import { LeaveAttendanceConfigPanel } from "@/components/leave/leave-attendance-config-panel";
@@ -69,6 +70,8 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<"connectors" | "leave-rules" | "security">(
     "connectors"
   );
+  const [isDisconnectDialogOpen, setIsDisconnectDialogOpen] = useState(false);
+  const [disconnectDialogError, setDisconnectDialogError] = useState<string | null>(null);
   const tabConnId = useId();
   const tabLeaveId = useId();
   const tabSecurityId = useId();
@@ -173,14 +176,25 @@ export default function SettingsPage() {
 
   const handleRevoke = () => {
     if (!canManage || !activeConnector) return;
-    if (
-      confirm(
-        "Are you sure you want to disconnect this Google Workspace connector? Outbound automations will be paused."
-      )
-    ) {
-      setErrorMessage(null);
-      revokeConnector.mutate(activeConnector.id);
-    }
+    setDisconnectDialogError(null);
+    setIsDisconnectDialogOpen(true);
+  };
+
+  const handleConfirmRevoke = () => {
+    if (!canManage || !activeConnector || revokeConnector.isPending) return;
+    setErrorMessage(null);
+    setDisconnectDialogError(null);
+    revokeConnector.mutate(activeConnector.id, {
+      onSuccess: () => {
+        setIsDisconnectDialogOpen(false);
+      },
+      onError: (err) => {
+        const message = err.message || "Failed to disconnect Google Workspace connector.";
+        setDisconnectDialogError(message);
+        setBannerMessage(null);
+        setErrorMessage(message);
+      },
+    });
   };
 
   const handleReconnect = () => {
@@ -743,6 +757,23 @@ export default function SettingsPage() {
           </Card>
         </div>
       )}
+
+      <ConfirmDialog
+        open={isDisconnectDialogOpen}
+        onOpenChange={(open) => {
+          setIsDisconnectDialogOpen(open);
+          if (!open) setDisconnectDialogError(null);
+        }}
+        title="Disconnect Google Workspace Connector"
+        description="Are you sure you want to disconnect this Google Workspace connector? Outbound automations will be paused."
+        confirmLabel="Disconnect"
+        pendingLabel="Disconnecting..."
+        cancelLabel="Cancel"
+        destructive
+        isPending={revokeConnector.isPending}
+        error={disconnectDialogError}
+        onConfirm={handleConfirmRevoke}
+      />
     </div>
   );
 }

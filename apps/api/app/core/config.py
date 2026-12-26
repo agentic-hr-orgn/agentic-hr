@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     CLERK_ISSUER: str | None = None
     CLERK_JWKS_URL: str | None = None
     CLERK_AUTHORIZED_PARTY: str | None = None
+    CLERK_JWT_LEEWAY_SECONDS: int = Field(default=15, ge=0, le=60)
 
     # Langfuse
     LANGFUSE_PUBLIC_KEY: str | None = None
@@ -419,6 +420,10 @@ class Settings(BaseSettings):
             if not self.clerk_authorized_parties:
                 raise ValueError(
                     "CLERK_AUTHORIZED_PARTY must contain at least one valid authorized party."
+                )
+            if self.CLERK_JWT_LEEWAY_SECONDS > 30:
+                raise ValueError(
+                    "CLERK_JWT_LEEWAY_SECONDS must be <= 30 in staging/production environments."
                 )
             if self.STORAGE_BACKEND not in ("s3", "gcs"):
                 raise ValueError(

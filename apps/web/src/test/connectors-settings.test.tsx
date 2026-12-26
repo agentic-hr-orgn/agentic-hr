@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import SettingsPage from "@/app/(dashboard)/settings/page";
 import * as backendStatusHook from "@/hooks/use-backend-status";
 import * as connectorsHook from "@/hooks/use-connectors";
@@ -257,17 +257,31 @@ describe("SettingsPage - Connector Subsystem UI (Truthful States)", () => {
     expect(screen.getByText("Refreshing...")).toBeInTheDocument();
   });
 
-  it("clicking Disconnect button prompts confirm dialog and triggers revoke mutation", () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("clicking Disconnect opens Radix ConfirmDialog, Cancel aborts, and Confirm triggers revoke mutation", async () => {
     render(<SettingsPage />);
 
-    const disconnectBtn = screen.getByRole("button", { name: /Disconnect/i });
+    const disconnectBtn = screen.getByRole("button", { name: /^Disconnect$/i });
     fireEvent.click(disconnectBtn);
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    const dialog = await screen.findByRole("alertdialog", {
+      name: /Disconnect Google Workspace Connector/i,
+    });
+    expect(within(dialog).getByText(/Outbound automations will be paused/i)).toBeInTheDocument();
+
+    // Cancel aborts mutation and closes dialog
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Cancel$/i }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mockRevokeMutate).not.toHaveBeenCalled();
+
+    // Re-open and confirm triggers revoke mutation
+    fireEvent.click(disconnectBtn);
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: /Disconnect Google Workspace Connector/i,
+    });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /^Disconnect$/i }));
+
     expect(mockRevokeMutate).toHaveBeenCalledTimes(1);
-    expect(mockRevokeMutate).toHaveBeenCalledWith(baseConnector.id);
-    confirmSpy.mockRestore();
+    expect(mockRevokeMutate).toHaveBeenCalledWith(baseConnector.id, expect.any(Object));
   });
 
   it("clicking Reconnect OAuth triggers reconnect mutation", () => {

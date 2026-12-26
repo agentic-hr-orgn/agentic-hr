@@ -224,49 +224,58 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
                 detail="Unable to verify token signature: public key resolution failed.",
             ) from exc
 
-    # 5. Decode and verify signature, exp, nbf, and iss
+    # 5. Decode and verify signature, exp, nbf, iat, and iss with bounded clock-skew leeway
+    leeway_s = int(settings.CLERK_JWT_LEEWAY_SECONDS)
     try:
         payload = jwt.decode(
             normalized_token,
             key,
             algorithms=["RS256"],
             issuer=settings.CLERK_ISSUER,
+            leeway=leeway_s,
             options={
                 "verify_signature": True,
                 "verify_exp": True,
                 "verify_nbf": True,
+                "verify_iat": True,
                 "verify_iss": True,
             },
         )
     except jwt.ExpiredSignatureError as exc:
-        logger.info("Rejected expired JWT token")
+        logger.info("Rejected expired JWT token (leeway_s=%d)", leeway_s)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token has expired.",
         ) from exc
     except jwt.ImmatureSignatureError as exc:
-        logger.info("Rejected immature JWT token (nbf in future)")
+        logger.info("Rejected immature JWT token (nbf/iat in future, leeway_s=%d)", leeway_s)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token is not yet valid.",
         ) from exc
+    except jwt.InvalidIssuedAtError as exc:
+        logger.info("Rejected JWT token with invalid iat claim (leeway_s=%d)", leeway_s)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token has an invalid issued-at claim.",
+        ) from exc
     except jwt.InvalidIssuerError as exc:
-        logger.warning(f"Rejected JWT token with invalid issuer: {exc}")
+        logger.warning("Rejected JWT token with invalid issuer (leeway_s=%d)", leeway_s)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token has an invalid issuer.",
         ) from exc
     except jwt.InvalidSignatureError as exc:
-        logger.warning("Rejected JWT token with invalid signature")
+        logger.warning("Rejected JWT token with invalid signature (leeway_s=%d)", leeway_s)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token signature verification failed.",
         ) from exc
     except jwt.PyJWTError as exc:
-        logger.warning(f"JWT verification error: {exc}")
+        logger.warning("JWT verification error (leeway_s=%d): %s", leeway_s, type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Authentication token verification failed: {exc}",
+            detail="Authentication token verification failed.",
         ) from exc
 
     # 6. Validate authorized party (azp) allowlist if configured

@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import EmployeesPage from "@/app/(dashboard)/employees/page";
 import { Header } from "@/components/layout/header";
 import * as backendStatusHook from "@/hooks/use-backend-status";
@@ -101,8 +101,12 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
   beforeEach(() => {
     vi.clearAllMocks();
 
-    vi.spyOn(uiStoreHook, "useUIStore").mockImplementation((selector: any) =>
-      selector({ toggleSidebar: vi.fn(), isSidebarOpen: false, setSidebarOpen: vi.fn() })
+    vi.spyOn(uiStoreHook, "useUIStore").mockImplementation((selector) =>
+      selector({
+        toggleSidebar: vi.fn(),
+        isSidebarOpen: false,
+        setSidebarOpen: vi.fn(),
+      })
     );
 
     vi.spyOn(backendStatusHook, "useBackendStatus").mockReturnValue({
@@ -114,7 +118,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       useFakeIntegrations: true,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof backendStatusHook.useBackendStatus>);
 
     vi.spyOn(currentUserHook, "useCurrentUser").mockReturnValue({
       data: {
@@ -134,7 +138,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       },
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof currentUserHook.useCurrentUser>);
 
     vi.spyOn(departmentsHook, "useDepartments").mockReturnValue({
       data: [
@@ -150,7 +154,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       ],
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof departmentsHook.useDepartments>);
 
     vi.spyOn(employeesHook, "useEmployees").mockReturnValue({
       data: SAMPLE_LIST,
@@ -159,23 +163,23 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       dataUpdatedAt: Date.now(),
       error: null,
       refetch: vi.fn(),
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployees>);
 
     vi.spyOn(employeesHook, "useCreateEmployee").mockReturnValue({
       mutateAsync: vi.fn(),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useCreateEmployee>);
 
     vi.spyOn(employeesHook, "useEmployeeProfile").mockReturnValue({
       data: SENSITIVE_PROFILE,
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployeeProfile>);
 
     vi.spyOn(employeesHook, "useUpdateEmployee").mockReturnValue({
       mutateAsync: mockUpdateEmployee,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useUpdateEmployee>);
 
     const todayPkt = getTodayDateString("Asia/Karachi");
     vi.spyOn(employeesHook, "useEmployeeDocuments").mockReturnValue({
@@ -213,20 +217,20 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       ],
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployeeDocuments>);
 
     vi.spyOn(employeesHook, "useUploadEmployeeDocument").mockReturnValue({
       mutateAsync: mockUploadDoc,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useUploadEmployeeDocument>);
     vi.spyOn(employeesHook, "useDownloadEmployeeDocument").mockReturnValue({
       mutateAsync: mockDownloadDoc,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useDownloadEmployeeDocument>);
     vi.spyOn(employeesHook, "useDeleteEmployeeDocument").mockReturnValue({
       mutateAsync: mockDeleteDoc,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useDeleteEmployeeDocument>);
 
     const orgData: OrgChartResponse = {
       total_employees: 3,
@@ -278,7 +282,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       error: null,
       refetch: vi.fn(),
       isFetching: false,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useOrgChart>);
 
     vi.spyOn(notificationsHook, "useNotifications").mockReturnValue({
       data: {
@@ -304,15 +308,15 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       },
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof notificationsHook.useNotifications>);
     vi.spyOn(notificationsHook, "useMarkNotificationRead").mockReturnValue({
       mutateAsync: mockMarkRead,
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof notificationsHook.useMarkNotificationRead>);
     vi.spyOn(notificationsHook, "useMarkAllNotificationsRead").mockReturnValue({
       mutateAsync: mockMarkAllRead.mockResolvedValue({ updated: 1 }),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof notificationsHook.useMarkAllNotificationsRead>);
     vi.spyOn(notificationsHook, "useTriggerExpiryScan").mockReturnValue({
       mutateAsync: mockTriggerScan.mockResolvedValue({
         tenant_id: "tenant-1",
@@ -324,7 +328,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
         emails_skipped: 0,
       }),
       isPending: false,
-    } as any);
+    } as unknown as ReturnType<typeof notificationsHook.useTriggerExpiryScan>);
   });
 
   it("renders Directory table, handles search/pagination & resets page to 1 on filter change, and separates offline Standby from HTTP errors", () => {
@@ -354,7 +358,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       dataUpdatedAt: 0,
       error: new ApiOfflineError(),
       refetch: vi.fn(),
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployees>);
     const { rerender } = render(<EmployeesPage />);
     expect(screen.getByText(/Directory Offline/i)).toBeInTheDocument();
 
@@ -366,7 +370,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       dataUpdatedAt: 0,
       error: new ApiHttpError(403, "FORBIDDEN", "Organization access denied."),
       refetch: vi.fn(),
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployees>);
     rerender(<EmployeesPage />);
     expect(screen.getByRole("alert")).toHaveTextContent("Organization access denied.");
   });
@@ -413,7 +417,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       data: RESTRICTED_PROFILE,
       isLoading: false,
       error: null,
-    } as any);
+    } as unknown as ReturnType<typeof employeesHook.useEmployeeProfile>);
 
     render(<EmployeesPage />);
     fireEvent.click(screen.getByRole("button", { name: "Amina Siddiqui" }));
@@ -425,8 +429,7 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
     expect(screen.queryByTestId("pii-cnic-value")).not.toBeInTheDocument();
   });
 
-  it("renders Document Vault tab with expiry & storage badges and invokes upload, download, and delete", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("renders Document Vault tab with expiry & storage badges and invokes upload, download, and delete via Radix ConfirmDialog", async () => {
     mockUploadDoc.mockResolvedValueOnce({
       id: "doc-3",
       title: "CNIC Scan",
@@ -453,8 +456,20 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
       });
     });
 
-    // Delete
+    // Delete: Cancel keeps drawer open & skips mutation; Confirm deletes doc
     fireEvent.click(screen.getByRole("button", { name: /Delete document Employment Contract/i }));
+    const cancelDialog = await screen.findByRole("alertdialog", {
+      name: /Delete Employee Document/i,
+    });
+    fireEvent.click(within(cancelDialog).getByRole("button", { name: /^Cancel$/i }));
+    expect(mockDeleteDoc).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete document Employment Contract/i }));
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: /Delete Employee Document/i,
+    });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /^Delete Document$/i }));
     await waitFor(() => {
       expect(mockDeleteDoc).toHaveBeenCalledWith("doc-1");
     });
@@ -469,8 +484,6 @@ describe("Stage 4 Prompt 7 — Live Directory, PII Drawer, Org Chart & Notificat
         expect.objectContaining({ documentType: "cnic", file: pdf })
       );
     });
-
-    confirmSpy.mockRestore();
   });
 
   it("switches to Org Chart tab, renders root -> child hierarchy, direct reports count, and Unassigned bucket", () => {

@@ -5,7 +5,7 @@
     ["Employee ID", "Name", "Email", "Department", "Role", "Status"],
     [
       "EMP-001",
-      "Ubaid Qureshi (Owner)",
+      "Amna Khan (Owner)",
       "owner@acme-tech.example",
       "Executive",
       "Company Owner & Admin",

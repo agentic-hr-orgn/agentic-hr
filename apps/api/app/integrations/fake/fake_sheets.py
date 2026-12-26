@@ -103,7 +103,7 @@ class FakeSheetsService(SheetsService):
         self._synthetic_employees: list[dict[str, Any]] = [
             {
                 "employee_id": "EMP-001",
-                "name": "Ubaid Qureshi (Owner)",
+                "name": "Amna Khan (Owner)",
                 "email": get_owner_email(),
                 "department": "Executive",
                 "role": "Company Owner & Admin",

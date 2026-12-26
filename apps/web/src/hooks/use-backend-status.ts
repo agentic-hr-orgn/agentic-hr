@@ -22,7 +22,8 @@ export function useBackendStatus() {
     };
   }
 
-  const isHealthy = query.data?.status === "healthy" || query.data?.status === "ok";
+  const rawStatus: string | undefined = query.data?.status;
+  const isHealthy = rawStatus === "healthy" || rawStatus === "ok";
 
   let status: BackendStatusKind = "checking";
   if (query.data && isHealthy) {
