@@ -84,3 +84,16 @@ async def is_redis_healthy() -> bool:
     except Exception as exc:
         logger.warning(f"Unexpected error during Redis health check: {exc}")
         return False
+
+
+async def check_redis_health() -> bool:
+    """Probes Redis availability bounded to a 2.0s deadline for readiness/health probes."""
+    try:
+        async with asyncio.timeout(2.0):
+            return await is_redis_healthy()
+    except TimeoutError:
+        logger.warning("Redis health check timed out.")
+        return False
+    except Exception as exc:
+        logger.warning("Redis health check failed (%s).", type(exc).__name__)
+        return False

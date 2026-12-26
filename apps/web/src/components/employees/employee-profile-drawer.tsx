@@ -25,6 +25,7 @@ import type {
 } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary, type ErrorSummaryItem } from "@/components/ui/error-summary";
 import { FileField } from "@/components/ui/file-field";
 import {
@@ -310,6 +311,10 @@ function EmployeeProfileDrawerContent({
   const [fileFieldKey, setFileFieldKey] = useState(0);
   const [docServerErrors, setDocServerErrors] = useState<string[]>([]);
   const [docSubmitAttempt, setDocSubmitAttempt] = useState(0);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<{ id: string; title: string } | null>(
+    null
+  );
+  const [deleteDocError, setDeleteDocError] = useState<string | null>(null);
 
   const editForm = useForm<EditProfileFormValues>({
     resolver: zodResolver(editProfileSchema),
@@ -649,27 +654,31 @@ function EmployeeProfileDrawerContent({
     }
   };
 
-  const handleDeleteDocument = async (documentId: string, title: string) => {
+  const handleRequestDeleteDocument = (documentId: string, title: string) => {
     if (!canDeleteDocs) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Are you sure you want to delete '${title}'?`)
-    ) {
-      return;
-    }
+    setDeleteDocError(null);
+    setPendingDeleteDoc({ id: documentId, title });
+  };
+
+  const handleConfirmDeleteDocument = async () => {
+    if (!canDeleteDocs || !pendingDeleteDoc || deleteDoc.isPending) return;
+    const target = pendingDeleteDoc;
     setBannerError(null);
     setBannerSuccess(null);
+    setDeleteDocError(null);
     try {
-      await deleteDoc.mutateAsync(documentId);
-      setBannerSuccess(`Deleted document '${title}'.`);
+      await deleteDoc.mutateAsync(target.id);
+      setPendingDeleteDoc(null);
+      setBannerSuccess(`Deleted document '${target.title}'.`);
       pushToast({
         variant: "success",
         title: "Document deleted",
-        description: `Removed '${title}'.`,
+        description: `Removed '${target.title}'.`,
       });
     } catch (err: unknown) {
       if (isAbortError(err)) return;
       const msg = formatApiErrorMessage(err, "Failed to delete document.");
+      setDeleteDocError(msg);
       setBannerError(msg);
       pushToast({ variant: "error", title: "Delete failed", description: msg });
     }
@@ -679,7 +688,7 @@ function EmployeeProfileDrawerContent({
     <Sheet
       open
       onOpenChange={(open) => {
-        if (!open && !isMutating) {
+        if (!open && !isMutating && pendingDeleteDoc === null) {
           onClose();
         }
       }}
@@ -688,23 +697,23 @@ function EmployeeProfileDrawerContent({
         ref={contentRef}
         side="right"
         closeLabel="Close employee profile drawer"
-        closeDisabled={isMutating}
+        closeDisabled={isMutating || pendingDeleteDoc !== null}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           contentRef.current?.focus();
         }}
         onEscapeKeyDown={(e) => {
-          if (isMutating) {
+          if (isMutating || pendingDeleteDoc !== null) {
             e.preventDefault();
           }
         }}
         onPointerDownOutside={(e) => {
-          if (isMutating || isDirty) {
+          if (isMutating || isDirty || pendingDeleteDoc !== null) {
             e.preventDefault();
           }
         }}
         onInteractOutside={(e) => {
-          if (isMutating || isDirty) {
+          if (isMutating || isDirty || pendingDeleteDoc !== null) {
             e.preventDefault();
           }
         }}
@@ -1472,7 +1481,7 @@ function EmployeeProfileDrawerContent({
                           {canDeleteDocs && (
                             <button
                               type="button"
-                              onClick={() => void handleDeleteDocument(doc.id, doc.title)}
+                              onClick={() => handleRequestDeleteDocument(doc.id, doc.title)}
                               disabled={deleteDoc.isPending}
                               aria-label={`Delete document ${doc.title}`}
                               className="inline-flex items-center gap-1 rounded-small border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15 disabled:opacity-50"
@@ -1491,6 +1500,29 @@ function EmployeeProfileDrawerContent({
           )}
         </div>
       </SheetContent>
+
+      <ConfirmDialog
+        open={pendingDeleteDoc !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingDeleteDoc(null);
+            setDeleteDocError(null);
+          }
+        }}
+        title="Delete Employee Document"
+        description={
+          pendingDeleteDoc
+            ? `Are you sure you want to delete '${pendingDeleteDoc.title}'? This removes the document record from the employee vault.`
+            : ""
+        }
+        confirmLabel="Delete Document"
+        pendingLabel="Deleting..."
+        cancelLabel="Cancel"
+        destructive
+        isPending={deleteDoc.isPending}
+        error={deleteDocError}
+        onConfirm={handleConfirmDeleteDocument}
+      />
     </Sheet>
   );
 }

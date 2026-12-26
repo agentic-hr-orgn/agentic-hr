@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, FieldControl, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -90,6 +91,11 @@ export default function PoliciesPage() {
   const [pendingPublishId, setPendingPublishId] = useState<string | null>(null);
   const [pendingReingestId, setPendingReingestId] = useState<string | null>(null);
   const [pendingArchiveId, setPendingArchiveId] = useState<string | null>(null);
+  const [pendingArchiveTarget, setPendingArchiveTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [archiveDialogError, setArchiveDialogError] = useState<string | null>(null);
 
   const {
     isOffline: isBackendOffline,
@@ -220,29 +226,30 @@ export default function PoliciesPage() {
     }
   };
 
-  const handleArchive = async (policyId: string, title: string) => {
+  const handleArchive = (policyId: string, title: string) => {
     if (!canManage || deletePolicy.isPending || isOffline) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `Archive policy '${title}'? Archived policies remain in audit logs but are excluded from active search.`
-      )
-    ) {
-      return;
-    }
+    setArchiveDialogError(null);
+    setPendingArchiveTarget({ id: policyId, title });
+  };
 
+  const handleConfirmArchive = async () => {
+    if (!canManage || !pendingArchiveTarget || deletePolicy.isPending || isOffline) return;
+    const target = pendingArchiveTarget;
     setActionError(null);
-    setPendingArchiveId(policyId);
+    setArchiveDialogError(null);
+    setPendingArchiveId(target.id);
     try {
-      await deletePolicy.mutateAsync(policyId);
+      await deletePolicy.mutateAsync(target.id);
+      setPendingArchiveTarget(null);
       pushToast({
         variant: "success",
         title: "Policy archived",
-        description: `'${title}' has been archived in the tenant policy vault.`,
+        description: `'${target.title}' has been archived in the tenant policy vault.`,
       });
     } catch (err: unknown) {
       if (isAbortError(err)) return;
       const message = formatApiErrorMessage(err, "Failed to archive policy document.");
+      setArchiveDialogError(message);
       setActionError(message);
       pushToast({ variant: "error", title: "Archive failed", description: message });
     } finally {
@@ -698,7 +705,7 @@ export default function PoliciesPage() {
                                         deletePolicy.isPending ||
                                         isOffline
                                       }
-                                      onClick={() => void handleArchive(policy.id, policy.title)}
+                                      onClick={() => handleArchive(policy.id, policy.title)}
                                       aria-label={`Archive policy ${policy.title}`}
                                       className="text-destructive border-destructive/30 hover:bg-destructive/10 text-[11px] px-2.5 py-1 h-auto inline-flex items-center gap-1 whitespace-nowrap"
                                     >
@@ -813,6 +820,29 @@ export default function PoliciesPage() {
           </CardContent>
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={pendingArchiveTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingArchiveTarget(null);
+            setArchiveDialogError(null);
+          }
+        }}
+        title="Archive Corporate Policy"
+        description={
+          pendingArchiveTarget
+            ? `Archive policy '${pendingArchiveTarget.title}'? Archived policies remain in audit logs but are excluded from active search.`
+            : ""
+        }
+        confirmLabel="Archive Policy"
+        pendingLabel="Archiving..."
+        cancelLabel="Cancel"
+        destructive
+        isPending={pendingArchiveId !== null || deletePolicy.isPending}
+        error={archiveDialogError}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

@@ -21,7 +21,21 @@ On session start in `ephemeral` mode, `apps/api/scripts/ephemeral_db.py` automat
 To inspect leftover ephemeral databases manually:
 
 ```powershell
-uv run --package agentic-hr-api python -c "import asyncio, asyncpg; from scripts.ephemeral_db import _resolve_base_urls, _replace_database_name, normalize_asyncpg_url; m, _, _ = _resolve_base_urls(); u = normalize_asyncpg_url(_replace_database_name(m, 'postgres', drivername='postgresql')); print(asyncio.run((lambda: (asyncpg.connect(u)))()))"
+@"
+import asyncio, asyncpg
+from scripts.ephemeral_db import _resolve_base_urls, _replace_database_name, normalize_asyncpg_url
+async def main():
+    m, _, _ = _resolve_base_urls()
+    url = normalize_asyncpg_url(_replace_database_name(m, "postgres", drivername="postgresql"))
+    conn = await asyncpg.connect(url)
+    try:
+        rows = await conn.fetch("SELECT datname FROM pg_database WHERE datname LIKE 'agentic_hr_test_%' ORDER BY datname")
+        for row in rows:
+            print(row["datname"])
+    finally:
+        await conn.close()
+asyncio.run(main())
+"@ | uv run --package agentic-hr-api python -
 ```
 
 ### Tenant Factory for All New Tests (Stage 8+)

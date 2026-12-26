@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildCsp,
   buildSecurityHeaders,
+  extractClerkAccountsPortalHost,
   extractClerkFrontendHost,
 } from "../../security-headers.mjs";
 import { POST as postCspReport } from "@/app/api/csp-report/route";
@@ -44,12 +45,47 @@ describe("security-headers P2-07 CSP & Clerk host extraction", () => {
     expect(reportOnlyCsp).toContain("object-src 'none'");
     expect(reportOnlyCsp).toContain("report-uri /api/csp-report");
     expect(reportOnlyCsp).toContain("https://sincere-escargot-959.clerk.accounts.dev");
+    expect(reportOnlyCsp).toContain("https://sincere-escargot-959.accounts.dev");
     expect(reportOnlyCsp).toContain("https://challenges.cloudflare.com");
+    expect(reportOnlyCsp).toContain("https://cdn.protect.clerk.com");
     expect(reportOnlyCsp).toContain("https://img.clerk.com");
     expect(reportOnlyCsp).toContain("https://clerk-telemetry.com");
     expect(reportOnlyCsp).toContain("https://api.agentic-hr.example");
+    expect(reportOnlyCsp).not.toContain("*");
     expect(reportOnlyCsp).not.toContain("'unsafe-eval'");
     expect(reportOnlyCsp).not.toContain("upgrade-insecure-requests");
+
+    const scriptDirective = reportOnlyCsp
+      .split(";")
+      .map((d) => d.trim())
+      .find((d) => d.startsWith("script-src "));
+    expect(scriptDirective).toContain("https://cdn.protect.clerk.com");
+
+    const connectDirective = reportOnlyCsp
+      .split(";")
+      .map((d) => d.trim())
+      .find((d) => d.startsWith("connect-src "));
+    expect(connectDirective).toContain("https://sincere-escargot-959.accounts.dev");
+
+    // Live custom domains must not derive an .accounts.dev origin
+    const livePayload = Buffer.from("clerk.acme-hr.com$", "utf8").toString("base64");
+    const liveCsp = buildCsp({
+      isProduction: true,
+      apiUrl: "https://api.agentic-hr.example",
+      clerkPublishableKey: `pk_live_${livePayload}`,
+      mode: "enforce",
+    });
+    expect(liveCsp).toContain("https://cdn.protect.clerk.com");
+    expect(liveCsp).toContain("https://clerk.acme-hr.com");
+    expect(liveCsp).not.toContain(".accounts.dev");
+    expect(liveCsp).not.toContain("*");
+    expect(extractClerkAccountsPortalHost("https://clerk.acme-hr.com")).toBeNull();
+    expect(extractClerkAccountsPortalHost("https://sincere-escargot-959.clerk.accounts.dev")).toBe(
+      "https://sincere-escargot-959.accounts.dev"
+    );
+    expect(
+      extractClerkAccountsPortalHost("http://sincere-escargot-959.clerk.accounts.dev")
+    ).toBeNull();
 
     const enforceCsp = buildCsp({
       isProduction: true,
@@ -77,6 +113,36 @@ describe("security-headers P2-07 CSP & Clerk host extraction", () => {
     });
     expect(devReportOnlyCsp).toContain("'unsafe-eval'");
     expect(devReportOnlyCsp).not.toContain("upgrade-insecure-requests");
+  });
+
+  it("defaults to report-only in dev and prod when CSP_MODE is unset and honors explicit CSP_MODE", () => {
+    vi.stubEnv("CSP_MODE", "");
+    const defaultProdHeaders = buildSecurityHeaders({
+      isProduction: true,
+      apiUrl: "https://api.agentic-hr.example",
+    });
+    expect(
+      defaultProdHeaders.find((h) => h.key === "Content-Security-Policy-Report-Only")
+    ).toBeDefined();
+    expect(defaultProdHeaders.find((h) => h.key === "Content-Security-Policy")).toBeUndefined();
+
+    const defaultDevHeaders = buildSecurityHeaders({
+      isProduction: false,
+      apiUrl: "http://localhost:8000",
+    });
+    expect(
+      defaultDevHeaders.find((h) => h.key === "Content-Security-Policy-Report-Only")
+    ).toBeDefined();
+
+    vi.stubEnv("CSP_MODE", "enforce");
+    const envEnforceHeaders = buildSecurityHeaders({
+      isProduction: true,
+      apiUrl: "https://api.agentic-hr.example",
+    });
+    expect(envEnforceHeaders.find((h) => h.key === "Content-Security-Policy")).toBeDefined();
+    expect(
+      envEnforceHeaders.find((h) => h.key === "Content-Security-Policy-Report-Only")
+    ).toBeUndefined();
   });
 
   it("selects report-only vs enforce header names and throws when mode=off in production", () => {

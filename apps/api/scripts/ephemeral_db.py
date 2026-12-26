@@ -250,7 +250,7 @@ async def ensure_cross_company_user_conn(
         user_id = await admin_conn.fetchval(
             """
             INSERT INTO public.users (email, clerk_user_id, name)
-            VALUES ($1, $2, 'Ubaid Cross-Company Candidate Two')
+            VALUES ($1, $2, 'Imran Cross-Company Candidate Two')
             ON CONFLICT (clerk_user_id) DO UPDATE SET email = EXCLUDED.email
             RETURNING id;
             """,

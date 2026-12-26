@@ -134,7 +134,7 @@ class SyntheticDataService:
         return [
             EmployeeRecord(
                 employee_id="EMP-001",
-                name="Ubaid Qureshi",
+                name="Amna Khan",
                 email=get_owner_email(),
                 department="Executive",
                 role="Owner & Managing Director",

@@ -6,9 +6,20 @@ Enforces a consistent asyncpg connection pipeline across all runtime queries and
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
 
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -63,28 +74,129 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 # Common alias for FastAPI dependency injection
 get_db = get_db_session
 
+_ALEMBIC_DIR = Path(__file__).resolve().parents[2] / "alembic"
+_migration_probe_engine: AsyncEngine | None = None
+_migration_probe_url: str | None = None
+_migration_probe_use_nullpool: bool | None = None
 
-async def check_db_health() -> dict[str, bool]:
+
+@lru_cache(maxsize=1)
+def get_expected_alembic_heads() -> tuple[str, ...]:
+    """Returns the code Alembic migration head revision(s), cached per process."""
+    alembic_cfg = AlembicConfig()
+    alembic_cfg.set_main_option("script_location", str(_ALEMBIC_DIR))
+    script_dir = ScriptDirectory.from_config(alembic_cfg)
+    return tuple(sorted(script_dir.get_heads()))
+
+
+def _get_migration_probe_engine() -> AsyncEngine | None:
     """
-    Verifies database connectivity and checks for pgvector extension presence.
-    Returns status dictionary: {'connected': bool, 'pgvector_enabled': bool}.
+    Returns a minimal read-only probe engine bound to MIGRATION_DATABASE_URL so readiness
+    probes can read public.alembic_version without relaxing agentic_hr_app's revoked grants.
+    Uses NullPool in ENVIRONMENT=='test' to avoid lingering connections across event loops.
     """
-    status_info = {"connected": False, "pgvector_enabled": False}
+    global _migration_probe_engine, _migration_probe_url, _migration_probe_use_nullpool
+    mig_url = settings.MIGRATION_DATABASE_URL
+    if not mig_url:
+        return None
+    use_nullpool = settings.ENVIRONMENT == "test"
+    if (
+        _migration_probe_engine is None
+        or _migration_probe_url != mig_url
+        or _migration_probe_use_nullpool != use_nullpool
+    ):
+        if use_nullpool:
+            _migration_probe_engine = create_async_engine(
+                mig_url,
+                echo=False,
+                future=True,
+                poolclass=NullPool,
+            )
+        else:
+            _migration_probe_engine = create_async_engine(
+                mig_url,
+                echo=False,
+                future=True,
+                pool_pre_ping=True,
+                pool_size=1,
+                max_overflow=1,
+            )
+        _migration_probe_url = mig_url
+        _migration_probe_use_nullpool = use_nullpool
+    return _migration_probe_engine
+
+
+async def close_migration_probe_engine() -> None:
+    """Disposes and clears the cached migration version probe engine."""
+    global _migration_probe_engine, _migration_probe_url, _migration_probe_use_nullpool
+    probe_engine = _migration_probe_engine
+    _migration_probe_engine = None
+    _migration_probe_url = None
+    _migration_probe_use_nullpool = None
+    if probe_engine is not None:
+        await probe_engine.dispose()
+
+
+async def check_db_health() -> dict[str, Any]:
+    """
+    Verifies database connectivity, pgvector extension presence, and Alembic head currency.
+    All queries are bounded within a 2.0s deadline. Logs exception class names only.
+    """
+    expected_heads = get_expected_alembic_heads()
+    connected = False
+    pgvector_enabled = False
+    migrations_current = False
+    current_heads: tuple[str, ...] = ()
 
     try:
         async with asyncio.timeout(2.0):
             async with engine.connect() as conn:
-                # 1. Connectivity check
+                # 1. Runtime connectivity check
                 await conn.execute(text("SELECT 1"))
-                status_info["connected"] = True
+                connected = True
 
                 # 2. pgvector extension check
                 result = await conn.execute(
                     text("SELECT 1 FROM pg_extension WHERE extname = 'vector';")
                 )
                 if result.scalar() is not None:
-                    status_info["pgvector_enabled"] = True
-    except Exception as exc:
-        logger.warning(f"Database health check failed: {exc}")
+                    pgvector_enabled = True
 
-    return status_info
+                # 3. Alembic version check via least-privilege migrator probe engine
+                probe_engine = _get_migration_probe_engine()
+                if probe_engine is not None:
+                    async with probe_engine.connect() as probe_conn:
+                        ver_rows = await probe_conn.execute(
+                            text("SELECT version_num FROM public.alembic_version;")
+                        )
+                        current_heads = tuple(sorted(str(r[0]) for r in ver_rows.fetchall()))
+                else:
+                    ver_rows = await conn.execute(
+                        text("SELECT version_num FROM public.alembic_version;")
+                    )
+                    current_heads = tuple(sorted(str(r[0]) for r in ver_rows.fetchall()))
+
+                if expected_heads and set(current_heads) == set(expected_heads):
+                    migrations_current = True
+    except TimeoutError:
+        logger.warning("Database health check timed out.")
+    except Exception as exc:
+        logger.warning("Database health check failed (%s).", type(exc).__name__)
+
+    if not connected:
+        status_code = "unavailable"
+    elif not pgvector_enabled:
+        status_code = "pgvector_missing"
+    elif not migrations_current:
+        status_code = "migrations_pending"
+    else:
+        status_code = "ok"
+
+    return {
+        "connected": connected,
+        "pgvector_enabled": pgvector_enabled,
+        "migrations_current": migrations_current,
+        "status": status_code,
+        "current_heads": current_heads,
+        "expected_heads": expected_heads,
+    }

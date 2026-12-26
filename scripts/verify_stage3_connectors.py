@@ -159,7 +159,7 @@ async def run_milestone_a_verification(mode: str) -> None:
         print("\n--- Step 1: Verifying Gmail Connector ---")
         idempotency_key = f"milestone-a-gmail-{uuid.uuid4().hex[:8]}"
         template_vars = {
-            "recipient_name": "Ubaid Qureshi",
+            "recipient_name": "Amna Khan",
             "integration_name": "Google Workspace Connector Suite",
             "sender_email": TEST_OWNER_EMAIL,
             "test_timestamp": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -443,7 +443,7 @@ def main() -> None:
         )
         print("=" * 80 + "\n")
         sys.exit(1)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"\n[FATAL ERROR] Verification failed: {exc}", file=sys.stderr)
         import traceback
 

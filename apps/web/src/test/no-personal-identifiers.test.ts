@@ -5,12 +5,13 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 // Dynamically construct forbidden literals so this test never triggers itself or repo greps.
+const FORBIDDEN_PERSONAL_NAME = ["ub", "aid"].join("");
 const FORBIDDEN_GMAIL = ["@", "gmail", ".com"].join("");
-const FORBIDDEN_TEST_PREFIX = ["agentic.hr.", "test.ubaid"].join("");
-const FORBIDDEN_PERSONAL_LOCAL = ["ubaid", "@"].join("");
+const FORBIDDEN_TEST_PREFIX = ["agentic.hr.test.", FORBIDDEN_PERSONAL_NAME].join("");
+const FORBIDDEN_PERSONAL_LOCAL = [FORBIDDEN_PERSONAL_NAME, "@"].join("");
 
 const FORBIDDEN_RE = new RegExp(
-  [FORBIDDEN_GMAIL, FORBIDDEN_TEST_PREFIX, FORBIDDEN_PERSONAL_LOCAL]
+  [FORBIDDEN_GMAIL, FORBIDDEN_TEST_PREFIX, FORBIDDEN_PERSONAL_LOCAL, FORBIDDEN_PERSONAL_NAME]
     .map((literal) => literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|"),
   "i"
@@ -22,7 +23,14 @@ const SKIP_DIRS = new Set([
   ".next-e2e",
   "test-results",
   "playwright-report",
+  "__pycache__",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".venv",
+  ".local_storage",
+  ".git",
 ]);
+const SKIP_FILES = new Set(["pnpm-lock.yaml", "uv.lock"]);
 const TEXT_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
@@ -33,6 +41,10 @@ const TEXT_EXTENSIONS = new Set([
   ".css",
   ".md",
   ".html",
+  ".py",
+  ".toml",
+  ".yml",
+  ".yaml",
 ]);
 
 function scanText(relPath: string, content: string): string[] {
@@ -54,21 +66,25 @@ function collectFiles(dir: string, out: string[]): void {
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       collectFiles(full, out);
-    } else if (entry.isFile() && TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+    } else if (
+      entry.isFile() &&
+      !SKIP_FILES.has(entry.name) &&
+      TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())
+    ) {
       out.push(full);
     }
   }
 }
 
-describe("P3-07: zero personal identifiers in apps/web and packages/contracts/src", () => {
-  it("finds zero personal email or test-account identifier leaks across web and contracts", () => {
+describe("P3-07 / P3-50: zero personal identifiers across apps, packages, scripts, and docs", () => {
+  it("finds zero personal email, name, or test-account identifier leaks across the repository", () => {
     const targets: string[] = [];
-    collectFiles(path.join(REPO_ROOT, "apps/web/src"), targets);
-    collectFiles(path.join(REPO_ROOT, "apps/web/e2e"), targets);
-    collectFiles(path.join(REPO_ROOT, "apps/web/scripts"), targets);
-    collectFiles(path.join(REPO_ROOT, "packages/contracts/src"), targets);
+    collectFiles(path.join(REPO_ROOT, "apps"), targets);
+    collectFiles(path.join(REPO_ROOT, "packages"), targets);
+    collectFiles(path.join(REPO_ROOT, "scripts"), targets);
+    collectFiles(path.join(REPO_ROOT, "docs"), targets);
 
-    expect(targets.length).toBeGreaterThan(40);
+    expect(targets.length).toBeGreaterThan(100);
 
     const violations: string[] = [];
     for (const filePath of targets) {
@@ -84,10 +100,13 @@ describe("P3-07: zero personal identifiers in apps/web and packages/contracts/sr
     const plantedGmail = `contact=alice${"@"}GMAIL.COM`;
     expect(scanText("synthetic/sample.ts", plantedGmail)).toHaveLength(1);
 
-    const plantedPrefix = `id='${["agentic.hr.", "test.ubaid.owner"].join("")}'`;
+    const plantedPrefix = `id='${["agentic.hr.test.", FORBIDDEN_PERSONAL_NAME, ".owner"].join("")}'`;
     expect(scanText("synthetic/sample.tsx", plantedPrefix)).toHaveLength(1);
 
-    const plantedLocal = `email='${["ubaid", "@", "acme.internal"].join("")}'`;
+    const plantedLocal = `email='${[FORBIDDEN_PERSONAL_NAME, "@", "acme.internal"].join("")}'`;
     expect(scanText("synthetic/fixture.ts", plantedLocal)).toHaveLength(1);
+
+    const plantedName = `name='${FORBIDDEN_PERSONAL_NAME.toUpperCase()} Owner'`;
+    expect(scanText("synthetic/fixture.json", plantedName)).toHaveLength(1);
   });
 });

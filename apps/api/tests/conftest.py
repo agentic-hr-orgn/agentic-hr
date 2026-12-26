@@ -132,8 +132,9 @@ def _teardown_ephemeral_database() -> None:
 
     _db_dropped = True
     try:
-        from app.db.session import engine
+        from app.db.session import close_migration_probe_engine, engine
 
+        asyncio.run(close_migration_probe_engine())
         asyncio.run(engine.dispose())
     except Exception as exc:
         logger.warning("Engine dispose before DB drop failed (%s).", type(exc).__name__)
@@ -220,6 +221,7 @@ async def isolated_outsider() -> AsyncGenerator[object, None]:
 async def cleanup_engine_connections() -> AsyncGenerator[None, None]:
     """Ensures pooled connections are cleaned up after each test."""
     yield
-    from app.db.session import engine
+    from app.db.session import close_migration_probe_engine, engine
 
+    await close_migration_probe_engine()
     await engine.dispose()

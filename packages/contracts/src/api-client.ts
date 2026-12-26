@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/health/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness probe
+         * @description Zero-dependency process liveness probe always returning HTTP 200.
+         */
+        get: operations["get_health_live_health_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness probe
+         * @description Concurrently checks Postgres connectivity, pgvector extension, Alembic head revision, and Redis PING (each bounded to 2.0s). Returns 200 only when all required checks pass.
+         */
+        get: operations["get_health_ready_health_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -13,9 +53,49 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns service status, database connectivity, pgvector presence, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
          */
         get: operations["get_health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness probe
+         * @description Zero-dependency process liveness probe always returning HTTP 200.
+         */
+        get: operations["get_health_live_api_health_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness probe
+         * @description Concurrently checks Postgres connectivity, pgvector extension, Alembic head revision, and Redis PING (each bounded to 2.0s). Returns 200 only when all required checks pass.
+         */
+        get: operations["get_health_ready_api_health_ready_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -33,9 +113,49 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns service status, database connectivity, pgvector presence, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
          */
         get: operations["get_health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness probe
+         * @description Zero-dependency process liveness probe always returning HTTP 200.
+         */
+        get: operations["get_health_live_api_v1_health_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness probe
+         * @description Concurrently checks Postgres connectivity, pgvector extension, Alembic head revision, and Redis PING (each bounded to 2.0s). Returns 200 only when all required checks pass.
+         */
+        get: operations["get_health_ready_api_v1_health_ready_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -53,7 +173,7 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns service status, database connectivity, pgvector presence, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
          */
         get: operations["get_health_api_v1_health_get"];
         put?: never;
@@ -96,7 +216,7 @@ export interface paths {
         };
         /**
          * Test Owner Access
-         * @description Test endpoint restricted strictly to organization Owners.
+         * @description Test endpoint restricted strictly to organization Owners (non-production only).
          */
         get: operations["test_owner_access_api_v1_auth_test_owner_get"];
         put?: never;
@@ -116,7 +236,7 @@ export interface paths {
         };
         /**
          * Test Manager Access
-         * @description Test endpoint accessible by Managers and Owners.
+         * @description Test endpoint accessible by Managers and Owners (non-production only).
          */
         get: operations["test_manager_access_api_v1_auth_test_manager_get"];
         put?: never;
@@ -136,7 +256,7 @@ export interface paths {
         };
         /**
          * Test Hr Head Access
-         * @description Test endpoint accessible by users with HR Head permission flag or Owner.
+         * @description Test endpoint accessible by HR Head permission flag or Owner (non-production only).
          */
         get: operations["test_hr_head_access_api_v1_auth_test_hr_head_get"];
         put?: never;
@@ -156,7 +276,7 @@ export interface paths {
         };
         /**
          * Test Payroll Admin Access
-         * @description Test endpoint accessible by users with Payroll Admin permission flag or Owner.
+         * @description Test endpoint accessible by Payroll Admin permission flag or Owner (non-production only).
          */
         get: operations["test_payroll_admin_access_api_v1_auth_test_payroll_admin_get"];
         put?: never;
@@ -3897,6 +4017,22 @@ export interface components {
             /** Records */
             records: components["schemas"]["AttendanceRecordResponse"][];
         };
+        /** DatabaseReadinessCheck */
+        DatabaseReadinessCheck: {
+            /** Ok */
+            ok: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Pgvector Enabled */
+            pgvector_enabled: boolean;
+            /** Migrations Current */
+            migrations_current: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable" | "pgvector_missing" | "migrations_pending";
+        };
         /** DatabaseStatus */
         DatabaseStatus: {
             /** Connected */
@@ -4487,11 +4623,12 @@ export interface components {
             /**
              * Status
              * @default healthy
+             * @enum {string}
              */
-            status: string;
+            status: "healthy" | "degraded";
             /**
              * Stage
-             * @default Stage 1: Platform Skeleton
+             * @default Stage 7 complete — Stage 8 next
              */
             stage: string;
             /** Environment */
@@ -4505,6 +4642,11 @@ export interface components {
             use_fake_integrations: boolean;
             /** Database Connected */
             database_connected: boolean;
+            /**
+             * Redis Connected
+             * @default true
+             */
+            redis_connected: boolean;
             database: components["schemas"]["DatabaseStatus"];
             models: components["schemas"]["ModelRoutingInfo"];
             /** Request Id */
@@ -5233,6 +5375,15 @@ export interface components {
              */
             confirm_zero_allowance: boolean;
         };
+        /** LivenessResponse */
+        LivenessResponse: {
+            /**
+             * Status
+             * @default alive
+             * @constant
+             */
+            status: "alive";
+        };
         /**
          * MarkAllReadResponse
          * @description Result of marking all visible notifications as read.
@@ -5889,6 +6040,42 @@ export interface components {
         ReadOnlyToggleRequest: {
             /** Is Read Only */
             is_read_only: boolean;
+        };
+        /** ReadinessChecks */
+        ReadinessChecks: {
+            database: components["schemas"]["DatabaseReadinessCheck"];
+            redis: components["schemas"]["RedisReadinessCheck"];
+        };
+        /** ReadinessNonProdDetail */
+        ReadinessNonProdDetail: {
+            /** Current Heads */
+            current_heads: string[];
+            /** Expected Heads */
+            expected_heads: string[];
+            /** Environment */
+            environment: string;
+        };
+        /** ReadinessResponse */
+        ReadinessResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "not_ready";
+            /** Ready */
+            ready: boolean;
+            checks: components["schemas"]["ReadinessChecks"];
+            detail?: components["schemas"]["ReadinessNonProdDetail"] | null;
+        };
+        /** RedisReadinessCheck */
+        RedisReadinessCheck: {
+            /** Ok */
+            ok: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
         };
         /**
          * RuleOutcome
@@ -6861,6 +7048,55 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_health_live_health_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivenessResponse"];
+                };
+            };
+        };
+    };
+    get_health_ready_health_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+        };
+    };
     get_health_health_get: {
         parameters: {
             query?: never;
@@ -6881,6 +7117,55 @@ export interface operations {
             };
         };
     };
+    get_health_live_api_health_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivenessResponse"];
+                };
+            };
+        };
+    };
+    get_health_ready_api_health_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+        };
+    };
     get_health_api_health_get: {
         parameters: {
             query?: never;
@@ -6897,6 +7182,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    get_health_live_api_v1_health_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivenessResponse"];
+                };
+            };
+        };
+    };
+    get_health_ready_api_v1_health_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
         };
