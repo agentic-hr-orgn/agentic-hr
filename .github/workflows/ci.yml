@@ -491,7 +491,7 @@ jobs:
           for img in agentic-hr-api:api agentic-hr-api:worker agentic-hr-api:migrate; do
             docker run --rm --entrypoint sh "${img}" -c 'test ! -e /app/.env && test ! -e /app/apps/api/.env && test ! -d /app/apps/api/tests && test ! -d /app/docs'
           done
-          docker run --rm --entrypoint sh agentic-hr-web:ci -c 'test -z "$(find /app -name "*.map" -o -name ".env" -o -name ".env.local")"'
+          docker run --rm --entrypoint sh agentic-hr-web:ci -c 'test -f /app/apps/web/server.js && test -z "$(find /app -name "*.map" -o -name ".env" -o -name ".env.local")"'
 
       - name: Smoke Test Migrate, Preflight & API Readiness Probe
         shell: bash

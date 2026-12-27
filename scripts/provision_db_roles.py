@@ -117,6 +117,19 @@ async def provision_roles(
             if not isinstance(ddl, str) or not ddl.startswith("ALTER ROLE "):
                 raise RuntimeError(f"Unexpected DDL returned for role '{role_name}'.")
             await conn.execute(ddl)
+
+        alembic_table_exists = await conn.fetchval(
+            """
+            SELECT 1
+            FROM pg_catalog.pg_tables
+            WHERE schemaname = 'public' AND tablename = 'alembic_version'
+            """
+        )
+        if alembic_table_exists:
+            await conn.execute(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.alembic_version "
+                "TO agentic_hr_migrator;"
+            )
     finally:
         await conn.close()
 

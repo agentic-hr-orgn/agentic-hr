@@ -171,3 +171,99 @@ async def test_04_preflight_catches_redis_and_storage_failures(
     res = await preflight_mod._check_object_storage(settings)
     assert res["ok"] is False
     assert "SECRET_STORE_PW" not in json.dumps(res)
+
+
+@pytest.mark.asyncio
+async def test_05_preflight_alembic_head_succeeds_as_agentic_hr_migrator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Proves `provision_roles()` grants `SELECT, INSERT, UPDATE, DELETE` on
+    `public.alembic_version` to `agentic_hr_migrator` (and NOTHING to `agentic_hr_app`),
+    allowing both `run_preflight()` and `check_db_health()` to succeed when
+    `MIGRATION_DATABASE_URL` connects strictly as `agentic_hr_migrator`.
+    """
+    import importlib
+
+    import asyncpg
+    from sqlalchemy.engine import make_url
+
+    from app.db.session import check_db_health, close_migration_probe_engine
+    from tests.isolation_harness import MIGRATION_DB_URL
+
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    provision_mod = importlib.import_module("scripts.provision_db_roles")
+    env_file_values = provision_mod._read_env_fallback(REPO_ROOT / ".env")
+
+    parsed_app = make_url(settings.DATABASE_URL)
+    app_pw = parsed_app.password or provision_mod._get_setting("DB_APP_PASSWORD", env_file_values)
+    assert app_pw, "App role password must be available for role provisioning test."
+
+    parsed_mig = make_url(settings.MIGRATION_DATABASE_URL or "")
+    migrator_pw = (
+        parsed_mig.password
+        if parsed_mig.username == "agentic_hr_migrator" and parsed_mig.password
+        else provision_mod._get_setting("DB_MIGRATOR_PASSWORD", env_file_values)
+    )
+    restore_migrator_pw = migrator_pw
+    if not migrator_pw:
+        migrator_pw = secrets.token_urlsafe(24)
+
+    await provision_mod.provision_roles(MIGRATION_DB_URL, app_pw, migrator_pw)
+    migrator_url = parsed_app.set(
+        username="agentic_hr_migrator", password=migrator_pw
+    ).render_as_string(hide_password=False)
+    assert make_url(migrator_url).username == "agentic_hr_migrator"
+
+    monkeypatch.setattr(settings, "MIGRATION_DATABASE_URL", migrator_url)
+    monkeypatch.setattr(settings, "FIELD_ENCRYPTION_KEY", _KEK_B64)
+    monkeypatch.setattr(settings, "FIELD_ENCRYPTION_KEY_ID", "test-preflight-migrator-v1")
+    monkeypatch.setattr(settings, "FIELD_ENCRYPTION_SECONDARY_KEYS", None)
+    monkeypatch.setattr(settings, "FIELD_ENCRYPTION_PREVIOUS_KEYS", None)
+
+    await close_migration_probe_engine()
+    try:
+        report = await preflight_mod.run_preflight()
+        assert report["ok"] is True, report
+        assert report["checks"]["alembic_head"]["ok"] is True
+
+        health = await check_db_health()
+        assert health["status"] == "ok"
+        assert health["migrations_current"] is True
+
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            mig_privs = {
+                str(r["privilege_type"])
+                for r in await conn.fetch(
+                    """
+                    SELECT privilege_type
+                    FROM information_schema.role_table_grants
+                    WHERE grantee = 'agentic_hr_migrator'
+                      AND table_schema = 'public'
+                      AND table_name = 'alembic_version';
+                    """
+                )
+            }
+            app_privs = {
+                str(r["privilege_type"])
+                for r in await conn.fetch(
+                    """
+                    SELECT privilege_type
+                    FROM information_schema.role_table_grants
+                    WHERE grantee = 'agentic_hr_app'
+                      AND table_schema = 'public'
+                      AND table_name = 'alembic_version';
+                    """
+                )
+            }
+        finally:
+            await conn.close()
+
+        assert mig_privs == {"SELECT", "INSERT", "UPDATE", "DELETE"}
+        assert app_privs == set()
+    finally:
+        await close_migration_probe_engine()
+        if restore_migrator_pw and restore_migrator_pw != migrator_pw:
+            await provision_mod.provision_roles(MIGRATION_DB_URL, app_pw, restore_migrator_pw)
