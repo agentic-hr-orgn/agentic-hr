@@ -160,7 +160,7 @@ def test_03_redact_for_langfuse_allowlist_and_never_raises() -> None:
     assert unsafe_allowlisted["route"] == REDACTED_VALUE
     assert unsafe_allowlisted["topic_tag"] == REDACTED_VALUE
     assert unsafe_allowlisted["status"] == REDACTED_VALUE
-    assert len(ALLOWLISTED_LANGFUSE_KEYS) == 23
+    assert len(ALLOWLISTED_LANGFUSE_KEYS) == 25
 
 
 @pytest.mark.asyncio

@@ -62,6 +62,8 @@ ALLOWLISTED_LANGFUSE_KEYS: frozenset[str] = frozenset(
         "retry_count",
         "search_mode",
         "vector_shortfall",
+        "fallback_used",
+        "primary_error_class",
     }
 )
 

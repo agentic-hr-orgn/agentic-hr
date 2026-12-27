@@ -51,6 +51,7 @@ _VALID_PROD_KWARGS: dict[str, object] = {
     "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
     "SECRET_KEY": "prod-secret-key-at-least-32-bytes-long-verified",
     "FIELD_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "FIELD_ENCRYPTION_KEY_ID": "prod-kek-v1",
     "RATE_LIMIT_FAIL_OPEN": False,
     "STORAGE_BACKEND": "s3",
     "STORAGE_BUCKET": "agentic-hr-prod-vault",

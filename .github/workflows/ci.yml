@@ -400,3 +400,143 @@ jobs:
       - name: Run Backend Tests in Random Order (Offline Hermetic)
         continue-on-error: true
         run: uv run --package agentic-hr-api pytest apps/api/tests/ -q --random-order --disable-socket --allow-hosts=127.0.0.1,localhost,::1
+
+  docker-build:
+    name: Production Container Builds & Smoke Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ephemeral-docker
+          POSTGRES_DB: agentic_hr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agentic_hr"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build API migrate target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: migrate
+          tags: agentic-hr-api:migrate
+          push: false
+          load: true
+
+      - name: Build API worker target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: worker
+          tags: agentic-hr-api:worker
+          push: false
+          load: true
+
+      - name: Build API api target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: api
+          tags: agentic-hr-api:api
+          push: false
+          load: true
+
+      - name: Build Web standalone image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          tags: agentic-hr-web:ci
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://localhost:8000
+          push: false
+          load: true
+
+      - name: Verify Non-Root UID and Absent Secrets/Tests/Source Maps
+        shell: bash
+        run: |
+          set -euo pipefail
+          for img in agentic-hr-api:migrate agentic-hr-api:worker agentic-hr-api:api agentic-hr-web:ci; do
+            uid="$(docker run --rm --entrypoint sh "${img}" -c 'id -u')"
+            echo "${img} uid=${uid}"
+            test "${uid}" -ne 0
+          done
+          for img in agentic-hr-api:api agentic-hr-api:worker agentic-hr-api:migrate; do
+            docker run --rm --entrypoint sh "${img}" -c 'test ! -e /app/.env && test ! -e /app/apps/api/.env && test ! -d /app/apps/api/tests && test ! -d /app/docs'
+          done
+          docker run --rm --entrypoint sh agentic-hr-web:ci -c 'test -z "$(find /app -name "*.map" -o -name ".env" -o -name ".env.local")"'
+
+      - name: Smoke Test Migrate, Preflight & API Readiness Probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          APP_PW="$(openssl rand -hex 24)"
+          MIG_PW="$(openssl rand -hex 24)"
+          echo "::add-mask::${SVC_PG_PW}"
+          echo "::add-mask::${APP_PW}"
+          echo "::add-mask::${MIG_PW}"
+          export PG_PW="${SVC_PG_PW}"
+          docker run --rm --network host \
+            -e ENVIRONMENT=test \
+            -e USE_FAKE_INTEGRATIONS=true \
+            -e DATABASE_URL="postgresql+asyncpg://postgres:${PG_PW}@127.0.0.1:5432/agentic_hr" \
+            -e MIGRATION_DATABASE_URL="postgresql+asyncpg://postgres:${PG_PW}@127.0.0.1:5432/agentic_hr" \
+            agentic-hr-api:migrate
+          docker run --rm --network host \
+            -e ENVIRONMENT=test \
+            -e PROVISION_ADMIN_URL="postgresql://postgres:${PG_PW}@127.0.0.1:5432/agentic_hr" \
+            -e DB_APP_PASSWORD="${APP_PW}" \
+            -e DB_MIGRATOR_PASSWORD="${MIG_PW}" \
+            agentic-hr-api:migrate python /app/scripts/provision_db_roles.py
+          CID="agentic-hr-api-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker logs "${CID}" || true; docker rm -f "${CID}" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "${CID}" --network host \
+            -e ENVIRONMENT=test \
+            -e USE_FAKE_INTEGRATIONS=true \
+            -e PREFLIGHT=true \
+            -e CLERK_ISSUER=https://clerk.ci.agentic-hr.local \
+            -e CLERK_JWKS_URL=https://clerk.ci.agentic-hr.local/.well-known/jwks.json \
+            -e DATABASE_URL="postgresql+asyncpg://agentic_hr_app:${APP_PW}@127.0.0.1:5432/agentic_hr" \
+            -e MIGRATION_DATABASE_URL="postgresql+asyncpg://agentic_hr_migrator:${MIG_PW}@127.0.0.1:5432/agentic_hr" \
+            -e REDIS_URL=redis://127.0.0.1:6379/0 \
+            -e FIELD_ENCRYPTION_KEY="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" \
+            -e FIELD_ENCRYPTION_KEY_ID="ci-docker-kek-v1" \
+            agentic-hr-api:api
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health/ready; then
+              echo ""
+              echo "API container /health/ready returned 200 OK"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "ERROR: API container failed /health/ready smoke check" >&2
+          exit 1

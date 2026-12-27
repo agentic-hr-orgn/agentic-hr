@@ -96,6 +96,20 @@ class Settings(BaseSettings):
     PRIVATE_MODEL_ID: str | None = None
     PRIVATE_MODEL_API_KEY: str | None = None
     PRIVATE_MODEL_ENDPOINT: str | None = None
+    # Secondary-provider failover trios & circuit breaker (P2-56 / ADR 018; PRIVATE & embeddings excluded)
+    CHEAP_FALLBACK_PROVIDER: str | None = None
+    CHEAP_FALLBACK_MODEL_ID: str | None = None
+    CHEAP_FALLBACK_API_KEY: str | None = None
+    STRONG_FALLBACK_PROVIDER: str | None = None
+    STRONG_FALLBACK_MODEL_ID: str | None = None
+    STRONG_FALLBACK_API_KEY: str | None = None
+    REASONING_FALLBACK_PROVIDER: str | None = None
+    REASONING_FALLBACK_MODEL_ID: str | None = None
+    REASONING_FALLBACK_API_KEY: str | None = None
+    MODEL_FALLBACK_DATA_PROCESSING_ACK: bool = False
+    MODEL_FALLBACK_MAX_RETRIES: int = Field(default=1, ge=0, le=3)
+    MODEL_PRIMARY_CIRCUIT_THRESHOLD: int = Field(default=5, ge=1, le=50)
+    MODEL_PRIMARY_CIRCUIT_COOLDOWN_SECONDS: float = Field(default=60.0, ge=1.0, le=600.0)
     MODEL_GATEWAY_TIMEOUT_SECONDS: float = 30.0
     MODEL_GATEWAY_MAX_RETRIES: int = 2
     MODEL_GATEWAY_RETRY_BASE_DELAY: float = 0.5
@@ -139,6 +153,7 @@ class Settings(BaseSettings):
     FIELD_ENCRYPTION_KEY: str | None = None
     FIELD_ENCRYPTION_KEY_ID: str = "dev-kek-v1"
     FIELD_ENCRYPTION_SECONDARY_KEYS: str | None = None
+    FIELD_ENCRYPTION_PREVIOUS_KEYS: str | None = None
 
     # Redis Rate Limiting (Stage 2 Phase 10)
     RATE_LIMIT_ENABLED: bool = True
@@ -213,6 +228,17 @@ class Settings(BaseSettings):
         "STORAGE_REGION",
         "STORAGE_ENDPOINT_URL",
         "STORAGE_KMS_KEY_ID",
+        "FIELD_ENCRYPTION_SECONDARY_KEYS",
+        "FIELD_ENCRYPTION_PREVIOUS_KEYS",
+        "CHEAP_FALLBACK_PROVIDER",
+        "CHEAP_FALLBACK_MODEL_ID",
+        "CHEAP_FALLBACK_API_KEY",
+        "STRONG_FALLBACK_PROVIDER",
+        "STRONG_FALLBACK_MODEL_ID",
+        "STRONG_FALLBACK_API_KEY",
+        "REASONING_FALLBACK_PROVIDER",
+        "REASONING_FALLBACK_MODEL_ID",
+        "REASONING_FALLBACK_API_KEY",
         mode="before",
     )
     @classmethod
@@ -298,6 +324,71 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _enforce_production_security_guards(self) -> "Settings":
         """Enforces strict fail-closed configuration guards outside non-production environments."""
+        from app.core.encryption import (
+            KeyConfigurationError,
+            KeyRegistry,
+            decode_and_validate_key,
+            parse_secondary_keys_json,
+            validate_key_id,
+        )
+
+        # P2-50: Validate FIELD_ENCRYPTION_PREVIOUS_KEYS alias & historical KEK syntax across all envs
+        sec_keys = self.FIELD_ENCRYPTION_SECONDARY_KEYS
+        prev_keys = self.FIELD_ENCRYPTION_PREVIOUS_KEYS
+        if sec_keys is not None and prev_keys is not None and sec_keys != prev_keys:
+            raise ValueError(
+                "FIELD_ENCRYPTION_SECONDARY_KEYS and FIELD_ENCRYPTION_PREVIOUS_KEYS cannot both be set with differing values."
+            )
+        if sec_keys is None and prev_keys is not None:
+            self.FIELD_ENCRYPTION_SECONDARY_KEYS = prev_keys
+
+        try:
+            validate_key_id(self.FIELD_ENCRYPTION_KEY_ID, setting_name="FIELD_ENCRYPTION_KEY_ID")
+            parsed_secondary = parse_secondary_keys_json(
+                self.FIELD_ENCRYPTION_SECONDARY_KEYS,
+                setting_name="FIELD_ENCRYPTION_SECONDARY_KEYS",
+            )
+            if parsed_secondary and self.FIELD_ENCRYPTION_KEY and self.FIELD_ENCRYPTION_KEY.strip():
+                KeyRegistry(
+                    active_key_id=self.FIELD_ENCRYPTION_KEY_ID,
+                    active_key_bytes=decode_and_validate_key(
+                        self.FIELD_ENCRYPTION_KEY, "FIELD_ENCRYPTION_KEY"
+                    ),
+                    historical_keys=parsed_secondary,
+                )
+        except KeyConfigurationError as exc:
+            raise ValueError(str(exc)) from exc
+
+        # P2-56: Validate optional per-tier fallback trios (all-3-or-none; distinct from primary)
+        any_fallback_configured = False
+        for tier in ("CHEAP", "STRONG", "REASONING"):
+            fb_provider = getattr(self, f"{tier}_FALLBACK_PROVIDER")
+            fb_model_id = getattr(self, f"{tier}_FALLBACK_MODEL_ID")
+            fb_api_key = getattr(self, f"{tier}_FALLBACK_API_KEY")
+            present = (fb_provider is not None, fb_model_id is not None, fb_api_key is not None)
+            if any(present) and not all(present):
+                raise ValueError(
+                    f"{tier}_FALLBACK_PROVIDER, {tier}_FALLBACK_MODEL_ID, and "
+                    f"{tier}_FALLBACK_API_KEY must all be set together or all omitted."
+                )
+            if all(present):
+                any_fallback_configured = True
+                prim_provider = getattr(self, f"{tier}_MODEL_PROVIDER")
+                prim_model_id = getattr(self, f"{tier}_MODEL_ID")
+                if not prim_provider and self.USE_FAKE_INTEGRATIONS:
+                    prim_provider = "fake"
+                if not prim_model_id and self.USE_FAKE_INTEGRATIONS:
+                    prim_model_id = f"fake-{tier.lower()}-model"
+                if (
+                    prim_provider
+                    and prim_model_id
+                    and str(fb_provider).strip().lower() == str(prim_provider).strip().lower()
+                    and str(fb_model_id).strip().lower() == str(prim_model_id).strip().lower()
+                ):
+                    raise ValueError(
+                        f"{tier} fallback route must differ from primary route by provider or model_id."
+                    )
+
         if self.STORAGE_BACKEND == "memory" and self.ENVIRONMENT != "test":
             raise ValueError(
                 "STORAGE_BACKEND='memory' is strictly restricted to ENVIRONMENT='test'."
@@ -445,6 +536,25 @@ class Settings(BaseSettings):
             if self.POLICY_PARSE_ISOLATION != "subprocess":
                 raise ValueError(
                     "POLICY_PARSE_ISOLATION must be 'subprocess' in staging/production environments."
+                )
+            if self.FIELD_ENCRYPTION_KEY_ID == "dev-kek-v1":
+                raise ValueError(
+                    "FIELD_ENCRYPTION_KEY_ID must not use default 'dev-kek-v1' in staging/production environments."
+                )
+            try:
+                KeyRegistry(
+                    active_key_id=self.FIELD_ENCRYPTION_KEY_ID,
+                    active_key_bytes=decode_and_validate_key(
+                        self.FIELD_ENCRYPTION_KEY, "FIELD_ENCRYPTION_KEY"
+                    ),
+                    historical_keys=parsed_secondary,
+                )
+            except KeyConfigurationError as exc:
+                raise ValueError(str(exc)) from exc
+            if any_fallback_configured and not self.MODEL_FALLBACK_DATA_PROCESSING_ACK:
+                raise ValueError(
+                    "MODEL_FALLBACK_DATA_PROCESSING_ACK=true is required in staging/production "
+                    "when any AI fallback tier is configured (ADR 018)."
                 )
             if self.AUTH_EMAIL_LINKING_ENABLED:
                 logging.getLogger("agentic_hr.config").warning(
