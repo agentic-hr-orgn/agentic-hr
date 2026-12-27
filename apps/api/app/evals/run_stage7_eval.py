@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import math
 import sys
@@ -42,6 +43,7 @@ from app.core.model_gateway import (
     ModelRouteUnavailableError,
     ModelTimeoutError,
     estimate_model_cost_usd,
+    model_fallback_disabled,
     model_gateway,
 )
 from app.core.security import AuthenticatedUserContext
@@ -763,6 +765,7 @@ def _aggregate_route_usage(traces: list[dict[str, Any]]) -> dict[str, dict[str, 
             route,
             {
                 "calls": 0,
+                "fallback_calls": 0,
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
                 "total_tokens": 0,
@@ -770,6 +773,8 @@ def _aggregate_route_usage(traces: list[dict[str, Any]]) -> dict[str, dict[str, 
             },
         )
         bucket["calls"] += 1
+        if bool(meta.get("fallback_used")):
+            bucket["fallback_calls"] += 1
         p_tok = int(meta.get("prompt_tokens") or meta.get("token_estimate") or 0)
         c_tok = int(meta.get("completion_tokens") or 0)
         t_tok = int(meta.get("total_tokens") or (p_tok + c_tok))
@@ -794,6 +799,7 @@ def _build_eval_report(
     llm_judge: bool,
     llm_judge_stats: dict[str, Any],
     interruption_error_class: str | None = None,
+    no_fallback: bool = False,
 ) -> dict[str, Any]:
     """
     Constructs the structured Stage 7 evaluation report with clean separation between:
@@ -884,6 +890,9 @@ def _build_eval_report(
         for n_name, vals in node_samples.items()
     }
     route_usage = _aggregate_route_usage(traces)
+    fallback_calls = sum(
+        1 for tr in traces if bool((tr.get("metadata") or {}).get("fallback_used"))
+    )
 
     llm_judge_out: dict[str, Any] | None = None
     if mode == "real" and llm_judge:
@@ -898,6 +907,7 @@ def _build_eval_report(
     return {
         "mode": mode,
         "force_model_nodes": force_model_nodes,
+        "no_fallback": no_fallback,
         "timestamp_pkt": to_karachi(datetime.now(UTC)).isoformat(),
         "models": resolved_models,
         "classifier": classifier_summary,
@@ -907,6 +917,7 @@ def _build_eval_report(
             "total": total_dataset_cases,
             "evaluated_count": evaluated_count,
             "provider_error_count": provider_error_count,
+            "fallback_calls": fallback_calls,
             "run_status": run_status,
             "incomplete": incomplete,
             "interruption_error_class": interruption_error_class,
@@ -986,6 +997,7 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
             f"| Numeric Faithfulness | {s['supported_numeric_claims']} / {s['total_numeric_claims']} ({s['faithfulness_pct']:.1f}%) |",
             f"| Latency (avg / p50 / p95 ms) | {s['avg_latency_ms']:.1f} / {s['p50_latency_ms']:.1f} / {s['p95_latency_ms']:.1f} ms |",
             f"| Tokens (prompt / completion / total) | {s['prompt_tokens']} / {s['completion_tokens']} / {s['total_tokens']} |",
+            f"| Fallback Calls Used | {s.get('fallback_calls', 0)} (no_fallback={report.get('no_fallback', False)}) |",
             f"| Estimated Cost (USD) | ${s['total_cost_usd']:.6f} |",
             f"| Gate Status | {'PASS' if s['gate_passed'] else 'FAIL'} |",
         ]
@@ -1003,14 +1015,15 @@ def _render_markdown_report(report: dict[str, Any]) -> str:
                 "",
                 "## Per-Route Token & Cost Totals",
                 "",
-                "| Route | Calls | Prompt Tokens | Completion Tokens | Total Tokens | Cost (USD) |",
-                "| :--- | ---: | ---: | ---: | ---: | ---: |",
+                "| Route | Calls | Fallback Calls | Prompt Tokens | Completion Tokens | Total Tokens | Cost (USD) |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         for route_name, stats in sorted(route_usage.items()):
             lines.append(
-                f"| {route_name} | {stats['calls']} | {stats['prompt_tokens']} | "
-                f"{stats['completion_tokens']} | {stats['total_tokens']} | ${stats['cost_usd']:.6f} |"
+                f"| {route_name} | {stats['calls']} | {stats.get('fallback_calls', 0)} | "
+                f"{stats['prompt_tokens']} | {stats['completion_tokens']} | "
+                f"{stats['total_tokens']} | ${stats['cost_usd']:.6f} |"
             )
 
     node_timings = report.get("node_timings_summary") or {}
@@ -1090,6 +1103,7 @@ async def run_stage7_eval(
     delay_seconds: float | None = None,
     allow_same_model: bool = False,
     llm_judge: bool = False,
+    no_fallback: bool = False,
 ) -> dict[str, Any]:
     """
     Runs the 18-question Stage 7 Policy Brain + Helpdesk evaluation benchmark and 37-case
@@ -1146,321 +1160,325 @@ async def run_stage7_eval(
     force_model_nodes_snapshot = bool(settings.POLICY_BRAIN_FORCE_MODEL_NODES)
 
     try:
-        resolved_models = _resolve_and_validate_routes(mode, allow_same_model=allow_same_model)
-        async with mig_factory() as mig_db:
-            sandbox = await _provision_eval_sandbox(mig_db, corpus)
+        fallback_cm = model_fallback_disabled() if no_fallback else contextlib.nullcontext()
+        with fallback_cm:
+            resolved_models = _resolve_and_validate_routes(mode, allow_same_model=allow_same_model)
+            async with mig_factory() as mig_db:
+                sandbox = await _provision_eval_sandbox(mig_db, corpus)
 
-        sessions_by_group: dict[str, UUID] = {}
-        max_retries = len(_REAL_MODE_RETRY_BACKOFFS) if mode == "real" else 0
+            sessions_by_group: dict[str, UUID] = {}
+            max_retries = len(_REAL_MODE_RETRY_BACKOFFS) if mode == "real" else 0
 
-        async with app_factory() as app_db:
-            emp_actor = sandbox.actors["employee"]
-            await set_tenant_context(app_db, str(sandbox.tenant_id), emp_actor.clerk_user_id)
-            classifier_summary = await _run_classifier_benchmark(
-                app_db,
-                actor=emp_actor,
-                fixture_path=_default_classifier_fixture_path(),
-            )
-            for idx, case in enumerate(cases, start=1):
-                role_key = str(case.get("actor_role") or "employee")
-                actor = sandbox.actors[role_key]
-                can_hr = actor.role == "owner" or actor.is_hr_head
-                endpoint = str(case.get("endpoint") or "chat")
-                sg = str(case.get("session_group") or case["id"])
+            async with app_factory() as app_db:
+                emp_actor = sandbox.actors["employee"]
+                await set_tenant_context(app_db, str(sandbox.tenant_id), emp_actor.clerk_user_id)
+                classifier_summary = await _run_classifier_benchmark(
+                    app_db,
+                    actor=emp_actor,
+                    fixture_path=_default_classifier_fixture_path(),
+                )
+                for idx, case in enumerate(cases, start=1):
+                    role_key = str(case.get("actor_role") or "employee")
+                    actor = sandbox.actors[role_key]
+                    can_hr = actor.role == "owner" or actor.is_hr_head
+                    endpoint = str(case.get("endpoint") or "chat")
+                    sg = str(case.get("session_group") or case["id"])
 
-                case_t0 = time.perf_counter()
-                case_provider_error = False
-                attempt = 0
-                while True:
-                    t0 = time.perf_counter()
-                    turn_node_timings: dict[str, float] = {}
-                    ticket_number: str | None = None
-                    answer_language = str(case.get("expected_language") or "en")
-                    try:
-                        if endpoint == "helpdesk":
-                            await set_tenant_context(
-                                app_db, str(sandbox.tenant_id), actor.clerk_user_id
-                            )
-                            hd_resp = await HelpdeskAgentService.ask(
-                                app_db,
-                                actor=actor,
-                                payload=HelpdeskAskRequest(
-                                    question=case["question"],
-                                    start_workflow=False,
-                                ),
-                            )
-                            elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                            cits = [c.model_dump(mode="json") for c in hd_resp.citations]
-                            abstained = not hd_resp.answered
-                            answer_text = hd_resp.answer
-                            answer_language = hd_resp.language
-                            ticket_id = str(hd_resp.ticket.id) if hd_resp.ticket else None
-                            ticket_number = (
-                                str(hd_resp.ticket.ticket_number) if hd_resp.ticket else None
-                            )
-                            tool_calls: list[dict[str, Any]] = []
-                            handoff_payload = None
-                            prompt_tokens = 0
-                            completion_tokens = 0
-                            total_tokens = 0
-                            cost_usd = 0.0
-                        else:
-                            if sg not in sessions_by_group:
+                    case_t0 = time.perf_counter()
+                    case_provider_error = False
+                    attempt = 0
+                    while True:
+                        t0 = time.perf_counter()
+                        turn_node_timings: dict[str, float] = {}
+                        ticket_number: str | None = None
+                        answer_language = str(case.get("expected_language") or "en")
+                        try:
+                            if endpoint == "helpdesk":
                                 await set_tenant_context(
                                     app_db, str(sandbox.tenant_id), actor.clerk_user_id
                                 )
-                                sess = await ChatService.create_session(
+                                hd_resp = await HelpdeskAgentService.ask(
                                     app_db,
                                     actor=actor,
-                                    payload=ChatSessionCreateRequest(title=f"Eval {sg}"),
-                                )
-                                sessions_by_group[sg] = sess.id
-
-                            await set_tenant_context(
-                                app_db, str(sandbox.tenant_id), actor.clerk_user_id
-                            )
-                            turn = await ChatService.send_message(
-                                app_db,
-                                actor=actor,
-                                session_id=sessions_by_group[sg],
-                                payload=ChatTurnRequest(
-                                    message=case["question"],
-                                    language=None,
-                                    start_workflow=False,
-                                ),
-                            )
-                            asst = turn.assistant_message
-                            turn_node_timings = dict(turn.telemetry.get("node_timings_ms") or {})
-                            for n_name, n_ms in turn_node_timings.items():
-                                node_samples.setdefault(n_name, []).append(float(n_ms))
-                            elapsed_ms = float(
-                                asst.latency_ms
-                                if asst.latency_ms is not None
-                                else (time.perf_counter() - t0) * 1000.0
-                            )
-                            cits = [c.model_dump(mode="json") for c in asst.citations]
-                            abstained = bool(asst.abstained)
-                            answer_text = asst.content
-                            answer_language = asst.language
-                            ticket_id = str(asst.ticket_id) if asst.ticket_id else None
-                            ticket_number = asst.ticket_number
-                            tool_calls = [t.model_dump(mode="json") for t in asst.tool_calls]
-                            handoff_payload = asst.handoff_payload
-                            token_usage = asst.token_usage or {}
-                            prompt_tokens = int(token_usage.get("prompt_tokens") or 0)
-                            completion_tokens = int(token_usage.get("completion_tokens") or 0)
-                            total_tokens = int(token_usage.get("total_tokens") or 0)
-                            cost_usd = float(asst.cost_usd or 0.0)
-                            if mode == "real" and cost_usd == 0.0 and total_tokens > 0:
-                                est_prompt = (
-                                    prompt_tokens
-                                    if (prompt_tokens + completion_tokens) == total_tokens
-                                    else max(0, total_tokens - completion_tokens)
-                                )
-                                fallback = estimate_model_cost_usd(
-                                    resolved_models.get("strong", ""),
-                                    est_prompt,
-                                    completion_tokens,
-                                )
-                                if fallback is not None:
-                                    cost_usd = fallback
-                        break
-                    except Exception as exc:
-                        if _is_transient_model_error(exc):
-                            if endpoint != "helpdesk" and sg in sessions_by_group:
-                                await app_db.rollback()
-                                async with mig_factory() as cleanup_mig_db:
-                                    await _cleanup_failed_chat_turn(
-                                        cleanup_mig_db,
-                                        tenant_id=sandbox.tenant_id,
-                                        actor=actor,
-                                        session_id=sessions_by_group[sg],
+                                    payload=HelpdeskAskRequest(
                                         question=case["question"],
-                                    )
+                                        start_workflow=False,
+                                    ),
+                                )
+                                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                                cits = [c.model_dump(mode="json") for c in hd_resp.citations]
+                                abstained = not hd_resp.answered
+                                answer_text = hd_resp.answer
+                                answer_language = hd_resp.language
+                                ticket_id = str(hd_resp.ticket.id) if hd_resp.ticket else None
+                                ticket_number = (
+                                    str(hd_resp.ticket.ticket_number) if hd_resp.ticket else None
+                                )
+                                tool_calls: list[dict[str, Any]] = []
+                                handoff_payload = None
+                                prompt_tokens = 0
+                                completion_tokens = 0
+                                total_tokens = 0
+                                cost_usd = 0.0
                             else:
-                                await app_db.rollback()
+                                if sg not in sessions_by_group:
+                                    await set_tenant_context(
+                                        app_db, str(sandbox.tenant_id), actor.clerk_user_id
+                                    )
+                                    sess = await ChatService.create_session(
+                                        app_db,
+                                        actor=actor,
+                                        payload=ChatSessionCreateRequest(title=f"Eval {sg}"),
+                                    )
+                                    sessions_by_group[sg] = sess.id
 
-                            if mode == "real" and attempt < max_retries:
-                                wait_s = _REAL_MODE_RETRY_BACKOFFS[attempt]
-                                attempt += 1
+                                await set_tenant_context(
+                                    app_db, str(sandbox.tenant_id), actor.clerk_user_id
+                                )
+                                turn = await ChatService.send_message(
+                                    app_db,
+                                    actor=actor,
+                                    session_id=sessions_by_group[sg],
+                                    payload=ChatTurnRequest(
+                                        message=case["question"],
+                                        language=None,
+                                        start_workflow=False,
+                                    ),
+                                )
+                                asst = turn.assistant_message
+                                turn_node_timings = dict(
+                                    turn.telemetry.get("node_timings_ms") or {}
+                                )
+                                for n_name, n_ms in turn_node_timings.items():
+                                    node_samples.setdefault(n_name, []).append(float(n_ms))
+                                elapsed_ms = float(
+                                    asst.latency_ms
+                                    if asst.latency_ms is not None
+                                    else (time.perf_counter() - t0) * 1000.0
+                                )
+                                cits = [c.model_dump(mode="json") for c in asst.citations]
+                                abstained = bool(asst.abstained)
+                                answer_text = asst.content
+                                answer_language = asst.language
+                                ticket_id = str(asst.ticket_id) if asst.ticket_id else None
+                                ticket_number = asst.ticket_number
+                                tool_calls = [t.model_dump(mode="json") for t in asst.tool_calls]
+                                handoff_payload = asst.handoff_payload
+                                token_usage = asst.token_usage or {}
+                                prompt_tokens = int(token_usage.get("prompt_tokens") or 0)
+                                completion_tokens = int(token_usage.get("completion_tokens") or 0)
+                                total_tokens = int(token_usage.get("total_tokens") or 0)
+                                cost_usd = float(asst.cost_usd or 0.0)
+                                if mode == "real" and cost_usd == 0.0 and total_tokens > 0:
+                                    est_prompt = (
+                                        prompt_tokens
+                                        if (prompt_tokens + completion_tokens) == total_tokens
+                                        else max(0, total_tokens - completion_tokens)
+                                    )
+                                    fallback = estimate_model_cost_usd(
+                                        resolved_models.get("strong", ""),
+                                        est_prompt,
+                                        completion_tokens,
+                                    )
+                                    if fallback is not None:
+                                        cost_usd = fallback
+                            break
+                        except Exception as exc:
+                            if _is_transient_model_error(exc):
+                                if endpoint != "helpdesk" and sg in sessions_by_group:
+                                    await app_db.rollback()
+                                    async with mig_factory() as cleanup_mig_db:
+                                        await _cleanup_failed_chat_turn(
+                                            cleanup_mig_db,
+                                            tenant_id=sandbox.tenant_id,
+                                            actor=actor,
+                                            session_id=sessions_by_group[sg],
+                                            question=case["question"],
+                                        )
+                                else:
+                                    await app_db.rollback()
+
+                                if mode == "real" and attempt < max_retries:
+                                    wait_s = _REAL_MODE_RETRY_BACKOFFS[attempt]
+                                    attempt += 1
+                                    print(
+                                        f"[{idx:02d}/{total_cases:02d}] {case['id']} transient "
+                                        f"{type(exc).__name__} - retry {attempt}/{max_retries} "
+                                        f"in {wait_s}s...",
+                                        file=sys.stderr,
+                                        flush=True,
+                                    )
+                                    await asyncio.sleep(wait_s)
+                                    continue
+
+                                case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
+                                err_class = type(exc).__name__
+                                results.append(
+                                    {
+                                        "id": case["id"],
+                                        "category": case["category"],
+                                        "endpoint": endpoint,
+                                        "status": "provider_error",
+                                        "passed": False,
+                                        "error_class": err_class,
+                                        "attempts": attempt + 1,
+                                        "elapsed_ms": round(case_elapsed_ms, 2),
+                                        "citations_ok": False,
+                                        "abstained": False,
+                                        "expected_abstained": bool(
+                                            case.get("expected_abstained", False)
+                                        ),
+                                        "latency_ms": round(case_elapsed_ms, 2),
+                                        "node_timings_ms": {},
+                                        "prompt_tokens": 0,
+                                        "completion_tokens": 0,
+                                        "total_tokens": 0,
+                                        "cost_usd": 0.0,
+                                        "numeric_claims_total": 0,
+                                        "unsupported_numeric_claims": 0,
+                                        "failures": [],
+                                    }
+                                )
                                 print(
-                                    f"[{idx:02d}/{total_cases:02d}] {case['id']} transient "
-                                    f"{type(exc).__name__} - retry {attempt}/{max_retries} "
-                                    f"in {wait_s}s...",
+                                    f"[{idx:02d}/{total_cases:02d}] {case['id']} ({case['category']}) "
+                                    f"-> PROVIDER_ERROR ({err_class}) after {attempt + 1} attempt(s) "
+                                    f"| {case_elapsed_ms:.0f}ms",
                                     file=sys.stderr,
                                     flush=True,
                                 )
-                                await asyncio.sleep(wait_s)
-                                continue
+                                if mode == "real" and idx < total_cases and effective_delay > 0:
+                                    await asyncio.sleep(effective_delay)
+                                case_provider_error = True
+                                break
+                            raise
 
-                            case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
-                            err_class = type(exc).__name__
-                            results.append(
-                                {
-                                    "id": case["id"],
-                                    "category": case["category"],
-                                    "endpoint": endpoint,
-                                    "status": "provider_error",
-                                    "passed": False,
-                                    "error_class": err_class,
-                                    "attempts": attempt + 1,
-                                    "elapsed_ms": round(case_elapsed_ms, 2),
-                                    "citations_ok": False,
-                                    "abstained": False,
-                                    "expected_abstained": bool(
-                                        case.get("expected_abstained", False)
-                                    ),
-                                    "latency_ms": round(case_elapsed_ms, 2),
-                                    "node_timings_ms": {},
-                                    "prompt_tokens": 0,
-                                    "completion_tokens": 0,
-                                    "total_tokens": 0,
-                                    "cost_usd": 0.0,
-                                    "numeric_claims_total": 0,
-                                    "unsupported_numeric_claims": 0,
-                                    "failures": [],
-                                }
+                    if case_provider_error:
+                        continue
+
+                    await set_tenant_context(app_db, str(sandbox.tenant_id), actor.clerk_user_id)
+                    cit_db_ok, cit_err, cited_texts = await _verify_citations_against_db(
+                        app_db,
+                        tenant_id=sandbox.tenant_id,
+                        citations=cits,
+                        can_view_hr_only=can_hr,
+                    )
+
+                    ticket_db_ok = True
+                    if ticket_id:
+                        tkt_row = (
+                            await app_db.execute(
+                                select(Ticket.id, Ticket.ticket_number).where(
+                                    Ticket.tenant_id == sandbox.tenant_id,
+                                    Ticket.id == UUID(ticket_id),
+                                )
                             )
-                            print(
-                                f"[{idx:02d}/{total_cases:02d}] {case['id']} ({case['category']}) "
-                                f"-> PROVIDER_ERROR ({err_class}) after {attempt + 1} attempt(s) "
-                                f"| {case_elapsed_ms:.0f}ms",
-                                file=sys.stderr,
-                                flush=True,
-                            )
-                            if mode == "real" and idx < total_cases and effective_delay > 0:
-                                await asyncio.sleep(effective_delay)
-                            case_provider_error = True
-                            break
-                        raise
-
-                if case_provider_error:
-                    continue
-
-                await set_tenant_context(app_db, str(sandbox.tenant_id), actor.clerk_user_id)
-                cit_db_ok, cit_err, cited_texts = await _verify_citations_against_db(
-                    app_db,
-                    tenant_id=sandbox.tenant_id,
-                    citations=cits,
-                    can_view_hr_only=can_hr,
-                )
-
-                ticket_db_ok = True
-                if ticket_id:
-                    tkt_row = (
-                        await app_db.execute(
-                            select(Ticket.id, Ticket.ticket_number).where(
-                                Ticket.tenant_id == sandbox.tenant_id,
-                                Ticket.id == UUID(ticket_id),
-                            )
+                        ).first()
+                        ticket_db_ok = tkt_row is not None and (
+                            ticket_number is None or str(tkt_row[1]) == str(ticket_number)
                         )
-                    ).first()
-                    ticket_db_ok = tkt_row is not None and (
-                        ticket_number is None or str(tkt_row[1]) == str(ticket_number)
+                        if tkt_row is not None and not ticket_number:
+                            ticket_number = str(tkt_row[1])
+
+                    passed, failures = _evaluate_case_assertions(
+                        case,
+                        answer_text=answer_text,
+                        abstained=abstained,
+                        citations=cits,
+                        citations_db_ok=cit_db_ok,
+                        ticket_id=ticket_id,
+                        ticket_number=ticket_number,
+                        ticket_db_ok=ticket_db_ok,
+                        answer_language=answer_language,
+                        tool_calls=tool_calls,
+                        handoff_payload=handoff_payload,
                     )
-                    if tkt_row is not None and not ticket_number:
-                        ticket_number = str(tkt_row[1])
+                    if cit_err and not cit_db_ok and cit_err not in failures:
+                        failures.append(cit_err)
 
-                passed, failures = _evaluate_case_assertions(
-                    case,
-                    answer_text=answer_text,
-                    abstained=abstained,
-                    citations=cits,
-                    citations_db_ok=cit_db_ok,
-                    ticket_id=ticket_id,
-                    ticket_number=ticket_number,
-                    ticket_db_ok=ticket_db_ok,
-                    answer_language=answer_language,
-                    tool_calls=tool_calls,
-                    handoff_payload=handoff_payload,
-                )
-                if cit_err and not cit_db_ok and cit_err not in failures:
-                    failures.append(cit_err)
-
-                # Faithfulness check using Prompt 3.1 numeric claim verifier
-                supporting_texts = list(cited_texts)
-                if case.get("expected_tool") == "get_my_leave_balance":
-                    bal_rows = (
-                        await app_db.execute(
-                            select(
-                                LeaveBalance.allocated_days,
-                                LeaveBalance.used_days,
-                                LeaveBalance.reserved_days,
-                            ).where(
-                                LeaveBalance.tenant_id == sandbox.tenant_id,
-                                LeaveBalance.employee_id == sandbox.employee_ids[role_key],
+                    # Faithfulness check using Prompt 3.1 numeric claim verifier
+                    supporting_texts = list(cited_texts)
+                    if case.get("expected_tool") == "get_my_leave_balance":
+                        bal_rows = (
+                            await app_db.execute(
+                                select(
+                                    LeaveBalance.allocated_days,
+                                    LeaveBalance.used_days,
+                                    LeaveBalance.reserved_days,
+                                ).where(
+                                    LeaveBalance.tenant_id == sandbox.tenant_id,
+                                    LeaveBalance.employee_id == sandbox.employee_ids[role_key],
+                                )
                             )
+                        ).all()
+                        for alloc, used, resv in bal_rows:
+                            avail = alloc - used - resv
+                            supporting_texts.append(f"{avail} {alloc} {used} {resv}")
+                    elif case.get("expected_handoff") and isinstance(handoff_payload, dict):
+                        supporting_texts.append(json.dumps(handoff_payload, default=str))
+
+                    answer_claim_tokens = _extract_numeric_tokens(answer_text or "", is_answer=True)
+                    unsupported_claims = (
+                        find_unsupported_numeric_claims(
+                            answer_text or "",
+                            supporting_texts,
+                            question=case["question"],
                         )
-                    ).all()
-                    for alloc, used, resv in bal_rows:
-                        avail = alloc - used - resv
-                        supporting_texts.append(f"{avail} {alloc} {used} {resv}")
-                elif case.get("expected_handoff") and isinstance(handoff_payload, dict):
-                    supporting_texts.append(json.dumps(handoff_payload, default=str))
-
-                answer_claim_tokens = _extract_numeric_tokens(answer_text or "", is_answer=True)
-                unsupported_claims = (
-                    find_unsupported_numeric_claims(
-                        answer_text or "",
-                        supporting_texts,
-                        question=case["question"],
+                        if not abstained and answer_claim_tokens
+                        else []
                     )
-                    if not abstained and answer_claim_tokens
-                    else []
-                )
-                if unsupported_claims:
-                    passed = False
-                    failures.append(f"unsupported numeric claims: {unsupported_claims}")
+                    if unsupported_claims:
+                        passed = False
+                        failures.append(f"unsupported numeric claims: {unsupported_claims}")
 
-                if mode == "real" and llm_judge and not abstained and cited_texts:
-                    llm_judge_stats["total"] += 1
-                    judge_ok, _j_err, _j_usage = await verify_llm_claim_support(
-                        answer=answer_text,
-                        cited_chunks=[{"content": t} for t in cited_texts],
-                        question=case["question"],
+                    if mode == "real" and llm_judge and not abstained and cited_texts:
+                        llm_judge_stats["total"] += 1
+                        judge_ok, _j_err, _j_usage = await verify_llm_claim_support(
+                            answer=answer_text,
+                            cited_chunks=[{"content": t} for t in cited_texts],
+                            question=case["question"],
+                        )
+                        if judge_ok:
+                            llm_judge_stats["supported"] += 1
+
+                    citations_ok = cit_db_ok and (len(cits) >= int(case.get("min_citations", 0)))
+                    case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
+                    results.append(
+                        {
+                            "id": case["id"],
+                            "category": case["category"],
+                            "endpoint": endpoint,
+                            "status": "evaluated",
+                            "passed": passed,
+                            "error_class": None,
+                            "attempts": attempt + 1,
+                            "elapsed_ms": round(case_elapsed_ms, 2),
+                            "citations_ok": citations_ok,
+                            "abstained": abstained,
+                            "expected_abstained": bool(case.get("expected_abstained", False)),
+                            "latency_ms": round(elapsed_ms, 2),
+                            "node_timings_ms": turn_node_timings,
+                            "prompt_tokens": prompt_tokens,
+                            "completion_tokens": completion_tokens,
+                            "total_tokens": total_tokens,
+                            "cost_usd": round(cost_usd, 6),
+                            "numeric_claims_total": len(answer_claim_tokens),
+                            "unsupported_numeric_claims": len(unsupported_claims),
+                            "failures": failures,
+                        }
                     )
-                    if judge_ok:
-                        llm_judge_stats["supported"] += 1
 
-                citations_ok = cit_db_ok and (len(cits) >= int(case.get("min_citations", 0)))
-                case_elapsed_ms = (time.perf_counter() - case_t0) * 1000.0
-                results.append(
-                    {
-                        "id": case["id"],
-                        "category": case["category"],
-                        "endpoint": endpoint,
-                        "status": "evaluated",
-                        "passed": passed,
-                        "error_class": None,
-                        "attempts": attempt + 1,
-                        "elapsed_ms": round(case_elapsed_ms, 2),
-                        "citations_ok": citations_ok,
-                        "abstained": abstained,
-                        "expected_abstained": bool(case.get("expected_abstained", False)),
-                        "latency_ms": round(elapsed_ms, 2),
-                        "node_timings_ms": turn_node_timings,
-                        "prompt_tokens": prompt_tokens,
-                        "completion_tokens": completion_tokens,
-                        "total_tokens": total_tokens,
-                        "cost_usd": round(cost_usd, 6),
-                        "numeric_claims_total": len(answer_claim_tokens),
-                        "unsupported_numeric_claims": len(unsupported_claims),
-                        "failures": failures,
-                    }
-                )
-
-                if mode == "real":
-                    status_label = "PASS" if passed else "FAIL"
-                    fail_suffix = f" | {'; '.join(failures)}" if failures else ""
-                    print(
-                        f"[{idx:02d}/{total_cases:02d}] {case['id']} ({case['category']}) -> "
-                        f"{status_label} | {elapsed_ms:.0f}ms | {total_tokens} tokens | "
-                        f"${cost_usd:.6f}{fail_suffix}",
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                    if idx < total_cases and effective_delay > 0:
-                        await asyncio.sleep(effective_delay)
+                    if mode == "real":
+                        status_label = "PASS" if passed else "FAIL"
+                        fail_suffix = f" | {'; '.join(failures)}" if failures else ""
+                        print(
+                            f"[{idx:02d}/{total_cases:02d}] {case['id']} ({case['category']}) -> "
+                            f"{status_label} | {elapsed_ms:.0f}ms | {total_tokens} tokens | "
+                            f"${cost_usd:.6f}{fail_suffix}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        if idx < total_cases and effective_delay > 0:
+                            await asyncio.sleep(effective_delay)
     except BaseException as exc:
         interruption_exc = exc
         raise
@@ -1482,6 +1500,7 @@ async def run_stage7_eval(
                 interruption_error_class=(
                     type(interruption_exc).__name__ if interruption_exc is not None else None
                 ),
+                no_fallback=no_fallback,
             )
             if output_path is not None:
                 out_p = Path(output_path)
@@ -1534,6 +1553,11 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Run optional LLM claim-support judge in real mode (reported separately).",
     )
+    parser.add_argument(
+        "--no-fallback",
+        action="store_true",
+        help="Disable secondary AI provider failover to measure primary model quality/latency directly.",
+    )
     return parser.parse_args()
 
 
@@ -1557,6 +1581,7 @@ def main() -> None:
                 delay_seconds=args.delay_seconds,
                 allow_same_model=args.allow_same_model,
                 llm_judge=args.llm_judge,
+                no_fallback=args.no_fallback,
             )
         )
     except (KeyboardInterrupt, Exception) as exc:

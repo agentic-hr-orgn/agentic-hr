@@ -116,7 +116,7 @@ jobs:
       - name: Run Real-Model Stage 7 Evaluation Gate
         run: |
           cd apps/api
-          uv run python -m app.evals.run_stage7_eval --mode real --output ../../eval-real.md
+          uv run python -m app.evals.run_stage7_eval --mode real --no-fallback --output ../../eval-real.md
 
       - name: Upload Nightly Real Eval Report Artifact
         if: always()

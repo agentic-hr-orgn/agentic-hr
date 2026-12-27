@@ -151,6 +151,7 @@ class ObjectMetadata:
     content_type: str | None = None
     sha256_hex: str | None = None
     etag: str | None = None
+    version_id: str | None = None
 
 
 class ObjectStorageProvider(ABC):
@@ -499,6 +500,7 @@ class S3ObjectStorage(ObjectStorageProvider):
             content_type=resp.get("ContentType"),
             sha256_hex=self._base64_to_hex(resp.get("ChecksumSHA256")),
             etag=resp.get("ETag"),
+            version_id=resp.get("VersionId"),
         )
 
     async def put(
@@ -575,20 +577,22 @@ class GcsObjectStorage(ObjectStorageProvider):
         content_type: str,
         wire_sha256_hex: str,
         tenant_id: UUID | str | None,
+        if_generation_match: int | None = 0,
     ) -> PutResult:
         validated = validate_object_key(key, prefix=self.prefix, tenant_id=tenant_id)
         bucket = self._get_client().bucket(self.bucket)
         blob = bucket.blob(validated, kms_key_name=self.kms_key_name)
         blob.metadata = {"sha256": wire_sha256_hex}
+        upload_kwargs: dict[str, Any] = {
+            "content_type": content_type or "application/octet-stream",
+            "timeout": self.timeout,
+        }
+        if if_generation_match is not None:
+            upload_kwargs["if_generation_match"] = if_generation_match
         try:
-            blob.upload_from_string(
-                data,
-                content_type=content_type or "application/octet-stream",
-                if_generation_match=0,
-                timeout=self.timeout,
-            )
+            blob.upload_from_string(data, **upload_kwargs)
         except Exception as exc:
-            if self._is_precondition_failed(exc):
+            if if_generation_match == 0 and self._is_precondition_failed(exc):
                 raise FileExistsError(f"GCS object '{validated}' already exists.") from exc
             raise
 
@@ -628,12 +632,14 @@ class GcsObjectStorage(ObjectStorageProvider):
         if blob is None:
             raise FileNotFoundError(f"GCS object '{validated}' not found.")
         meta = getattr(blob, "metadata", None) or {}
+        generation = getattr(blob, "generation", None)
         return ObjectMetadata(
             key=validated,
             size_bytes=int(getattr(blob, "size", 0) or 0),
             content_type=getattr(blob, "content_type", None),
             sha256_hex=meta.get("sha256"),
             etag=getattr(blob, "etag", None),
+            version_id=str(generation) if generation is not None else None,
         )
 
     async def put(
@@ -644,9 +650,16 @@ class GcsObjectStorage(ObjectStorageProvider):
         wire_sha256_hex: str,
         *,
         tenant_id: UUID | str | None = None,
+        if_generation_match: int | None = 0,
     ) -> PutResult:
         return await asyncio.to_thread(
-            self._put_sync, key, data, content_type, wire_sha256_hex, tenant_id
+            self._put_sync,
+            key,
+            data,
+            content_type,
+            wire_sha256_hex,
+            tenant_id,
+            if_generation_match,
         )
 
     async def get(self, key: str, *, tenant_id: UUID | str | None = None) -> bytes:

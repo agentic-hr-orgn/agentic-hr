@@ -15,8 +15,11 @@ Features:
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import logging
+import re
 import secrets
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -28,6 +31,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger("agentic_hr.encryption")
+
+KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 # ==============================================================================
@@ -190,15 +195,80 @@ def strict_b64encode(data: bytes) -> str:
     return base64.b64encode(data).decode("utf-8")
 
 
+def validate_key_id(
+    key_id: object,
+    *,
+    setting_name: str = "FIELD_ENCRYPTION_KEY_ID",
+) -> str:
+    """Validates a KEK identifier against `^[A-Za-z0-9._-]{1,64}$` without echoing raw secrets."""
+    if not isinstance(key_id, str) or not KEY_ID_PATTERN.fullmatch(key_id):
+        raise KeyConfigurationError(
+            f"Invalid key ID format for '{setting_name}': expected 1-64 chars matching [A-Za-z0-9._-]."
+        )
+    return key_id
+
+
+def parse_secondary_keys_json(
+    raw_value: str | None,
+    *,
+    setting_name: str = "FIELD_ENCRYPTION_SECONDARY_KEYS",
+) -> dict[str, bytes]:
+    """
+    Strictly parses historical KEK JSON mapping (`dict[str, str]`) into decoded 32-byte keys.
+
+    - `None` or blank/whitespace string returns `{}`.
+    - Rejects lists, scalars, non-string keys/values, duplicate JSON object keys, invalid key IDs,
+      malformed JSON, and keys that do not decode to exactly 32 bytes.
+    - Error messages name the setting only and never include raw JSON or key material.
+    """
+    if raw_value is None:
+        return {}
+    if not isinstance(raw_value, str):
+        raise KeyConfigurationError(f"{setting_name} must be a JSON object string.")
+    if not raw_value.strip():
+        return {}
+
+    def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in result:
+                raise KeyConfigurationError(f"{setting_name} contains duplicate key IDs.")
+            result[k] = v
+        return result
+
+    try:
+        parsed = json.loads(raw_value, object_pairs_hook=_reject_duplicate_pairs)
+    except KeyConfigurationError:
+        raise
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise KeyConfigurationError(f"{setting_name} must be valid JSON.") from exc
+
+    if not isinstance(parsed, dict):
+        raise KeyConfigurationError(
+            f"{setting_name} must be a JSON object mapping key IDs to 32-byte Base64 keys."
+        )
+
+    historical: dict[str, bytes] = {}
+    for k_id, k_raw in parsed.items():
+        valid_id = validate_key_id(k_id, setting_name=setting_name)
+        if not isinstance(k_raw, str):
+            raise KeyConfigurationError(
+                f"{setting_name} entry '{valid_id}' must be a Base64-encoded string."
+            )
+        historical[valid_id] = decode_and_validate_key(k_raw, f"{setting_name}[{valid_id}]")
+
+    return historical
+
+
 def decode_and_validate_key(raw_key: str | None, key_name: str = "FIELD_ENCRYPTION_KEY") -> bytes:
     """
     Decodes and validates that an encryption key is exactly 32 bytes (256 bits).
     Supports Base64 (44 chars) and Hex (64 chars) representations.
     """
-    if not raw_key or not str(raw_key).strip():
+    if not raw_key or not isinstance(raw_key, str) or not raw_key.strip():
         raise MissingKeyError(f"Encryption key '{key_name}' is not configured.")
 
-    clean_str = str(raw_key).strip()
+    clean_str = raw_key.strip()
 
     # Try Hex decoding first if exactly 64 hex characters
     if len(clean_str) == 64:
@@ -214,7 +284,7 @@ def decode_and_validate_key(raw_key: str | None, key_name: str = "FIELD_ENCRYPTI
         decoded = base64.b64decode(clean_str, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise KeyConfigurationError(
-            f"Encryption key '{key_name}' is not valid Base64 or Hex encoding: {exc}"
+            f"Encryption key '{key_name}' is not valid Base64 or Hex encoding."
         ) from exc
 
     if len(decoded) != 32:
@@ -270,7 +340,8 @@ class KeyProvider(ABC):
 class KeyRegistry:
     """
     Registry managing local active and historical Key Encryption Keys (KEKs).
-    Enforces startup validation of key lengths and zero silent fallback.
+    Enforces strict key ID syntax, collision/duplicate rejection, unique key material,
+    and zero silent fallback.
     """
 
     def __init__(
@@ -279,26 +350,63 @@ class KeyRegistry:
         active_key_bytes: bytes,
         historical_keys: dict[str, bytes] | None = None,
     ) -> None:
-        if len(active_key_bytes) != 32:
+        valid_active_id = validate_key_id(active_key_id, setting_name="FIELD_ENCRYPTION_KEY_ID")
+        if not isinstance(active_key_bytes, (bytes, bytearray)) or len(active_key_bytes) != 32:
             raise KeyConfigurationError("Active key must be exactly 32 bytes.")
-        self.active_key_id = active_key_id
-        self._keys: dict[str, bytes] = {active_key_id: active_key_bytes}
+        active_buf = bytes(active_key_bytes)
+        self.active_key_id = valid_active_id
+        self._keys: dict[str, bytes] = {valid_active_id: active_buf}
+        seen_materials: list[tuple[str, bytes]] = [(valid_active_id, active_buf)]
 
-        if historical_keys:
+        if historical_keys is not None:
+            if not isinstance(historical_keys, dict):
+                raise KeyConfigurationError(
+                    "historical_keys must be a dict mapping key IDs to bytes."
+                )
             for k_id, k_bytes in historical_keys.items():
-                if len(k_bytes) != 32:
+                valid_hist_id = validate_key_id(
+                    k_id, setting_name="FIELD_ENCRYPTION_SECONDARY_KEYS"
+                )
+                if valid_hist_id in self._keys:
                     raise KeyConfigurationError(
-                        f"Historical key '{k_id}' must be exactly 32 bytes."
+                        f"Historical key ID '{valid_hist_id}' collides with existing or active key ID."
                     )
-                self._keys[k_id] = k_bytes
+                if not isinstance(k_bytes, (bytes, bytearray)) or len(k_bytes) != 32:
+                    raise KeyConfigurationError(
+                        f"Historical key '{valid_hist_id}' must be exactly 32 bytes."
+                    )
+                hist_buf = bytes(k_bytes)
+                for existing_id, existing_bytes in seen_materials:
+                    if hmac.compare_digest(existing_bytes, hist_buf):
+                        raise KeyConfigurationError(
+                            f"Key IDs '{existing_id}' and '{valid_hist_id}' must not share identical 32-byte key material."
+                        )
+                self._keys[valid_hist_id] = hist_buf
+                seen_materials.append((valid_hist_id, hist_buf))
+
+    @property
+    def key_ids(self) -> tuple[str, ...]:
+        """Returns all registered key IDs (active and historical)."""
+        return tuple(self._keys.keys())
 
     def register_key(self, key_id: str, key_bytes: bytes, set_as_active: bool = False) -> None:
-        """Registers an additional key into the local registry (useful for testing rotation)."""
-        if len(key_bytes) != 32:
-            raise KeyConfigurationError(f"Key '{key_id}' must be exactly 32 bytes.")
-        self._keys[key_id] = key_bytes
+        """Registers an additional distinct key into the local registry (for testing rotation)."""
+        valid_id = validate_key_id(key_id, setting_name="FIELD_ENCRYPTION_KEY_ID")
+        if valid_id in self._keys:
+            raise KeyConfigurationError(
+                f"Key ID '{valid_id}' is already registered in KeyRegistry."
+            )
+        if not isinstance(key_bytes, (bytes, bytearray)) or len(key_bytes) != 32:
+            raise KeyConfigurationError(f"Key '{valid_id}' must be exactly 32 bytes.")
+        key_buf = bytes(key_bytes)
+        for existing_id, existing_bytes in self._keys.items():
+            if hmac.compare_digest(existing_bytes, key_buf):
+                raise KeyConfigurationError(
+                    f"Key IDs '{existing_id}' and '{valid_id}' must not share identical 32-byte key material."
+                )
+        self._keys[valid_id] = key_buf
         if set_as_active:
-            self.active_key_id = key_id
+            self.active_key_id = valid_id
 
     def get_key(self, key_id: str) -> bytes:
         """
@@ -313,25 +421,37 @@ class KeyRegistry:
 
     @classmethod
     def from_settings(cls) -> "KeyRegistry":
-        """Constructs KeyRegistry from application configuration."""
+        """Constructs KeyRegistry from application configuration with strict validation."""
         from app.core.config import settings
 
-        active_id = settings.FIELD_ENCRYPTION_KEY_ID or "dev-kek-v1"
+        active_id = validate_key_id(
+            settings.FIELD_ENCRYPTION_KEY_ID,
+            setting_name="FIELD_ENCRYPTION_KEY_ID",
+        )
         active_bytes = decode_and_validate_key(
             settings.FIELD_ENCRYPTION_KEY, "FIELD_ENCRYPTION_KEY"
         )
 
-        historical: dict[str, bytes] = {}
-        if settings.FIELD_ENCRYPTION_SECONDARY_KEYS:
-            try:
-                parsed_secondary = json.loads(settings.FIELD_ENCRYPTION_SECONDARY_KEYS)
-                if isinstance(parsed_secondary, dict):
-                    for h_id, h_raw in parsed_secondary.items():
-                        historical[h_id] = decode_and_validate_key(h_raw, f"SECONDARY_KEY_{h_id}")
-            except Exception as exc:
-                raise KeyConfigurationError(
-                    f"Malformed FIELD_ENCRYPTION_SECONDARY_KEYS JSON: {exc}"
-                ) from exc
+        sec_raw = settings.FIELD_ENCRYPTION_SECONDARY_KEYS
+        prev_raw = getattr(settings, "FIELD_ENCRYPTION_PREVIOUS_KEYS", None)
+        sec_clean = sec_raw.strip() if isinstance(sec_raw, str) and sec_raw.strip() else None
+        prev_clean = prev_raw.strip() if isinstance(prev_raw, str) and prev_raw.strip() else None
+
+        if sec_clean is not None and prev_clean is not None and sec_clean != prev_clean:
+            raise KeyConfigurationError(
+                "FIELD_ENCRYPTION_SECONDARY_KEYS and FIELD_ENCRYPTION_PREVIOUS_KEYS are both set with differing values."
+            )
+
+        if sec_raw is not None and isinstance(sec_raw, str) and sec_raw.strip():
+            historical = parse_secondary_keys_json(
+                sec_raw, setting_name="FIELD_ENCRYPTION_SECONDARY_KEYS"
+            )
+        elif prev_raw is not None and isinstance(prev_raw, str) and prev_raw.strip():
+            historical = parse_secondary_keys_json(
+                prev_raw, setting_name="FIELD_ENCRYPTION_PREVIOUS_KEYS"
+            )
+        else:
+            historical = {}
 
         return cls(
             active_key_id=active_id, active_key_bytes=active_bytes, historical_keys=historical
@@ -350,6 +470,10 @@ class LocalKeyProvider(KeyProvider):
     @property
     def provider_name(self) -> str:
         return "local"
+
+    @property
+    def active_key_id(self) -> str:
+        return self.registry.active_key_id
 
     def wrap_dek(
         self,
@@ -647,3 +771,168 @@ def decrypt_bytes(
         context=context,
         key_provider=key_provider,
     )
+
+
+def _resolve_target_key_id(provider: KeyProvider, target_key_id: str | None) -> str:
+    if target_key_id is not None:
+        valid_target = validate_key_id(target_key_id, setting_name="target_key_id")
+    else:
+        active = getattr(provider, "active_key_id", None)
+        if not isinstance(active, str) or not active:
+            raise KeyConfigurationError(
+                "target_key_id must be provided when key provider does not expose active_key_id."
+            )
+        valid_target = validate_key_id(active, setting_name="FIELD_ENCRYPTION_KEY_ID")
+    if isinstance(provider, LocalKeyProvider):
+        provider.registry.get_key(valid_target)
+    return valid_target
+
+
+def rewrap_payload(
+    encrypted_payload: str | EncryptedFieldPayload,
+    context: EncryptionContext,
+    target_key_id: str | None = None,
+    key_provider: KeyProvider | None = None,
+) -> str:
+    """
+    Re-wraps only the ephemeral DEK of an existing AES-256-GCM envelope under `target_key_id`
+    (defaulting to the provider's active KEK) using a fresh 96-bit wrapping nonce.
+
+    - Leaves data `nonce_data` and `ciphertext` untouched.
+    - Verifies original payload authenticity and round-trip plaintext SHA-256 equality before returning.
+    - Returns the original serialized envelope unchanged (idempotent) when already on `target_key_id`.
+    """
+    if isinstance(encrypted_payload, str):
+        original_serialized = encrypted_payload
+        payload = EncryptedFieldPayload.deserialize(encrypted_payload)
+    elif isinstance(encrypted_payload, EncryptedFieldPayload):
+        payload = encrypted_payload
+        original_serialized = payload.serialize()
+    else:
+        raise InvalidCiphertextFormatError(
+            "Payload must be a JSON string or EncryptedFieldPayload."
+        )
+
+    provider = key_provider or LocalKeyProvider()
+    resolved_target = _resolve_target_key_id(provider, target_key_id)
+    canonical_aad = context.to_aad()
+
+    if payload.version != "v1":
+        raise InvalidCiphertextFormatError(
+            f"Unsupported encrypted payload version '{payload.version}'. Expected 'v1'."
+        )
+    if payload.algorithm != "AES-256-GCM":
+        raise InvalidCiphertextFormatError(
+            f"Unsupported data encryption algorithm '{payload.algorithm}'. Expected 'AES-256-GCM'."
+        )
+    if payload.wrapping_algorithm != "AES-256-GCM":
+        raise InvalidCiphertextFormatError(
+            f"Unsupported key wrapping algorithm '{payload.wrapping_algorithm}'. Expected 'AES-256-GCM'."
+        )
+    if payload.wrapping_provider != provider.provider_name:
+        raise InvalidCiphertextFormatError(
+            f"Envelope wrapping_provider '{payload.wrapping_provider}' does not match active provider '{provider.provider_name}'."
+        )
+
+    try:
+        nonce_data_bytes = strict_b64decode(payload.nonce_data)
+    except (binascii.Error, ValueError) as exc:
+        raise InvalidNonceError(f"Malformed Base64 data nonce: {exc}") from exc
+    if len(nonce_data_bytes) != 12:
+        raise InvalidNonceError(
+            f"Data nonce must be exactly 12 bytes; got {len(nonce_data_bytes)}."
+        )
+
+    try:
+        ciphertext_bytes = strict_b64decode(payload.ciphertext)
+    except (binascii.Error, ValueError) as exc:
+        raise InvalidCiphertextFormatError(f"Malformed Base64 ciphertext: {exc}") from exc
+
+    raw_dek = provider.unwrap_dek(
+        wrapped_dek_b64=payload.wrapped_dek,
+        wrapping_key_id=payload.wrapping_key_id,
+        nonce_wrap_b64=payload.nonce_wrap,
+        wrap_metadata=payload.wrap_metadata,
+        aad=canonical_aad,
+    )
+    dek_buf = bytearray(raw_dek)
+    try:
+        try:
+            orig_plaintext = AESGCM(bytes(dek_buf)).decrypt(
+                nonce_data_bytes, ciphertext_bytes, canonical_aad
+            )
+        except InvalidTag as tag_err:
+            raise AuthenticationFailedError(
+                "Cryptographic authentication failed: ciphertext, key, or context mismatch."
+            ) from tag_err
+
+        orig_sha256 = hashlib.sha256(orig_plaintext).digest()
+
+        if payload.wrapping_key_id == resolved_target:
+            return original_serialized
+
+        wrapped_dek_b64, wrapping_key_id, nonce_wrap_b64, wrap_meta = provider.wrap_dek(
+            bytes(dek_buf),
+            canonical_aad,
+            key_id=resolved_target,
+        )
+    finally:
+        dek_buf[:] = b"\x00" * len(dek_buf)
+        del dek_buf
+
+    rewrapped = EncryptedFieldPayload(
+        version=payload.version,
+        algorithm=payload.algorithm,
+        wrapping_provider=provider.provider_name,
+        wrapping_algorithm=payload.wrapping_algorithm,
+        wrapping_key_id=wrapping_key_id,
+        wrap_metadata=wrap_meta,
+        nonce_wrap=nonce_wrap_b64,
+        wrapped_dek=wrapped_dek_b64,
+        nonce_data=payload.nonce_data,
+        ciphertext=payload.ciphertext,
+    )
+
+    roundtrip_plaintext = _decrypt_payload_bytes(
+        rewrapped,
+        context=context,
+        key_provider=provider,
+    )
+    if not hmac.compare_digest(hashlib.sha256(roundtrip_plaintext).digest(), orig_sha256):
+        raise AuthenticationFailedError("Re-wrap integrity verification failed.")
+
+    return rewrapped.serialize()
+
+
+def rewrap_bytes(
+    ciphertext: bytes,
+    context: EncryptionContext,
+    target_key_id: str | None = None,
+    key_provider: KeyProvider | None = None,
+) -> bytes:
+    """
+    Re-wraps an envelope-encrypted binary payload produced by `encrypt_bytes`.
+    Returns original bytes unchanged when already wrapped with `target_key_id` after verifying
+    authenticity; otherwise returns UTF-8 bytes of the re-wrapped envelope with untouched data
+    ciphertext and nonce.
+    """
+    if ciphertext is None or not isinstance(ciphertext, (bytes, bytearray)):
+        raise InvalidCiphertextFormatError("Encrypted bytes payload must be bytes.")
+
+    raw_bytes = bytes(ciphertext)
+    try:
+        serialized = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise InvalidCiphertextFormatError(
+            "Encrypted bytes payload is not valid UTF-8 envelope JSON."
+        ) from exc
+
+    rewrapped_serialized = rewrap_payload(
+        serialized,
+        context=context,
+        target_key_id=target_key_id,
+        key_provider=key_provider,
+    )
+    if rewrapped_serialized == serialized:
+        return raw_bytes
+    return rewrapped_serialized.encode("utf-8")
