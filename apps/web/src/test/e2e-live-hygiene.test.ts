@@ -83,6 +83,12 @@ describe("P2-15 live E2E hygiene & cookie-based persona switching", () => {
     expect(cfg).toContain('name: "mocked"');
     expect(cfg).toContain('name: "live"');
     expect(cfg).toContain("127.0.0.1");
+    expect(cfg).toContain("gracefulShutdown");
+    expect(cfg).toContain('"SIGTERM"');
+
+    const apiScript = fs.readFileSync(path.join(webRoot, "scripts", "e2e-api.mjs"), "utf8");
+    expect(apiScript).toMatch(/\bdetached\s*:\s*false\b/);
+    expect(apiScript).not.toMatch(/process\.kill\s*\(\s*-/);
   });
 
   it("parseE2eIdentityCookie and getE2eMockBearer switch personas safely and fall back on malformed cookies", () => {

@@ -50,19 +50,46 @@ def test_seed_main_loads_dotenv_in_non_prod_without_overriding_process_env(
     monkeypatch.setattr(seed_mod, "async_main", _fake_async_main)
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
 
-    # 1. When unset in os.environ, .env value is loaded
-    monkeypatch.delenv("SEED_OWNER_EMAIL", raising=False)
-    seed_mod.main()
-    assert observed_emails == ["owner@other.example"]
+    orig_seed_owner = os.environ.get("SEED_OWNER_EMAIL")
+    orig_field_key = os.environ.get("FIELD_ENCRYPTION_KEY")
 
-    # 2. When already set in os.environ, process env wins (override=False)
-    observed_emails.clear()
-    monkeypatch.setenv("SEED_OWNER_EMAIL", "process-winner@acme-tech.example")
-    seed_mod.main()
-    assert observed_emails == ["process-winner@acme-tech.example"]
+    try:
+        # 1. When unset in os.environ, .env value is loaded
+        os.environ.pop("SEED_OWNER_EMAIL", None)
+        seed_mod.main()
+        assert observed_emails == ["owner@other.example"]
 
-    # Ensure cleanup doesn't leak into subsequent tests
-    monkeypatch.delenv("SEED_OWNER_EMAIL", raising=False)
+        # 2. When already set in os.environ, process env wins (override=False)
+        observed_emails.clear()
+        os.environ["SEED_OWNER_EMAIL"] = "process-winner@acme-tech.example"
+        seed_mod.main()
+        assert observed_emails == ["process-winner@acme-tech.example"]
+    finally:
+        # Restore pre-test env directly so monkeypatch.undo() cannot restore .env values
+        if orig_seed_owner is None:
+            os.environ.pop("SEED_OWNER_EMAIL", None)
+        else:
+            os.environ["SEED_OWNER_EMAIL"] = orig_seed_owner
+        if orig_field_key is None:
+            os.environ.pop("FIELD_ENCRYPTION_KEY", None)
+        else:
+            os.environ["FIELD_ENCRYPTION_KEY"] = orig_field_key
+
+
+def test_seed_dotenv_test_does_not_leak_seed_owner_email_after_monkeypatch_undo(
+    tmp_path: Path,
+) -> None:
+    outer_mp = pytest.MonkeyPatch()
+    inner_mp = pytest.MonkeyPatch()
+    outer_mp.delenv("SEED_OWNER_EMAIL", raising=False)
+    try:
+        test_seed_main_loads_dotenv_in_non_prod_without_overriding_process_env(tmp_path, inner_mp)
+    finally:
+        inner_mp.undo()
+    try:
+        assert "SEED_OWNER_EMAIL" not in os.environ
+    finally:
+        outer_mp.undo()
 
 
 @pytest.mark.parametrize("env_name", ["staging", "production"])

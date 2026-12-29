@@ -53,6 +53,7 @@ const nextWebServer = {
   },
   reuseExistingServer: !process.env.CI,
   timeout: 60 * 1000,
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 },
 };
 
 const apiWebServer = {
@@ -67,6 +68,7 @@ const apiWebServer = {
   },
   reuseExistingServer: !process.env.CI,
   timeout: 120 * 1000,
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 },
 };
 
 export default defineConfig({

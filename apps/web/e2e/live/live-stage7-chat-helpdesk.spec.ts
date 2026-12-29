@@ -122,15 +122,19 @@ test.describe("Live Stage 7 — Policy Brain Chat, Helpdesk Privacy, Maker-Check
     // 1. Provision Google Spreadsheets (fake mode) on Settings -> Platform & Connectors
     await owner.page.goto("/settings", { waitUntil: "domcontentloaded" });
     await expect(
-      owner.page.getByRole("heading", { name: /Platform Settings & Connectors/i })
+      owner.page.getByRole("heading", { name: /Platform Settings & Connectors/i, level: 1 })
     ).toBeVisible();
 
     const provisionBtn = owner.page.getByRole("button", { name: /Provision spreadsheets/i });
     const sheetsTable = owner.page.getByRole("table", {
       name: /Registered Google Sheets synced views/i,
     });
-    await expect(provisionBtn.or(sheetsTable)).toBeVisible({ timeout: 15000 });
-    if (await provisionBtn.isVisible()) {
+    await expect(provisionBtn).toBeVisible({ timeout: 15000 });
+    await expect(provisionBtn).toBeEnabled({ timeout: 15000 });
+    await expect(owner.page.getByText("Loading spreadsheet registry...")).toBeHidden({
+      timeout: 15000,
+    });
+    if (!(await sheetsTable.isVisible())) {
       await provisionBtn.click();
     }
     await expect(sheetsTable.getByRole("rowheader", { name: "Employee Directory" })).toBeVisible({
@@ -144,14 +148,18 @@ test.describe("Live Stage 7 — Policy Brain Chat, Helpdesk Privacy, Maker-Check
       theme: "light",
     });
     await owner.page.getByRole("tab", { name: "Leave & Attendance Rules" }).click();
+    await expect(owner.page.getByText("Leave Types & Allowances", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await expectNoSeriousA11yViolations(owner.page, "Settings - Leave Rules", { theme: "light" });
     await owner.page.getByRole("tab", { name: "Security" }).click();
     await expect(
       owner.page.getByText("Approval Governance & Maker-Checker", { exact: true })
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15000 });
 
     // Enable Maker-Checker enforcement if currently off
     const toggle = owner.page.getByRole("switch", { name: /Toggle Maker-Checker Enforcement/i });
+    await expect(toggle).toBeEnabled({ timeout: 10000 });
     if ((await toggle.getAttribute("aria-checked")) !== "true") {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 10000 });
@@ -209,24 +217,71 @@ test.describe("Live Stage 7 — Policy Brain Chat, Helpdesk Privacy, Maker-Check
     await expectNoSeriousA11yViolations(owner.page, "Approvals Inbox", { theme: "light" });
     await setContextTheme(owner.context, "dark");
     await owner.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      owner.page.getByRole("heading", { name: /Approvals Inbox/i, level: 1 })
+    ).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(owner.page.getByText(`ID: ${shortId}`).first()).toBeVisible({
+      timeout: 15000,
+    });
     await expectNoSeriousA11yViolations(owner.page, "Approvals Inbox", { theme: "dark" });
 
     // Policy Gaps Light & Dark scans
     await setContextTheme(owner.context, "light");
     await owner.page.goto("/policy-gaps", { waitUntil: "domcontentloaded" });
+    await expect(
+      owner.page.getByRole("heading", { name: /^HR Policy Gaps$/i, level: 1 })
+    ).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(owner.page.getByText(/Knowledge Gaps by Topic/i)).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(
+      owner.page.getByText(/Aggregating abstained and down-voted policy queries/i)
+    ).toBeHidden({ timeout: 15000 });
     await expectNoSeriousA11yViolations(owner.page, "Policy Gaps", { theme: "light" });
     await setContextTheme(owner.context, "dark");
     await owner.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      owner.page.getByRole("heading", { name: /^HR Policy Gaps$/i, level: 1 })
+    ).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(owner.page.getByText(/Knowledge Gaps by Topic/i)).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(
+      owner.page.getByText(/Aggregating abstained and down-voted policy queries/i)
+    ).toBeHidden({ timeout: 15000 });
     await expectNoSeriousA11yViolations(owner.page, "Policy Gaps", { theme: "dark" });
 
     // Settings Dark scans
     await owner.page.goto("/settings", { waitUntil: "domcontentloaded" });
+    await expect(
+      owner.page.getByRole("heading", { name: /Platform Settings & Connectors/i, level: 1 })
+    ).toBeVisible({ timeout: 15000 });
+    await expect(
+      owner.page
+        .getByRole("table", { name: /Registered Google Sheets synced views/i })
+        .getByRole("rowheader", { name: "Employee Directory" })
+    ).toBeVisible({ timeout: 15000 });
     await expectNoSeriousA11yViolations(owner.page, "Settings - Platform & Connectors", {
       theme: "dark",
     });
     await owner.page.getByRole("tab", { name: "Leave & Attendance Rules" }).click();
+    await expect(owner.page.getByText("Leave Types & Allowances", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await expectNoSeriousA11yViolations(owner.page, "Settings - Leave Rules", { theme: "dark" });
     await owner.page.getByRole("tab", { name: "Security" }).click();
+    await expect(
+      owner.page.getByText("Approval Governance & Maker-Checker", { exact: true })
+    ).toBeVisible({ timeout: 15000 });
+    await expect(
+      owner.page.getByRole("switch", { name: /Toggle Maker-Checker Enforcement/i })
+    ).toBeEnabled({ timeout: 10000 });
     await expectNoSeriousA11yViolations(owner.page, "Settings - Security", { theme: "dark" });
   });
 });
