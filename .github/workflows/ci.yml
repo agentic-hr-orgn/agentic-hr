@@ -184,8 +184,148 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @agentic-hr/web exec playwright install --with-deps chromium
 
-      - name: Run Playwright Browser Smoke Tests
-        run: pnpm --filter @agentic-hr/web test:e2e
+      - name: Run Playwright Browser Smoke Tests (Mocked)
+        run: pnpm --filter @agentic-hr/web test:e2e:mocked
+
+  e2e-live:
+    name: Full-Stack Live E2E & WCAG 2.1 AA axe-core Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.0-pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ephemeral-e2e-live
+          POSTGRES_DB: agentic_hr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agentic_hr"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ENVIRONMENT: test
+      USE_FAKE_INTEGRATIONS: "true"
+      INGEST_INLINE: "true"
+      CLERK_ISSUER: https://clerk.ci.agentic-hr.local
+      CLERK_JWKS_URL: https://clerk.ci.agentic-hr.local/.well-known/jwks.json
+      REDIS_URL: redis://127.0.0.1:6379/0
+      STRONG_MODEL_API_KEY: fake-ci-test-key
+      CHEAP_MODEL_API_KEY: fake-ci-test-key
+      EMBEDDING_MODEL_API_KEY: fake-ci-test-key
+      FIELD_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      FIELD_ENCRYPTION_KEY_ID: "ci-test-kek-v1"
+      E2E_API_PORT: "8000"
+      E2E_WEB_PORT: "3000"
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+      CI: "true"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+
+      - name: Install Node Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Python Dependencies
+        run: uv sync
+
+      - name: Bootstrap Ephemeral CI Credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC_PG_PW="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${{ job.services.postgres.id }}" | grep '^POSTGRES_PASSWORD=' | head -n1 | cut -d= -f2-)"
+          if [ -z "${SVC_PG_PW}" ]; then
+            echo "ERROR: Failed to extract POSTGRES_PASSWORD from postgres service container." >&2
+            exit 1
+          fi
+          echo "::add-mask::${SVC_PG_PW}"
+          export POSTGRES_PASSWORD="${SVC_PG_PW}"
+          while IFS= read -r line; do
+            [ -z "${line}" ] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -n "${val}" ]; then
+              echo "::add-mask::${val}"
+            fi
+            echo "${key}=${val}" >> "${GITHUB_ENV}"
+          done < <(uv run python scripts/bootstrap_env.py --ci)
+
+      - name: Apply Alembic Migrations & Provision DB Roles
+        run: |
+          cd apps/api
+          uv run alembic upgrade head
+          cd ../..
+          uv run --package agentic-hr-api python scripts/provision_db_roles.py
+
+      - name: Resolve Temporal SDK Version from uv.lock
+        id: temporal-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEMPORAL_VER="$(python -c 'import tomllib, pathlib; lock = tomllib.loads(pathlib.Path("uv.lock").read_text(encoding="utf-8")); print(next(p["version"] for p in lock["package"] if p["name"] == "temporalio"))')"
+          echo "version=${TEMPORAL_VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore Cached Temporal Test Server Binary
+        id: temporal-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/temporal-test-server
+          key: temporal-test-server-${{ runner.os }}-temporalio-${{ steps.temporal-version.outputs.version }}
+
+      - name: Prefetch Temporal Test Server Binary
+        if: steps.temporal-cache.outputs.cache-hit != 'true'
+        run: uv run --package agentic-hr-api python apps/api/scripts/prefetch_temporal_test_server.py
+
+      - name: Build Isolated E2E Next.js Bundle
+        run: pnpm --filter @agentic-hr/web build:e2e
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @agentic-hr/web exec playwright install --with-deps chromium
+
+      - name: Run Unmocked Full-Stack Live E2E & WCAG 2.1 AA Gate
+        run: pnpm --filter @agentic-hr/web test:e2e:live
+
+      - name: Upload Playwright Failure Artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-live-failure-artifacts
+          path: apps/web/test-results/
 
   stage7-eval-model-nodes:
     name: Offline Stage 7 Eval (All 5 Model Nodes Forced)

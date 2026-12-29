@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { PlusCircle } from "lucide-react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import type { TicketCategory, TicketPriority } from "@agentic-hr/contracts";
 import {
   CATEGORY_LABELS,

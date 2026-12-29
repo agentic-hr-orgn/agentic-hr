@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Lock, Send } from "lucide-react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import {
   ATTENDANCE_STATUSES,
   ATTENDANCE_STATUS_LABELS,

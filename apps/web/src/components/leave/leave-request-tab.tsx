@@ -3,7 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import {
   AlertTriangle,
   Bot,

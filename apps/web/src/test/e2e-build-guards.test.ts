@@ -119,12 +119,18 @@ describe("P3-05 & P2-23 build-time & runtime E2E guards", () => {
     const reqWithTrue = new NextRequest("http://localhost:3000/employees", {
       headers: { "x-e2e-test": "true" },
     });
+    const reqWithCookie = new NextRequest("http://localhost:3000/employees", {
+      headers: {
+        cookie: `e2e_identity=${encodeURIComponent(JSON.stringify({ sub: "u1", org: "o1" }))}`,
+      },
+    });
     const fakeEvent = {} as unknown as NextFetchEvent;
 
     await middleware(reqWithOne, fakeEvent);
     await middleware(reqWithTrue, fakeEvent);
+    await middleware(reqWithCookie, fakeEvent);
 
-    expect(clerkHandlerSpy).toHaveBeenCalledTimes(2);
+    expect(clerkHandlerSpy).toHaveBeenCalledTimes(3);
   });
 
   it("middleware E2E bypass activates only when build flag and both runtime flags are true", async () => {

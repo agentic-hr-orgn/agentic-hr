@@ -119,19 +119,27 @@ export function TicketStatusBadge({ status }: { status: TicketStatus }) {
           ? "primary"
           : "secondary";
 
-  return <Badge variant={variant}>{STATUS_LABELS[status] ?? status}</Badge>;
+  return (
+    <Badge variant={variant} className="bg-card">
+      {STATUS_LABELS[status] ?? status}
+    </Badge>
+  );
 }
 
 export function TicketPriorityBadge({ priority }: { priority: TicketPriority }) {
   if (priority === "urgent") {
     return (
-      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
+      <Badge variant="outline" className="border-destructive/30 bg-card text-destructive">
         {PRIORITY_LABELS[priority]}
       </Badge>
     );
   }
   const variant = priority === "high" ? "warning" : priority === "medium" ? "primary" : "outline";
-  return <Badge variant={variant}>{PRIORITY_LABELS[priority] ?? priority}</Badge>;
+  return (
+    <Badge variant={variant} className="bg-card">
+      {PRIORITY_LABELS[priority] ?? priority}
+    </Badge>
+  );
 }
 
 export function TicketCategoryBadge({ category }: { category: TicketCategory }) {
@@ -153,14 +161,18 @@ export function TicketSlaBadge({
   const nowMs = useClientNowMs();
 
   if (ticket.status === "resolved" || ticket.status === "closed") {
-    return <Badge variant="success">Met SLA</Badge>;
+    return (
+      <Badge variant="success" className="bg-card">
+        Met SLA
+      </Badge>
+    );
   }
 
   if (isTicketSlaBreached(ticket, nowMs)) {
     return (
       <Badge
         variant="outline"
-        className="border-destructive/30 bg-destructive/10 text-destructive font-semibold"
+        className="border-destructive/30 bg-card text-destructive font-semibold"
       >
         SLA Breached
       </Badge>
@@ -171,8 +183,16 @@ export function TicketSlaBadge({
   const reminderByTime = nowMs !== null && Number.isFinite(remMs) && nowMs >= remMs;
 
   if (ticket.sla_reminder_sent_at || reminderByTime) {
-    return <Badge variant="warning">Reminder Sent</Badge>;
+    return (
+      <Badge variant="warning" className="bg-card">
+        Reminder Sent
+      </Badge>
+    );
   }
 
-  return <Badge variant="success">On Track</Badge>;
+  return (
+    <Badge variant="success" className="bg-card">
+      On Track
+    </Badge>
+  );
 }

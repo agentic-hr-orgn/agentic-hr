@@ -156,7 +156,9 @@ export function Step5TestLaunch({
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-success shrink-0" aria-hidden="true" />
                 <h3 className="text-base font-bold text-foreground">Workspace is Live</h3>
-                <Badge variant="success">Launched</Badge>
+                <Badge variant="success" className="bg-card">
+                  Launched
+                </Badge>
               </div>
               <p className="text-xs text-success">
                 Launched at{" "}
@@ -247,7 +249,7 @@ export function Step5TestLaunch({
                         <p className="mt-0.5 text-[11px] text-muted-foreground">{item.detail}</p>
                       </div>
                     </div>
-                    <Badge variant={item.ok ? "success" : "warning"}>
+                    <Badge variant={item.ok ? "success" : "warning"} className="bg-card">
                       {item.ok ? "Ready" : "Pending"}
                     </Badge>
                   </div>

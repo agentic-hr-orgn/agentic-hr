@@ -177,7 +177,9 @@ export default function DashboardPage() {
                   Live Backend Health Telemetry (TanStack Query + OpenAPI Client)
                 </CardTitle>
               </div>
-              <Badge variant="success">Active Query</Badge>
+              <Badge variant="success" className="bg-card">
+                Active Query
+              </Badge>
             </div>
             <CardDescription className="text-xs">
               Direct telemetry from FastAPI GET /health parsed via generated TypeScript OpenAPI

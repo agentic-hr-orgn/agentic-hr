@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { CalendarClock, CheckCircle2, Plus, Save, Trash2, XCircle } from "lucide-react";
 import type { LeaveTypeResponse } from "@agentic-hr/contracts";
 import { Badge } from "@/components/ui/badge";
@@ -922,7 +922,7 @@ export function LeaveAttendanceConfigPanel({
                               toNumericDays(lt.annual_allowance_days) + 1
                             )
                           }
-                          aria-label={`Increase allowance for ${lt.name}`}
+                          aria-label={`+1d increase allowance for ${lt.name}`}
                           className="text-[11px] px-2 py-1 h-auto"
                         >
                           +1d

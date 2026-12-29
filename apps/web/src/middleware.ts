@@ -23,7 +23,8 @@ export default function middleware(req: NextRequest, ev: NextFetchEvent) {
     process.env.ALLOW_E2E_AUTH_BYPASS === "true"
   ) {
     const e2eHeader = req.headers.get("x-e2e-test");
-    const isE2ETest = e2eHeader === "true" || e2eHeader === "1";
+    const hasE2eIdentityCookie = Boolean(req.cookies.get("e2e_identity")?.value);
+    const isE2ETest = e2eHeader === "true" || e2eHeader === "1" || hasE2eIdentityCookie;
     // In automated Playwright testing: redirect unauthenticated protected routes to /sign-in
     if (!isPublicRoute(req) && !isE2ETest) {
       const signInUrl = new URL("/sign-in", req.url);

@@ -382,31 +382,41 @@ export default function ApprovalsPage() {
 
       {/* Action Notification Banners */}
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-md border border-success/30 bg-success/10 p-4 text-success">
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-md border border-success/30 bg-success/10 p-4 text-success"
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-success" />
+            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden="true" />
             <span className="text-sm font-medium">{actionSuccess}</span>
           </div>
           <button
+            type="button"
+            aria-label="Dismiss success message"
             onClick={() => setActionSuccess(null)}
-            className="text-success hover:text-success"
+            className="text-success hover:text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
       {actionError && (
-        <div className="flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive"
+        >
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-destructive" />
+            <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden="true" />
             <span className="text-sm font-medium">{actionError}</span>
           </div>
           <button
+            type="button"
+            aria-label="Dismiss error message"
             onClick={() => setActionError(null)}
-            className="text-destructive hover:text-destructive"
+            className="text-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -439,7 +449,12 @@ export default function ApprovalsPage() {
           </div>
 
           {/* List Cards */}
-          <div className="space-y-2.5 max-h-[700px] overflow-y-auto pr-1">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Approval requests list"
+            className="space-y-2.5 max-h-[700px] overflow-y-auto pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-small"
+          >
             {effectiveIsLoading ? (
               <div className="space-y-2.5 animate-pulse" aria-busy="true">
                 {Array.from({ length: 3 }).map((_, idx) => (

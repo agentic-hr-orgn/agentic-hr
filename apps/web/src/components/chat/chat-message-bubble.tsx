@@ -82,7 +82,7 @@ export function ChatMessageBubble({
           <LangText as="p" className="text-xs leading-relaxed whitespace-pre-wrap">
             {message.content}
           </LangText>
-          <p className="mt-1.5 text-[10px] text-primary-foreground/80 text-right">
+          <p className="mt-1.5 text-[10px] text-primary-foreground text-right">
             {formatDateTime(message.created_at)}
           </p>
         </div>
@@ -297,7 +297,7 @@ export function ChatMessageBubble({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="Thumbs Up"
+                aria-label="Thumbs Up — Helpful"
                 aria-pressed={currentRating === "up"}
                 disabled={isFeedbackPending || isOffline || !onFeedback}
                 onClick={() => onFeedback?.(message.id, "up")}
@@ -314,7 +314,7 @@ export function ChatMessageBubble({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="Thumbs Down"
+                aria-label="Thumbs Down — Needs Improvement"
                 aria-pressed={currentRating === "down"}
                 disabled={isFeedbackPending || isOffline || !onFeedback}
                 onClick={() => {
