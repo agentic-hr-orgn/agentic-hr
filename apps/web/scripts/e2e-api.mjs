@@ -64,9 +64,12 @@ function replaceDatabaseName(rawUrl, dbName) {
 
 /**
  * Kills a child process and its full descendant tree cleanly (Windows-safe).
+ * On Linux/macOS, `detached: false` keeps uv + uvicorn inside Playwright's process group,
+ * so signaling the child directly avoids leaving orphaned process groups holding stdio pipes open.
  * @param {import("node:child_process").ChildProcess | null} child
+ * @param {NodeJS.Signals} [signal]
  */
-function killProcessTree(child) {
+function killProcessTree(child, signal = "SIGTERM") {
   if (!child || !child.pid) {
     return;
   }
@@ -75,13 +78,9 @@ function killProcessTree(child) {
     return;
   }
   try {
-    process.kill(-child.pid, "SIGKILL");
+    child.kill(signal);
   } catch {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-      // Process already exited.
-    }
+    // Process already exited.
   }
 }
 
@@ -182,7 +181,7 @@ function shutdown(exitCode = 0) {
     return;
   }
   shuttingDown = true;
-  killProcessTree(apiChild);
+  killProcessTree(apiChild, "SIGTERM");
   apiChild = null;
   process.exit(exitCode);
 }
@@ -190,7 +189,7 @@ function shutdown(exitCode = 0) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 process.on("exit", () => {
-  killProcessTree(apiChild);
+  killProcessTree(apiChild, "SIGKILL");
 });
 
 console.log(
@@ -215,7 +214,7 @@ apiChild = spawn(
   ],
   {
     cwd: apiDir,
-    detached: process.platform !== "win32",
+    detached: false,
     env: {
       ...process.env,
       ENVIRONMENT: "test",
