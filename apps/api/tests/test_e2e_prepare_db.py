@@ -169,6 +169,9 @@ async def test_e2e_prepare_db_create_and_drop_lifecycle_prints_zero_secrets(
     db_name = str(state["db_name"])
     assert db_name.startswith("agentic_hr_e2e_")
     assert state["seeded_policy_id"]
+    assert any(p.is_file() for p in storage_root.rglob("*")), (
+        f"Expected seeded policy upload inside ephemeral storage_root ({storage_root})."
+    )
 
     # Confirm DB exists and contains the active indexed seeded policy document
     base_mig, _base_app, _vals = _resolve_base_urls()

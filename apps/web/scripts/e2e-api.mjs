@@ -223,7 +223,7 @@ apiChild = spawn(
       INGEST_INLINE: "true",
       RATE_LIMIT_ENABLED: "false",
       STORAGE_BACKEND: "local",
-      LOCAL_STORAGE_ROOT: state.storage_root,
+      AGENTIC_HR_LOCAL_STORAGE_ROOT: state.storage_root,
       DATABASE_URL: ephAppUrl,
       MIGRATION_DATABASE_URL: ephMigUrl,
       REDIS_URL: getConfig("REDIS_URL") || "redis://127.0.0.1:6379/0",

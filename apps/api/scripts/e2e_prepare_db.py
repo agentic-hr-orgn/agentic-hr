@@ -3,7 +3,7 @@ Ephemeral E2E PostgreSQL database & test-only ASGI factory for Playwright live E
 
 CRITICAL INVARIANTS:
 - Zero top-level ``app.*`` imports so callers can bind ``DATABASE_URL`` /
-  ``MIGRATION_DATABASE_URL`` / ``LOCAL_STORAGE_ROOT`` before ``app.core.config``
+  ``MIGRATION_DATABASE_URL`` / ``AGENTIC_HR_LOCAL_STORAGE_ROOT`` before ``app.core.config``
   and ``app.db.session`` instantiate singletons.
 - Strictly refuses execution outside ``ENVIRONMENT in ("development", "test")``.
 - ``create_e2e_asgi_app()`` additionally requires ``USE_FAKE_INTEGRATIONS=true``
@@ -261,7 +261,7 @@ def _run_seed_policy_subprocess(
     child_env["INGEST_INLINE"] = "true"
     child_env["RATE_LIMIT_ENABLED"] = "false"
     child_env["STORAGE_BACKEND"] = "local"
-    child_env["LOCAL_STORAGE_ROOT"] = str(storage_root)
+    child_env["AGENTIC_HR_LOCAL_STORAGE_ROOT"] = str(storage_root)
     child_env["DATABASE_URL"] = app_url
     child_env["MIGRATION_DATABASE_URL"] = migrator_url
     child_env.setdefault("CLERK_ISSUER", "https://clerk.ci.agentic-hr.local")
