@@ -1,0 +1,140 @@
+# Agentic HR Core — gitleaks v8.30.1 exact historical fingerprint baseline (Owner Option B).
+# Zero path-wide, file-wide, or rule-wide ignores are permitted.
+# Every entry below was verified during Sprint 6 Prompt 6.5 Phase A full-history audit
+# (90 commits, 64 raw hits, 45 unique fingerprints, 0 live/unrotated credentials).
+# See docs/security/gitleaks-history-report.md for full classification & attestation.
+
+# False positive (JS identifier or English docstring prose)
+d917bc2ce31113d7185ad9d2a09688b7e37e25de:apps/web/e2e/support/console-guard.ts:generic-api-key:143
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+d917bc2ce31113d7185ad9d2a09688b7e37e25de:apps/web/scripts/e2e-api.mjs:generic-api-key:20
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+d917bc2ce31113d7185ad9d2a09688b7e37e25de:.github/workflows/ci.yml:generic-api-key:230
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+689b71b4f80568d69b7bc36f4cab741f14c13923:.github/workflows/ci.yml:generic-api-key:331
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+d917bc2ce31113d7185ad9d2a09688b7e37e25de:apps/api/scripts/e2e_prepare_db.py:generic-api-key:52
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+d1540c28dd04f9e33b182cda54ad15d0b81822b3:apps/api/tests/test_clerk_jwt_leeway.py:generic-api-key:52
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+d1540c28dd04f9e33b182cda54ad15d0b81822b3:apps/api/tests/test_clerk_jwt_leeway.py:generic-api-key:53
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+208e5336fcc7955f61a64114c2f3ea0f2c59a997:apps/api/tests/test_kek_registry_hardening.py:generic-api-key:54
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+d1540c28dd04f9e33b182cda54ad15d0b81822b3:apps/api/tests/test_seed_dotenv_and_names.py:generic-api-key:40
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+208e5336fcc7955f61a64114c2f3ea0f2c59a997:.github/workflows/ci.yml:generic-api-key:530
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+208e5336fcc7955f61a64114c2f3ea0f2c59a997:apps/api/tests/test_preflight.py:generic-api-key:126
+
+# False positive (JS identifier or English docstring prose)
+208e5336fcc7955f61a64114c2f3ea0f2c59a997:apps/api/app/core/encryption.py:generic-api-key:343
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+208e5336fcc7955f61a64114c2f3ea0f2c59a997:apps/api/tests/test_model_gateway_failover.py:generic-api-key:63
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+689b71b4f80568d69b7bc36f4cab741f14c13923:apps/api/scripts/ephemeral_db.py:generic-api-key:81
+
+# Public Clerk dev publishable test key (pk_test_); blocked when NODE_ENV=production
+93cd37cf8db30706a7df8f6c50f636246bcfa70d:apps/web/src/lib/theme.ts:generic-api-key:7
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+65c15d8704623034be861bd82569ea4075121eba:.github/workflows/ci.yml:generic-api-key:209
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+65c15d8704623034be861bd82569ea4075121eba:.github/workflows/nightly-real-eval.yml:generic-api-key:66
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+65c15d8704623034be861bd82569ea4075121eba:apps/api/tests/test_stage7_eval_assertions.py:generic-api-key:461
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+65c15d8704623034be861bd82569ea4075121eba:apps/api/tests/test_stage7_eval_assertions.py:generic-api-key:462
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+c44bf37561680d381a81bb87d4a98be30ed762cc:apps/api/tests/test_policy_parse_limits.py:generic-api-key:447
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+c44bf37561680d381a81bb87d4a98be30ed762cc:apps/api/tests/test_policy_parse_limits.py:generic-api-key:448
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+6087f35680c78b63b34b5eb08d18897199effd41:apps/api/tests/test_storage_settings_guards.py:generic-api-key:30
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+6087f35680c78b63b34b5eb08d18897199effd41:apps/api/tests/test_storage_settings_guards.py:generic-api-key:31
+
+# Mock OAuth bearer token literal in unit test
+1bb9a10f9966d2627670794d62a57b5b6ae597c0:apps/api/tests/test_calendar_idempotency.py:generic-api-key:56
+
+# Mock OAuth bearer token literal in unit test
+164af80c085ec4d5a3eaf7c3d87d79c9ee225ac0:apps/api/tests/test_email_activity_retry.py:generic-api-key:99
+
+# Public Clerk dev publishable test key (pk_test_); blocked when NODE_ENV=production
+ec7fbcf03f7a3c915611087e5ae2b9a8f675d39d:apps/web/next.config.mjs:generic-api-key:5
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+7d39506bc47794458c9fc7f69b204da7a5ab1852:apps/api/tests/test_reconcile_disabled_guard.py:generic-api-key:155
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+7d39506bc47794458c9fc7f69b204da7a5ab1852:apps/api/tests/test_reconcile_disabled_guard.py:generic-api-key:156
+
+# Public Clerk dev publishable test key (pk_test_); blocked when NODE_ENV=production
+ec7fbcf03f7a3c915611087e5ae2b9a8f675d39d:apps/web/src/test/security-headers.test.ts:generic-api-key:16
+
+# Public Clerk dev publishable test key (pk_test_); blocked when NODE_ENV=production
+ec7fbcf03f7a3c915611087e5ae2b9a8f675d39d:apps/web/src/test/security-headers.test.ts:generic-api-key:33
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+b44e09eac9d696dc43622c1616f956159be90bc3:apps/api/tests/test_security_hardening.py:generic-api-key:253
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+b44e09eac9d696dc43622c1616f956159be90bc3:apps/api/tests/test_security_hardening.py:generic-api-key:254
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+b44e09eac9d696dc43622c1616f956159be90bc3:apps/api/tests/test_startup_config_guards.py:generic-api-key:56
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+b44e09eac9d696dc43622c1616f956159be90bc3:apps/api/tests/test_startup_config_guards.py:generic-api-key:57
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+e4cfe17aed72a3a92436d00615098bae9e40c4b3:apps/api/tests/test_security_hardening.py:generic-api-key:249
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+e4cfe17aed72a3a92436d00615098bae9e40c4b3:apps/api/tests/test_security_hardening.py:generic-api-key:250
+
+# Synthetic unit-test SECRET_KEY fixture literal; never used outside tests
+e4cfe17aed72a3a92436d00615098bae9e40c4b3:apps/api/tests/test_pre_stage5_security_hardening.py:generic-api-key:56
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+e4cfe17aed72a3a92436d00615098bae9e40c4b3:apps/api/tests/test_pre_stage5_security_hardening.py:generic-api-key:57
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); prod fails closed
+b5ae384e26c6d265e2a069f24fa985a9f654c6dc:.github/workflows/ci.yml:generic-api-key:48
+
+# Mock OAuth bearer token literal in unit test
+413ac9f0a2ba1578f900e8df835c545109db40af:apps/api/tests/test_drive_and_calendar_connectors.py:generic-api-key:524
+
+# Mock OAuth bearer token literal in unit test
+413ac9f0a2ba1578f900e8df835c545109db40af:apps/api/tests/test_connectors.py:generic-api-key:362
+
+# Synthetic unit-test encryption/gateway fixture literal
+2b38eb817366dc95ab0cf40ae1aca6786bb75720:apps/api/tests/test_field_encryption.py:generic-api-key:496
+
+# Synthetic unit-test encryption/gateway fixture literal
+2b38eb817366dc95ab0cf40ae1aca6786bb75720:apps/api/tests/test_model_gateway.py:generic-api-key:138
+
+# Dummy Stripe key canary literal for audit-log redaction test
+1e921d65447219a18370b542d83602cfc8eda93d:apps/api/tests/test_audit_logging.py:stripe-access-token:389
+
+# Dummy Stripe key canary literal for audit-log redaction test
+1e921d65447219a18370b542d83602cfc8eda93d:apps/api/tests/test_audit_logging.py:stripe-access-token:440

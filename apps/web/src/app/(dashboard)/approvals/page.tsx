@@ -189,6 +189,59 @@ export default function ApprovalsPage() {
     return approval.requester_id === currentUser.user_id || currentUser.role === "owner";
   };
 
+  const humanizeApprovalType = (type: string): string =>
+    type
+      .split(/[._-]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+
+  const getApprovalCardHeading = (item: ApprovalItem): string => {
+    switch (item.approval_type) {
+      case "leave_request":
+        return `${String(item.payload?.leave_type || "Leave")} (${String(item.payload?.days_count || 1)} days)`;
+      case "candidate_offer":
+        return `Offer: ${String(item.payload?.candidate_name || "Candidate")}`;
+      case "payroll_override":
+        return `Payroll: ${String(item.payload?.employee_name || "Employee")}`;
+      case "policy_exception":
+        return `Exception: ${String(item.payload?.policy_name || "Policy")}`;
+      case "policy.publish":
+        return `Publish: ${String(item.payload?.title || "Policy Document")}`;
+      case "leave.exception":
+        return `Leave Exception: ${String(item.payload?.employee_name || item.payload?.leave_type_code || "Employee")}`;
+      case "attendance.post_lock_edit":
+        return `Post-Lock Edit: ${String(item.payload?.employee_name || item.payload?.attendance_date || "Attendance")}`;
+      default: {
+        const label = humanizeApprovalType(item.approval_type);
+        return label ? `${label} Approval` : "Approval Request";
+      }
+    }
+  };
+
+  const getApprovalDetailTitle = (type: string): string => {
+    switch (type) {
+      case "leave_request":
+        return "Employee Leave Approval";
+      case "candidate_offer":
+        return "Candidate Job Offer Approval";
+      case "payroll_override":
+        return "Discretionary Payroll Override";
+      case "policy_exception":
+        return "Corporate Policy Exception";
+      case "policy.publish":
+        return "Policy Publish Approval";
+      case "leave.exception":
+        return "HR Leave Exception Approval";
+      case "attendance.post_lock_edit":
+        return "Post-Lock Attendance Edit Approval";
+      default: {
+        const label = humanizeApprovalType(type);
+        return label ? `${label} Approval` : "Approval Request";
+      }
+    }
+  };
+
   const getApprovalTypeBadge = (type: string) => {
     switch (type) {
       case "leave_request":
@@ -215,8 +268,26 @@ export default function ApprovalsPage() {
             <ShieldAlert className="mr-1 h-3 w-3" /> Policy Exception
           </Badge>
         );
+      case "policy.publish":
+        return (
+          <Badge variant="outline" className="border-info/30 bg-info/10 text-info">
+            <ShieldAlert className="mr-1 h-3 w-3" /> Policy Publish
+          </Badge>
+        );
+      case "leave.exception":
+        return (
+          <Badge variant="outline" className="border-warning/30 bg-warning/10 text-warning">
+            <Calendar className="mr-1 h-3 w-3" /> Leave Exception
+          </Badge>
+        );
+      case "attendance.post_lock_edit":
+        return (
+          <Badge variant="outline" className="border-warning/30 bg-warning/10 text-warning">
+            <Clock className="mr-1 h-3 w-3" /> Post-Lock Edit
+          </Badge>
+        );
       default:
-        return <Badge variant="outline">{type}</Badge>;
+        return <Badge variant="outline">{humanizeApprovalType(type) || type}</Badge>;
     }
   };
 
@@ -522,14 +593,7 @@ export default function ApprovalsPage() {
                       <div>
                         {getApprovalTypeBadge(item.approval_type)}
                         <h4 className="mt-2 font-semibold text-foreground text-sm">
-                          {item.approval_type === "leave_request" &&
-                            `${item.payload?.leave_type || "Leave"} (${item.payload?.days_count || 1} days)`}
-                          {item.approval_type === "candidate_offer" &&
-                            `Offer: ${item.payload?.candidate_name || "Candidate"}`}
-                          {item.approval_type === "payroll_override" &&
-                            `Payroll: ${item.payload?.employee_name || "Employee"}`}
-                          {item.approval_type === "policy_exception" &&
-                            `Exception: ${item.payload?.policy_name || "Policy"}`}
+                          {getApprovalCardHeading(item)}
                         </h4>
                       </div>
                       <div className="flex flex-col items-end gap-1">
@@ -570,13 +634,7 @@ export default function ApprovalsPage() {
                     </div>
                   </div>
                   <CardTitle className="mt-2 text-xl text-foreground">
-                    {activeApproval.approval_type === "leave_request" && "Employee Leave Approval"}
-                    {activeApproval.approval_type === "candidate_offer" &&
-                      "Candidate Job Offer Approval"}
-                    {activeApproval.approval_type === "payroll_override" &&
-                      "Discretionary Payroll Override"}
-                    {activeApproval.approval_type === "policy_exception" &&
-                      "Corporate Policy Exception"}
+                    {getApprovalDetailTitle(activeApproval.approval_type)}
                   </CardTitle>
                   <CardDescription>
                     Submitted on {formatDateTime(activeApproval.created_at)} by{" "}
@@ -781,6 +839,107 @@ export default function ApprovalsPage() {
                             </span>
                             <p className="font-medium text-foreground mt-1">
                               {String(activeApproval.payload?.impact_assessment ?? "")}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeApproval.approval_type === "policy.publish" && (
+                        <div className="grid grid-cols-2 gap-4 text-sm">
+                          <div>
+                            <span className="text-xs text-muted-foreground">Policy Title:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.title ?? "Policy Document")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Version:</span>
+                            <p className="font-medium text-foreground">
+                              v{String(activeApproval.payload?.version ?? 1)}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Visibility:</span>
+                            <p className="font-medium text-foreground capitalize">
+                              {String(activeApproval.payload?.visibility ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Chunks Indexed:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.chunk_count ?? 0)}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeApproval.approval_type === "leave.exception" && (
+                        <div className="grid grid-cols-2 gap-4 text-sm">
+                          <div>
+                            <span className="text-xs text-muted-foreground">Employee:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.employee_name ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Leave Type:</span>
+                            <p className="font-medium text-foreground uppercase">
+                              {String(activeApproval.payload?.leave_type_code ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Date Range:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.start_date ?? "")} &rarr;{" "}
+                              {String(activeApproval.payload?.end_date ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Working Days:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.working_days ?? "")}
+                            </p>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-xs text-muted-foreground">Justification:</span>
+                            <p className="font-medium text-foreground mt-1">
+                              {String(activeApproval.payload?.justification ?? "")}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeApproval.approval_type === "attendance.post_lock_edit" && (
+                        <div className="grid grid-cols-2 gap-4 text-sm">
+                          <div>
+                            <span className="text-xs text-muted-foreground">Employee:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.employee_name ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Attendance Date:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.attendance_date ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Status Change:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.previous_status ?? "NONE")} &rarr;{" "}
+                              {String(activeApproval.payload?.new_status ?? "")}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-muted-foreground">Locked Month:</span>
+                            <p className="font-medium text-foreground">
+                              {String(activeApproval.payload?.year_month ?? "")}
+                            </p>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-xs text-muted-foreground">Reason:</span>
+                            <p className="font-medium text-foreground mt-1">
+                              {String(activeApproval.payload?.reason ?? "")}
                             </p>
                           </div>
                         </div>

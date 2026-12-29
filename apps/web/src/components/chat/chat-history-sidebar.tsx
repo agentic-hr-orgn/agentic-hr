@@ -94,7 +94,12 @@ export function ChatHistorySidebar({
         </div>
       </div>
 
-      <div className="flex-1 divide-y divide-border/60 max-h-[540px] overflow-y-auto p-2 space-y-1">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Chat session history"
+        className="flex-1 divide-y divide-border/60 max-h-[540px] overflow-y-auto p-2 space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         {isLoading ? (
           <div className="space-y-2 p-2" aria-busy="true">
             <div className="h-12 rounded-small bg-muted animate-pulse" />

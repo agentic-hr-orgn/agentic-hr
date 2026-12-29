@@ -5530,6 +5530,11 @@ export interface components {
             employees_ok: boolean;
             /** Can Go Live */
             can_go_live: boolean;
+            /**
+             * Sheets Registered
+             * @default false
+             */
+            sheets_registered: boolean;
             counts: components["schemas"]["OnboardingReadinessCounts"];
             /** Missing Items */
             missing_items: string[];

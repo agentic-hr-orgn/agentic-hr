@@ -41,8 +41,9 @@ async def get_onboarding_state(
         tenant_id=current_user.tenant_id,
         actor_id=current_user.user_id,
     )
+    response = await OnboardingService.to_state_response(db, state)
     await db.commit()
-    return OnboardingStateResponse.model_validate(state)
+    return response
 
 
 @router.put("/steps/{step}", response_model=OnboardingStateResponse)

@@ -22,6 +22,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.timezones import get_karachi_tz
 from app.integrations.base import GmailDeliveryError
 from app.models.connector import SentMessage
@@ -306,7 +307,7 @@ class DocumentExpiryService:
                                 "document_name": doc_title,
                                 "expiry_date": exp_date.isoformat(),
                                 "days_until_expiry": str(days_remaining),
-                                "action_url": f"http://localhost:3000/employees/{emp_id}",
+                                "action_url": f"{settings.FRONTEND_BASE_URL.rstrip('/')}/employees",
                                 "company_name": tenant_name,
                             },
                         }

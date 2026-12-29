@@ -464,4 +464,5 @@ def test_05_staging_production_rejects_force_model_nodes(env_name: str) -> None:
             STORAGE_BACKEND="s3",
             STORAGE_BUCKET="agentic-hr-prod-vault",
             STORAGE_KMS_KEY_ID="arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
+            FRONTEND_BASE_URL="https://app.example.com",
         )

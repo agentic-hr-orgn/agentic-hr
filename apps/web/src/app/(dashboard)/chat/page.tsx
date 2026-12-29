@@ -459,8 +459,10 @@ export default function PolicyChatPage() {
 
             <CardContent className="p-0 flex flex-col">
               <div
-                aria-label="Conversation messages"
-                className="min-h-[380px] max-h-[540px] overflow-y-auto p-4 space-y-4 bg-background/60"
+                tabIndex={0}
+                role="region"
+                aria-label="Policy Brain conversation messages"
+                className="min-h-[380px] max-h-[540px] overflow-y-auto p-4 space-y-4 bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {activeSessionId && isMessagesLoading ? (
                   <p className="text-center text-xs text-muted-foreground py-10">

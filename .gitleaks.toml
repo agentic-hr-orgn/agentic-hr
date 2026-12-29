@@ -1,0 +1,4 @@
+title = "Agentic HR Core gitleaks configuration"
+
+[extend]
+useDefault = true

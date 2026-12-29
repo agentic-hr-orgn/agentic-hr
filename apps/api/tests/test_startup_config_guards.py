@@ -61,6 +61,7 @@ _VALID_PROD_KWARGS = {
     "STORAGE_BACKEND": "s3",
     "STORAGE_BUCKET": "agentic-hr-prod-vault",
     "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
+    "FRONTEND_BASE_URL": "https://app.example.com",
 }
 
 _SENSITIVE_ENV_VARS = (
@@ -84,6 +85,7 @@ _SENSITIVE_ENV_VARS = (
     "RATE_LIMIT_FAIL_OPEN",
     "REDIS_URL",
     "TEMPORAL_ADDRESS",
+    "FRONTEND_BASE_URL",
     "CHEAP_FALLBACK_PROVIDER",
     "CHEAP_FALLBACK_MODEL_ID",
     "CHEAP_FALLBACK_API_KEY",
@@ -247,6 +249,26 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
             _env_file=None,
             **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "TEMPORAL_ADDRESS": "   "},
         )
+
+    # FRONTEND_BASE_URL guards in staging/production (P3-53)
+    for bad_frontend_url in (
+        "",
+        "   ",
+        "http://app.example.com",
+        "https://localhost:3000",
+        "https://127.0.0.1:3000",
+        "https://sub.localhost",
+        "https://<your-app>.example.com",
+    ):
+        with pytest.raises(ValidationError, match="FRONTEND_BASE_URL"):
+            Settings(
+                _env_file=None,
+                **{
+                    **_VALID_PROD_KWARGS,
+                    "ENVIRONMENT": env_name,
+                    "FRONTEND_BASE_URL": bad_frontend_url,
+                },
+            )
 
     # Fallback / debug / fake-integration bans
     for bad_override in (

@@ -31,6 +31,11 @@ from sqlalchemy.pool import NullPool
 from app.core.config import Settings, settings
 from app.core.encryption import KeyConfigurationError, KeyRegistry
 from app.core.redis import check_redis_health, close_redis
+from app.core.schema_invariants import (
+    APP_ROLE_NAME,
+    check_all_schema_invariants,
+    check_no_truncate_grants,
+)
 from app.db.session import get_expected_alembic_heads
 from app.services.object_storage import (
     GcsObjectStorage,
@@ -39,7 +44,6 @@ from app.services.object_storage import (
     get_object_storage,
 )
 
-_NON_RLS_SYSTEM_TABLES: frozenset[str] = frozenset({"alembic_version", "roles"})
 _REQUIRED_EXTENSIONS: tuple[str, ...] = ("vector", "pg_trgm")
 _PREFLIGHT_TIMEOUT_SECONDS = 5.0
 
@@ -128,37 +132,32 @@ async def _check_db_role(conn: AsyncConnection, cfg: Settings) -> dict[str, Any]
 
 
 async def _check_rls_and_grants(conn: AsyncConnection) -> dict[str, Any]:
-    unforced_rows = (
-        await conn.execute(
-            text(
-                "SELECT c.relname "
-                "FROM pg_class c "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
-                "AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity) "
-                "ORDER BY c.relname;"
-            )
-        )
-    ).fetchall()
-    unforced = [str(r[0]) for r in unforced_rows if str(r[0]) not in _NON_RLS_SYSTEM_TABLES]
+    """Delegates all Criterion 9 live-schema invariants to `app.core.schema_invariants`."""
+    current_user_val = (await conn.execute(text("SELECT current_user;"))).scalar_one_or_none()
+    active_role = str(current_user_val) if current_user_val else APP_ROLE_NAME
+    report = await check_all_schema_invariants(conn, role_name=APP_ROLE_NAME)
 
-    trunc_rows = (
-        await conn.execute(
-            text(
-                "SELECT table_name "
-                "FROM information_schema.role_table_grants "
-                "WHERE grantee = current_user AND privilege_type = 'TRUNCATE' "
-                "ORDER BY table_name;"
-            )
-        )
-    ).fetchall()
-    trunc_tables = [str(r[0]) for r in trunc_rows]
+    trunc_violations = list(report.truncate_grants)
+    if active_role != APP_ROLE_NAME:
+        trunc_violations.extend(await check_no_truncate_grants(conn, role_name=active_role))
 
-    ok = (len(unforced) == 0) and (len(trunc_tables) == 0)
+    unforced = [v.object_name.removeprefix("public.") for v in report.unforced_rls]
+    trunc_tables = sorted({v.object_name.removeprefix("public.") for v in trunc_violations})
+
+    extra_violation_counts = {
+        "policy_violation_count": len(report.missing_with_check),
+        "view_violation_count": len(report.insecure_views),
+        "append_only_violation_count": len(report.append_only_grants),
+        "trigger_violation_count": len(report.attendance_lock_trigger),
+        "security_definer_violation_count": len(report.security_definer_search_path),
+        "app_role_violation_count": len(report.app_role_attributes),
+    }
+    ok = report.ok and len(trunc_tables) == 0
     payload: dict[str, Any] = {
         "ok": ok,
         "unforced_table_count": len(unforced),
         "truncate_grant_count": len(trunc_tables),
+        **extra_violation_counts,
     }
     if unforced:
         payload["unforced_tables"] = unforced[:20]

@@ -270,6 +270,32 @@ export function Step5TestLaunch({
             </div>
           )}
 
+          {/* Informational Non-Blocking Google Sheets Provisioning Status (P3-52) */}
+          {!isLoading && readiness && (
+            <div
+              role="status"
+              data-testid="sheets-registered-info"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-small border border-border bg-muted/40 px-4 py-2.5 text-xs"
+            >
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <CheckCircle2
+                  className={`h-4 w-4 shrink-0 ${
+                    readiness.sheets_registered ? "text-success" : "text-muted-foreground"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {readiness.sheets_registered
+                    ? "Google Sheets sync tabs are provisioned for this tenant."
+                    : "Optional: Google Sheets sync tabs are not yet provisioned. You can launch now and provision them later in Settings \u2192 Connectors."}
+                </span>
+              </div>
+              <Badge variant={readiness.sheets_registered ? "success" : "outline"}>
+                {readiness.sheets_registered ? "Sheets Provisioned" : "Optional"}
+              </Badge>
+            </div>
+          )}
+
           {/* Go-Live CTA Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-medium border border-border bg-background p-4">
             <div className="text-xs text-muted-foreground">
