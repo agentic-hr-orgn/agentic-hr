@@ -21,24 +21,26 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.idempotency import (
     IdempotencyConflictError,
     IdempotencyGate,
     IdempotencyPayloadMismatchError,
     compute_payload_hash,
 )
-from app.core.timezones import iso_pkt, to_karachi
+from app.core.timezones import DEFAULT_TIMEZONE, normalize_to_timezone, validate_iana_timezone
 from app.integrations.base import GmailDeliveryError
 from app.models.connector import ConnectorCredential
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.idempotency import IdempotencyRecord
+from app.models.leave import WorkWeek
 from app.models.onboarding_state import OnboardingState
 from app.models.policy_document import PolicyDocument
-from app.models.sheets import SheetsSyncQueue
+from app.models.sheets import SheetsSyncQueue, TenantSpreadsheet
 from app.models.tenant import set_tenant_context
 from app.models.tenant_entity import Tenant
 from app.schemas.onboarding import (
@@ -145,6 +147,80 @@ class OnboardingService:
         await session.flush()
         return state
 
+    @staticmethod
+    async def resolve_tenant_timezone(
+        session: AsyncSession,
+        tenant_id: UUID | str,
+        *,
+        structure_config: dict[str, Any] | None = None,
+    ) -> str:
+        """
+        Resolves the tenant's validated IANA timezone using the canonical precedence:
+        WorkWeek.timezone (if non-default or onboarding unset) ->
+        OnboardingState.structure_config["timezone"] -> WorkWeek.timezone -> Asia/Karachi.
+        """
+        t_id = UUID(str(tenant_id))
+
+        ww_tz: str | None = None
+        raw_ww_tz = (
+            await session.execute(
+                select(WorkWeek.timezone).where(WorkWeek.tenant_id == t_id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if isinstance(raw_ww_tz, str) and raw_ww_tz.strip():
+            try:
+                ww_tz = validate_iana_timezone(raw_ww_tz)
+            except ValueError:
+                logger.warning("Invalid WorkWeek.timezone for tenant_id=%s; ignoring value", t_id)
+
+        raw_cfg = structure_config
+        if raw_cfg is None:
+            raw_cfg = (
+                await session.execute(
+                    select(OnboardingState.structure_config)
+                    .where(OnboardingState.tenant_id == t_id)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+
+        onb_tz: str | None = None
+        if isinstance(raw_cfg, dict):
+            raw_onb_tz = raw_cfg.get("timezone")
+            if isinstance(raw_onb_tz, str) and raw_onb_tz.strip():
+                try:
+                    onb_tz = validate_iana_timezone(raw_onb_tz)
+                except ValueError:
+                    logger.warning(
+                        "Invalid onboarding_state timezone for tenant_id=%s; ignoring value",
+                        t_id,
+                    )
+
+        if ww_tz is not None and (ww_tz != DEFAULT_TIMEZONE or onb_tz is None):
+            return ww_tz
+        if onb_tz is not None:
+            return onb_tz
+        if ww_tz is not None:
+            return ww_tz
+        return DEFAULT_TIMEZONE
+
+    @classmethod
+    async def to_state_response(
+        cls,
+        session: AsyncSession,
+        state: OnboardingState,
+    ) -> OnboardingStateResponse:
+        """Serializes OnboardingState with launched_at formatted in the tenant's resolved timezone."""
+        tz_name = await cls.resolve_tenant_timezone(
+            session,
+            state.tenant_id,
+            structure_config=state.structure_config
+            if isinstance(state.structure_config, dict)
+            else None,
+        )
+        resp = OnboardingStateResponse.model_validate(state)
+        resp._resolved_timezone = tz_name
+        return resp
+
     @classmethod
     async def save_step(
         cls,
@@ -215,7 +291,7 @@ class OnboardingService:
             tenant_id=t_id,
         )
 
-        return OnboardingStateResponse.model_validate(state)
+        return await cls.to_state_response(session, state)
 
     @staticmethod
     async def compute_readiness(
@@ -225,11 +301,12 @@ class OnboardingService:
     ) -> OnboardingReadinessResponse:
         """
         Deterministically computes Step 5 readiness checklist:
-        - connectors_ok: active Google connector credential exists and status == "connected"
-        - policies_ok: COUNT(policy_documents) >= 1
+        - connectors_ok: active writable unpaused Google connector credential exists
+        - policies_ok: COUNT(non-archived policies with ingestion_status='indexed' or lifecycle_status='active') >= 1
         - departments_ok: COUNT(departments) >= 1
         - employees_ok: COUNT(employees) >= 1
         - can_go_live: all 4 true
+        - sheets_registered: informational non-blocking flag for active tenant_spreadsheets rows
         """
         t_id = UUID(str(tenant_id))
 
@@ -240,6 +317,8 @@ class OnboardingService:
                         ConnectorCredential.tenant_id == t_id,
                         ConnectorCredential.provider == "google",
                         ConnectorCredential.status == "connected",
+                        ConnectorCredential.is_read_only.is_(False),
+                        ConnectorCredential.jobs_paused.is_(False),
                     )
                 )
             ).scalar()
@@ -251,6 +330,10 @@ class OnboardingService:
                     select(func.count(PolicyDocument.id)).where(
                         PolicyDocument.tenant_id == t_id,
                         PolicyDocument.lifecycle_status != "archived",
+                        or_(
+                            PolicyDocument.ingestion_status == "indexed",
+                            PolicyDocument.lifecycle_status == "active",
+                        ),
                     )
                 )
             ).scalar()
@@ -272,20 +355,35 @@ class OnboardingService:
             ).scalar()
             or 0
         )
+        sheets_count = int(
+            (
+                await session.execute(
+                    select(func.count(TenantSpreadsheet.id)).where(
+                        TenantSpreadsheet.tenant_id == t_id,
+                        TenantSpreadsheet.status == "active",
+                    )
+                )
+            ).scalar()
+            or 0
+        )
 
         connectors_ok = connectors_count >= 1
         policies_ok = policies_count >= 1
         departments_ok = departments_count >= 1
         employees_ok = employees_count >= 1
         can_go_live = connectors_ok and policies_ok and departments_ok and employees_ok
+        sheets_registered = sheets_count >= 1
 
         missing_items: list[str] = []
         if not connectors_ok:
             missing_items.append(
-                "Connect an active Google Workspace credential (status must be 'connected')."
+                "Connect an active, writable Google Workspace credential "
+                "(status 'connected', read-only disabled, jobs unpaused)."
             )
         if not policies_ok:
-            missing_items.append("Upload at least one corporate policy document (Step 2).")
+            missing_items.append(
+                "Upload and index at least one corporate policy document (Step 2)."
+            )
         if not departments_ok:
             missing_items.append("Create at least one organizational department (Step 3).")
         if not employees_ok:
@@ -297,6 +395,7 @@ class OnboardingService:
             departments_ok=departments_ok,
             employees_ok=employees_ok,
             can_go_live=can_go_live,
+            sheets_registered=sheets_registered,
             counts=OnboardingReadinessCounts(
                 connectors=connectors_count,
                 policies=policies_count,
@@ -331,9 +430,11 @@ class OnboardingService:
         t_id = UUID(str(tenant_id))
         actor_uuid = UUID(str(actor_id))
 
-        # 1. Deterministic Readiness Gate
+        # 1. Deterministic Readiness Gate (enforced strictly before initial Go-Live;
+        # already-live tenants may re-invoke launch idempotently to invite newly added staff)
+        state = await cls.get_or_create_state(session, tenant_id=t_id, actor_id=actor_uuid)
         readiness = await cls.compute_readiness(session, tenant_id=t_id)
-        if not readiness.can_go_live:
+        if not state.is_live and not readiness.can_go_live:
             missing_summary = "; ".join(readiness.missing_items)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -372,14 +473,28 @@ class OnboardingService:
         # Phase 1: Domain State Mutation, Sheets Queue, Outbox & Audit -> COMMIT
         # ----------------------------------------------------------------------
         state = await cls.get_or_create_state(session, tenant_id=t_id, actor_id=actor_uuid)
-        launched_pkt = state.launched_at or to_karachi(datetime.now(UTC))
+        if state.launched_at is not None:
+            launched_utc = (
+                state.launched_at.astimezone(UTC)
+                if state.launched_at.tzinfo is not None
+                else state.launched_at.replace(tzinfo=UTC)
+            )
+        else:
+            launched_utc = datetime.now(UTC)
         state.is_live = True
-        state.launched_at = launched_pkt
+        state.launched_at = launched_utc
         state.current_step = 5
         existing_steps = [int(s) for s in (state.completed_steps or []) if isinstance(s, int)]
         state.completed_steps = sorted(set(existing_steps + [5]))
         state.updated_by = actor_uuid
         state.updated_at = datetime.now(UTC)
+        tenant_tz = await cls.resolve_tenant_timezone(
+            session,
+            t_id,
+            structure_config=state.structure_config
+            if isinstance(state.structure_config, dict)
+            else None,
+        )
 
         # Resolve tenant display name & department names for invitation templates & Sheets payload
         tenant_row = (
@@ -462,7 +577,7 @@ class OnboardingService:
                 )
                 sheets_queued += 1
 
-        launched_iso = iso_pkt(launched_pkt) or to_karachi(datetime.now(UTC)).isoformat()
+        launched_iso = normalize_to_timezone(launched_utc, tenant_tz).isoformat()
 
         await enqueue_outbox_event(
             session=session,
@@ -516,7 +631,7 @@ class OnboardingService:
                         "employee_name": snap["full_name"],
                         "job_title": snap["job_title"],
                         "department_name": snap["department_name"],
-                        "portal_url": "http://localhost:3000/dashboard",
+                        "portal_url": f"{settings.FRONTEND_BASE_URL.rstrip('/')}/",
                     },
                     idempotency_key=emp_invite_key,
                     actor_id=actor_uuid,

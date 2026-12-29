@@ -193,7 +193,12 @@ export function NotificationBell() {
           )}
 
           {/* List Body */}
-          <div className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-border">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Notifications list"
+            className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {isOffline ? (
               <div className="p-5 text-center text-xs text-muted-foreground">
                 Can&apos;t reach the server. Showing nothing rather than stale notifications.

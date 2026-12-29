@@ -75,6 +75,7 @@ const makeReadiness = (overrides: Partial<ReadinessChecklist> = {}): ReadinessCh
   departments_ok: true,
   employees_ok: true,
   can_go_live: true,
+  sheets_registered: false,
   counts: {
     connectors: 1,
     policies: 1,

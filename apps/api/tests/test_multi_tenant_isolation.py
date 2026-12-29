@@ -575,11 +575,14 @@ async def test_role_rbac_owner_vs_manager_vs_employee_permissions(
     resp_mgr = await async_client.patch(url, headers=headers_mgr, json=payload)
     assert resp_mgr.status_code == 403
 
-    # 3. Owner attempting update on fellow member -> 200 OK
+    # 3. Owner attempting update on fellow member -> 200 OK (always restore is_hr_head=False)
     headers_owner = {"Authorization": f"Bearer {ctx.company_a.owner.token}"}
     resp_owner = await async_client.patch(url, headers=headers_owner, json=payload)
-    assert resp_owner.status_code == 200
-    assert resp_owner.json()["is_hr_head"] is True
+    try:
+        assert resp_owner.status_code == 200
+        assert resp_owner.json()["is_hr_head"] is True
+    finally:
+        await async_client.patch(url, headers=headers_owner, json={"is_hr_head": False})
 
 
 @pytest.mark.asyncio

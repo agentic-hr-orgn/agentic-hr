@@ -69,6 +69,7 @@ _VALID_PROD_KWARGS: dict[str, object] = {
     "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
     "STRONG_MODEL_PROVIDER": "gemini",
     "STRONG_MODEL_ID": "gemini-3.8-flash",
+    "FRONTEND_BASE_URL": "https://app.example.com",
 }
 
 

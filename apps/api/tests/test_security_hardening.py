@@ -266,6 +266,7 @@ def test_05_settings_forbids_fake_integrations_in_production(monkeypatch) -> Non
         "STORAGE_BACKEND": "s3",
         "STORAGE_BUCKET": "agentic-hr-prod-vault",
         "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
+        "FRONTEND_BASE_URL": "https://app.example.com",
     }
     with pytest.raises(ValidationError) as exc_info:
         Settings(**{**valid_prod, "USE_FAKE_INTEGRATIONS": True})

@@ -30,48 +30,48 @@ Every mandatory requirement defined across Prompts 1 through 9 has been audited,
 ## 2. What Was Implemented
 
 ### 2.1 Workspace & Monorepo Topology
-- Root workspace manifest ([`package.json`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/package.json), [`pnpm-workspace.yaml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/pnpm-workspace.yaml)) declaring `apps/web`, `packages/ui`, and `packages/contracts`.
-- Root Python workspace manifest ([`pyproject.toml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/pyproject.toml)) declaring `apps/api` via `uv` workspace members.
-- Developer command interface parity via [`Makefile`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/Makefile) (Linux/macOS/WSL) and [`scripts/dev.ps1`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/scripts/dev.ps1) (native Windows PowerShell).
-- Permanent project instructions encoded in [`AGENTS.md`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/AGENTS.md) and [`CLAUDE.md`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/CLAUDE.md).
+- Root workspace manifest ([`package.json`](../package.json), [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)) declaring `apps/web`, `packages/ui`, and `packages/contracts`.
+- Root Python workspace manifest ([`pyproject.toml`](../pyproject.toml)) declaring `apps/api` via `uv` workspace members.
+- Developer command interface parity via [`Makefile`](../Makefile) (Linux/macOS/WSL) and [`scripts/dev.ps1`](../scripts/dev.ps1) (native Windows PowerShell).
+- Permanent project instructions encoded in [`AGENTS.md`](../AGENTS.md) and [`CLAUDE.md`](../CLAUDE.md).
 
 ### 2.2 Containerized Infrastructure
-- Local container topology configured in [`docker-compose.yml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/docker-compose.yml):
+- Local container topology configured in [`docker-compose.yml`](../docker-compose.yml):
   - **`agentic_hr_db`**: `pgvector/pgvector:0.8.0-pg16` on port `5432`.
   - **`agentic_hr_redis`**: `redis:7.4.2-alpine` on port `6379`.
   - **`agentic_hr_temporal`**: `temporalio/temporal:1.9.1` on ports `7233` (gRPC) and `8233` (UI).
 - Health checks configured for all three container services.
 
 ### 2.3 Backend API & Synthetic Business Services
-- FastAPI application entry point ([`apps/api/app/main.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/main.py)) configured with CORS, JSON logging, Request-ID middleware, and unified error handling.
-- Pydantic Settings management ([`apps/api/app/core/config.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/core/config.py)) reading `.env` with `USE_FAKE_INTEGRATIONS=true` switch.
-- Primary health probe ([`apps/api/app/api/v1/endpoints/health.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/api/v1/endpoints/health.py)) reporting database status, pgvector presence, and AI model routing (Gemini 3 Free Tier).
-- Database session factory ([`apps/api/app/db/session.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/db/session.py)) and initial Alembic pgvector migration ([`apps/api/alembic/versions/0001_initial_pgvector.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/alembic/versions/0001_initial_pgvector.py)).
-- Synthetic data schemas and service ([`apps/api/app/services/synthetic_service.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/services/synthetic_service.py)) providing Acme Tech Solutions company profile, 40 synthetic employees, and Google Sheets synced views.
+- FastAPI application entry point ([`apps/api/app/main.py`](../apps/api/app/main.py)) configured with CORS, JSON logging, Request-ID middleware, and unified error handling.
+- Pydantic Settings management ([`apps/api/app/core/config.py`](../apps/api/app/core/config.py)) reading `.env` with `USE_FAKE_INTEGRATIONS=true` switch.
+- Primary health probe ([`apps/api/app/api/v1/endpoints/health.py`](../apps/api/app/api/v1/endpoints/health.py)) reporting database status, pgvector presence, and AI model routing (Gemini 3 Free Tier).
+- Database session factory ([`apps/api/app/db/session.py`](../apps/api/app/db/session.py)) and initial Alembic pgvector migration ([`apps/api/alembic/versions/0001_initial_pgvector.py`](../apps/api/alembic/versions/0001_initial_pgvector.py)).
+- Synthetic data schemas and service ([`apps/api/app/services/synthetic_service.py`](../apps/api/app/services/synthetic_service.py)) providing Acme Tech Solutions company profile, 40 synthetic employees, and Google Sheets synced views.
 
 ### 2.4 Fake Integration Layer (ADR 006 & OAuth Whitelist)
-- Adapter pattern interface ([`apps/api/app/integrations/base.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/base.py)).
+- Adapter pattern interface ([`apps/api/app/integrations/base.py`](../apps/api/app/integrations/base.py)).
 - Fake adapters for all 4 external dependencies:
-  - **Gmail**: [`FakeGmailService`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/fake/fake_gmail.py) (simulates `gmail.send`, strictly rejects inbox reading).
-  - **Calendar**: [`FakeCalendarService`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/fake/fake_calendar.py) (simulates `calendar.events`).
-  - **Drive**: [`FakeDriveService`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/fake/fake_drive.py) (simulates `drive.file` CV uploads).
-  - **Sheets**: [`FakeSheetsService`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/fake/fake_sheets.py) (simulates synchronized directory reads).
-- Factory switch ([`apps/api/app/integrations/factory.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/factory.py)) routing strictly to fakes when `USE_FAKE_INTEGRATIONS=true`.
+  - **Gmail**: [`FakeGmailService`](../apps/api/app/integrations/fake/fake_gmail.py) (simulates `gmail.send`, strictly rejects inbox reading).
+  - **Calendar**: [`FakeCalendarService`](../apps/api/app/integrations/fake/fake_calendar.py) (simulates `calendar.events`).
+  - **Drive**: [`FakeDriveService`](../apps/api/app/integrations/fake/fake_drive.py) (simulates `drive.file` CV uploads).
+  - **Sheets**: [`FakeSheetsService`](../apps/api/app/integrations/fake/fake_sheets.py) (simulates synchronized directory reads).
+- Factory switch ([`apps/api/app/integrations/factory.py`](../apps/api/app/integrations/factory.py)) routing strictly to fakes when `USE_FAKE_INTEGRATIONS=true`.
 
 ### 2.5 Temporal Workflow Infrastructure
 - Official Temporal Python SDK integrated.
-- Background worker ([`apps/api/app/worker.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/worker.py)) listening on task queue `agentic-hr-task-queue`.
-- Three workflow activities ([`apps/api/app/workflows/activities.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/workflows/activities.py)):
+- Background worker ([`apps/api/app/worker.py`](../apps/api/app/worker.py)) listening on task queue `agentic-hr-task-queue`.
+- Three workflow activities ([`apps/api/app/workflows/activities.py`](../apps/api/app/workflows/activities.py)):
   1. `greeting_activity`: Activity formatting candidate greeting.
   2. `send_welcome_notification`: Routes to `FakeGmailService`.
   3. `schedule_interview_activity`: Routes to `FakeCalendarService`.
-- Multi-step workflow ([`apps/api/app/workflows/sample.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/workflows/sample.py)) orchestrating activities sequentially.
-- Trigger endpoint (`POST /api/v1/workflows/sample/trigger`) and CLI runner ([`apps/api/scripts/run_workflow.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/scripts/run_workflow.py)).
+- Multi-step workflow ([`apps/api/app/workflows/sample.py`](../apps/api/app/workflows/sample.py)) orchestrating activities sequentially.
+- Trigger endpoint (`POST /api/v1/workflows/sample/trigger`) and CLI runner ([`apps/api/scripts/run_workflow.py`](../apps/api/scripts/run_workflow.py)).
 
 ### 2.6 Basic Frontend Application & Theme
-- Next.js App Router application in [`apps/web`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web).
+- Next.js App Router application in [`apps/web`](../apps/web).
 - Route group `(dashboard)` isolating authenticated views from public layouts.
-- Responsive App Shell ([`apps/web/src/components/layout/app-shell.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/components/layout/app-shell.tsx)) with mobile drawer navigation.
+- Responsive App Shell ([`apps/web/src/components/layout/app-shell.tsx`](../apps/web/src/components/layout/app-shell.tsx)) with mobile drawer navigation.
 - Established design tokens:
   - **Navy Blue background**: `#102C54`
   - **Royal Blue accent**: `#2A5BDB`
@@ -79,25 +79,25 @@ Every mandatory requirement defined across Prompts 1 through 9 has been audited,
   - **Primary Text**: `#19365F`
   - **Secondary Text**: `#657895`
   - **App Border**: `#DFE5EF`
-- Reusable UI component package ([`packages/ui`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/packages/ui)) with `Button`, `Card`, and `Badge`.
+- Reusable UI component package ([`packages/ui`](../packages/ui)) with `Button`, `Card`, and `Badge`.
 - Navigation placeholders for future HR slices: `/candidates`, `/assessments`, `/policies`, `/employees`, and `/settings`.
 
 ### 2.7 Frontend/Backend Connection & State Management
-- TypeScript API client generation via `openapi-typescript` and `openapi-fetch` (<5 KB footprint) in [`packages/contracts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/packages/contracts).
-- TanStack Query provider ([`apps/web/src/providers/query-provider.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/providers/query-provider.tsx)) and `useHealthQuery` hook ([`apps/web/src/hooks/use-health.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/hooks/use-health.ts)).
-- Zustand UI state store ([`apps/web/src/stores/ui-store.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/stores/ui-store.ts)) managing sidebar toggle states without holding copies of backend data.
+- TypeScript API client generation via `openapi-typescript` and `openapi-fetch` (<5 KB footprint) in [`packages/contracts`](../packages/contracts).
+- TanStack Query provider ([`apps/web/src/providers/query-provider.tsx`](../apps/web/src/providers/query-provider.tsx)) and `useHealthQuery` hook ([`apps/web/src/hooks/use-health.ts`](../apps/web/src/hooks/use-health.ts)).
+- Zustand UI state store ([`apps/web/src/stores/ui-store.ts`](../apps/web/src/stores/ui-store.ts)) managing sidebar toggle states without holding copies of backend data.
 
 ### 2.8 Automated Testing & CI Pipeline
-- Pytest test suite with HTTPX ([`apps/api/tests/test_api_endpoints.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/tests/test_api_endpoints.py)).
-- Vitest frontend unit test suite ([`apps/web/src/test/ui-store.test.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/test/ui-store.test.ts)).
-- Playwright browser smoke test suite ([`apps/web/e2e/smoke.spec.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/e2e/smoke.spec.ts)).
-- Prettier code style configuration ([`.prettierrc`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/.prettierrc), [`.prettierignore`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/.prettierignore)).
-- Complete GitHub Actions workflow ([`.github/workflows/ci.yml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/.github/workflows/ci.yml)) testing Node 24, Python 3.13, PostgreSQL + pgvector, Redis, and Playwright across all PRs and pushes.
+- Pytest test suite with HTTPX ([`apps/api/tests/test_api_endpoints.py`](../apps/api/tests/test_api_endpoints.py)).
+- Vitest frontend unit test suite ([`apps/web/src/test/ui-store.test.ts`](../apps/web/src/test/ui-store.test.ts)).
+- Playwright browser smoke test suite ([`apps/web/e2e/smoke.spec.ts`](../apps/web/e2e/smoke.spec.ts)).
+- Prettier code style configuration ([`.prettierrc`](../.prettierrc), [`.prettierignore`](../.prettierignore)).
+- Complete GitHub Actions workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) testing Node 24, Python 3.13, PostgreSQL + pgvector, Redis, and Playwright across all PRs and pushes.
 
 ### 2.9 Temporary Vertical-Slice Notes Proof & Rollback Hygiene
 - Dedicated branch `stage-1/notes-proof` created with disposable database `agentic_hr_notes_proof`.
 - Temporary `notes` table, FastAPI `GET /notes` and `POST /notes`, Next.js `/notes` page, and Playwright spec verified end-to-end data persistence.
-- Complete rollback executed: disposable database dropped, temporary branch deleted, and zero notes code brought into `stage-1/platform-skeleton`. Evidence preserved in [`docs/stage-1-notes-proof.md`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/docs/stage-1-notes-proof.md).
+- Complete rollback executed: disposable database dropped, temporary branch deleted, and zero notes code brought into `stage-1/platform-skeleton`. Evidence preserved in [`docs/stage-1-notes-proof.md`](./stage-1-notes-proof.md).
 
 ---
 
@@ -105,34 +105,34 @@ Every mandatory requirement defined across Prompts 1 through 9 has been audited,
 
 | Layer | File Path | Description |
 | :--- | :--- | :--- |
-| **Monorepo Root** | [`package.json`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/package.json) | Root workspace manifest and build/format scripts |
-| | [`pnpm-workspace.yaml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/pnpm-workspace.yaml) | Defines workspace members (`apps/web`, `packages/*`) |
-| | [`pyproject.toml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/pyproject.toml) | Defines `uv` workspace members (`apps/api`) |
-| | [`Makefile`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/Makefile) | Cross-platform task runner targets |
-| | [`scripts/dev.ps1`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/scripts/dev.ps1) | Native Windows PowerShell helper with 100% Makefile parity |
-| | [`docker-compose.yml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/docker-compose.yml) | Local PostgreSQL 16, Redis, and Temporal containers |
-| | [`.github/workflows/ci.yml`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/.github/workflows/ci.yml) | Continuous integration pipeline configuration |
-| **Backend (`apps/api`)** | [`app/main.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/main.py) | FastAPI app entry point with CORS, logging, & middleware |
-| | [`app/core/config.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/core/config.py) | Pydantic settings loading `.env` & model routing |
-| | [`app/db/session.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/db/session.py) | SQLAlchemy async session engine (`asyncpg`) |
-| | [`app/integrations/factory.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/integrations/factory.py) | Integration switch (`USE_FAKE_INTEGRATIONS=true`) |
-| | [`app/worker.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/worker.py) | Temporal background worker entry point |
-| | [`app/workflows/sample.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/app/workflows/sample.py) | Sample onboarding workflow definition |
-| | [`alembic/versions/0001_initial_pgvector.py`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/api/alembic/versions/0001_initial_pgvector.py) | Initial Alembic migration enabling pgvector extension |
-| **Frontend (`apps/web`)** | [`src/app/layout.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/app/layout.tsx) | Root layout registering TanStack QueryProvider |
-| | [`src/app/(dashboard)/layout.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/app/(dashboard)/layout.tsx) | Authenticated dashboard layout wrapping `<AppShell>` |
-| | [`src/app/(dashboard)/page.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/app/(dashboard)/page.tsx) | Dashboard landing page with live backend health probe |
-| | [`src/components/layout/app-shell.tsx`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/components/layout/app-shell.tsx) | Responsive sidebar shell with mobile drawer overlay |
-| | [`src/stores/ui-store.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/stores/ui-store.ts) | Zustand UI state store |
-| | [`src/hooks/use-health.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/src/hooks/use-health.ts) | TanStack Query hook invoking `apiClient.GET("/health")` |
-| | [`playwright.config.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/playwright.config.ts) | Playwright E2E browser test runner configuration |
-| | [`vitest.config.mts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/apps/web/vitest.config.mts) | Vitest unit test runner configuration |
-| **Shared Packages** | [`packages/ui/src/styles/theme.css`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/packages/ui/src/styles/theme.css) | Agentic HR theme color tokens (Navy/Royal-Blue) |
-| | [`packages/contracts/src/api-client.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/packages/contracts/src/api-client.ts) | Auto-generated OpenAPI TypeScript schema contracts |
-| | [`packages/contracts/src/client.ts`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/packages/contracts/src/client.ts) | Typed `apiClient` instance based on `openapi-fetch` |
-| **Documentation** | [`AGENTS.md`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/AGENTS.md) | Permanent project rules & architecture reference |
-| | [`docs/stage-1-notes-proof.md`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/docs/stage-1-notes-proof.md) | Full-stack vertical slice proof & persistence evidence |
-| | [`docs/adr/001-006`](file:///c:/Users/Admin/Desktop/agentic-hr/agentic-hr/docs/adr) | Architecture Decision Records (Stack, DB, AI, Scopes) |
+| **Monorepo Root** | [`package.json`](../package.json) | Root workspace manifest and build/format scripts |
+| | [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) | Defines workspace members (`apps/web`, `packages/*`) |
+| | [`pyproject.toml`](../pyproject.toml) | Defines `uv` workspace members (`apps/api`) |
+| | [`Makefile`](../Makefile) | Cross-platform task runner targets |
+| | [`scripts/dev.ps1`](../scripts/dev.ps1) | Native Windows PowerShell helper with 100% Makefile parity |
+| | [`docker-compose.yml`](../docker-compose.yml) | Local PostgreSQL 16, Redis, and Temporal containers |
+| | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Continuous integration pipeline configuration |
+| **Backend (`apps/api`)** | [`app/main.py`](../apps/api/app/main.py) | FastAPI app entry point with CORS, logging, & middleware |
+| | [`app/core/config.py`](../apps/api/app/core/config.py) | Pydantic settings loading `.env` & model routing |
+| | [`app/db/session.py`](../apps/api/app/db/session.py) | SQLAlchemy async session engine (`asyncpg`) |
+| | [`app/integrations/factory.py`](../apps/api/app/integrations/factory.py) | Integration switch (`USE_FAKE_INTEGRATIONS=true`) |
+| | [`app/worker.py`](../apps/api/app/worker.py) | Temporal background worker entry point |
+| | [`app/workflows/sample.py`](../apps/api/app/workflows/sample.py) | Sample onboarding workflow definition |
+| | [`alembic/versions/0001_initial_pgvector.py`](../apps/api/alembic/versions/0001_initial_pgvector.py) | Initial Alembic migration enabling pgvector extension |
+| **Frontend (`apps/web`)** | [`src/app/layout.tsx`](../apps/web/src/app/layout.tsx) | Root layout registering TanStack QueryProvider |
+| | [`src/app/(dashboard)/layout.tsx`](../apps/web/src/app/(dashboard)/layout.tsx) | Authenticated dashboard layout wrapping `<AppShell>` |
+| | [`src/app/(dashboard)/page.tsx`](../apps/web/src/app/(dashboard)/page.tsx) | Dashboard landing page with live backend health probe |
+| | [`src/components/layout/app-shell.tsx`](../apps/web/src/components/layout/app-shell.tsx) | Responsive sidebar shell with mobile drawer overlay |
+| | [`src/stores/ui-store.ts`](../apps/web/src/stores/ui-store.ts) | Zustand UI state store |
+| | [`src/hooks/use-health.ts`](../apps/web/src/hooks/use-health.ts) | TanStack Query hook invoking `apiClient.GET("/health")` |
+| | [`playwright.config.ts`](../apps/web/playwright.config.ts) | Playwright E2E browser test runner configuration |
+| | [`vitest.config.mts`](../apps/web/vitest.config.mts) | Vitest unit test runner configuration |
+| **Shared Packages** | [`packages/ui/src/styles/theme.css`](../packages/ui/src/styles/theme.css) | Agentic HR theme color tokens (Navy/Royal-Blue) |
+| | [`packages/contracts/src/api-client.ts`](../packages/contracts/src/api-client.ts) | Auto-generated OpenAPI TypeScript schema contracts |
+| | [`packages/contracts/src/client.ts`](../packages/contracts/src/client.ts) | Typed `apiClient` instance based on `openapi-fetch` |
+| **Documentation** | [`AGENTS.md`](../AGENTS.md) | Permanent project rules & architecture reference |
+| | [`docs/stage-1-notes-proof.md`](./stage-1-notes-proof.md) | Full-stack vertical slice proof & persistence evidence |
+| | [`docs/adr/001-006`](./adr) | Architecture Decision Records (Stack, DB, AI, Scopes) |
 
 ---
 

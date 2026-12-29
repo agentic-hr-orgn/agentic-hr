@@ -362,21 +362,21 @@ async def test_01_full_milestone_b_10_employee_exit_walkthrough(
         assert step3_data["current_step"] == 4
         assert step3_data["structure_config"]["weekends"] == ["Saturday", "Sunday"]
 
-        # 2. Upload a Policy Document (`policy.uploaded` outbox event + Stage 5 ingestion)
+        # 2. Upload a valid parseable Policy Document (`policy.uploaded` outbox event + Stage 5 ingestion)
         resp_policy = await async_client.post(
             "/api/v1/policies",
             data={"title": "Globex Leave & Attendance Policy", "language": "en"},
             files={
                 "file": (
-                    "globex_policy.pdf",
-                    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF",
-                    "application/pdf",
+                    "globex_policy.txt",
+                    b"Globex Leave & Attendance Policy\n\nAnnual Leave: 20 paid days per year.\nSick Leave: 10 paid days per year.\n",
+                    "text/plain",
                 )
             },
             headers=owner_headers,
         )
         assert resp_policy.status_code == 201, resp_policy.text
-        assert resp_policy.json()["ingestion_status"] in ("indexed", "needs_review", "failed")
+        assert resp_policy.json()["ingestion_status"] == "indexed"
         assert resp_policy.json()["lifecycle_status"] == "draft"
 
         # 3. Create 4 departments + two-phase Excel bulk import of 10 employees

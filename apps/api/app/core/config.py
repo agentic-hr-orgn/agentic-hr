@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: Literal["development", "test", "staging", "production"]
     DEBUG: bool = True
     API_PORT: int = 8000
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
     CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -275,7 +276,7 @@ class Settings(BaseSettings):
             return value.strip().strip("/")
         return str(value).strip().strip("/")
 
-    @field_validator("REDIS_URL", "TEMPORAL_ADDRESS", mode="before")
+    @field_validator("REDIS_URL", "TEMPORAL_ADDRESS", "FRONTEND_BASE_URL", mode="before")
     @classmethod
     def _strip_infra_endpoint(cls, value: object) -> str:
         if value is None:
@@ -409,6 +410,21 @@ class Settings(BaseSettings):
             if not self.TEMPORAL_ADDRESS:
                 raise ValueError(
                     "TEMPORAL_ADDRESS must be non-empty in staging/production environments."
+                )
+            frontend_url = (self.FRONTEND_BASE_URL or "").strip()
+            parsed_frontend = urlparse(frontend_url)
+            frontend_host = (parsed_frontend.hostname or "").lower()
+            if (
+                not frontend_url
+                or "<" in frontend_url
+                or ">" in frontend_url
+                or parsed_frontend.scheme != "https"
+                or not frontend_host
+                or frontend_host in {"localhost", "127.0.0.1", "::1"}
+                or frontend_host.endswith(".localhost")
+            ):
+                raise ValueError(
+                    "FRONTEND_BASE_URL must use https:// with a non-localhost hostname in staging/production."
                 )
             if self.POLICY_BRAIN_FORCE_MODEL_NODES:
                 raise ValueError(

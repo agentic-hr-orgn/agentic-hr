@@ -130,6 +130,7 @@ async def test_03_preflight_catches_privileged_role_and_local_storage_is_read_on
         STORAGE_BACKEND="s3",
         STORAGE_BUCKET="agentic-hr-prod-vault",
         STORAGE_KMS_KEY_ID="arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
+        FRONTEND_BASE_URL="https://app.example.com",
     )
     role_res = await preflight_mod._check_db_role(_FakeConn(), prod_cfg)
     assert role_res["ok"] is False

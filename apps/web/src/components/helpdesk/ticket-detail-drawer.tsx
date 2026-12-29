@@ -401,7 +401,12 @@ function TicketDetailBody({
             No replies yet.
           </p>
         ) : (
-          <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Ticket conversation thread"
+            className="space-y-2 max-h-[260px] overflow-y-auto pr-1 rounded-small focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {visibleMessages.map((msg) => (
               <div
                 key={msg.id}

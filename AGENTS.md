@@ -211,13 +211,23 @@ pnpm --filter @agentic-hr/web dev
 
 ---
 
-## 11. Current Stage, Sprint 1 Invariants & Locked 14-Stage Roadmap
+## 11. Current Stage, Sprints 1–6 Invariants & Locked 14-Stage Roadmap
 
-### Sprint 1 Hardening Invariants (Complete)
-- **Required `ENVIRONMENT`**: `ENVIRONMENT` has no default and must be set explicitly (`development`, `test`, `staging`, `production`); `USE_FAKE_INTEGRATIONS=true` and mock tokens are restricted to dev/test and stripped from `.next` builds.
-- **Zero Hardcoded Credentials or Personal Identifiers**: Database roles and local secrets are provisioned via `scripts/provision_db_roles.py` and `scripts/bootstrap_env.py`; synthetic dev identities use RFC 2606 `.example` domains (`dev_identities.py`) with `SEED_*_EMAIL` forbidden outside non-production.
-- **Forced RLS & Explicit Least-Privilege Grants**: Migrations `0001`–`0021` enforce Forced RLS, `security_invoker` views, and explicit per-table grants (no blanket default ACLs); `tenant_security_settings.maker_checker_enforced` defaults to `True`.
-- **Unified MCP Security Boundary**: Every FastMCP tool (all 13 read + write tools) enforces `@mcp_guardrail(require_privileged=True)`, Rule 6 untrusted-context blocking on writes, `get_mcp_session` tenant kill-switch verification (`is_suspended` / `status='suspended'`), and strict input + tenant ownership validation (`app/mcp/validation.py`).
+### Sprints 1–6 Hardening Invariants (Complete)
+- **Required `ENVIRONMENT` & `FRONTEND_BASE_URL`**: `ENVIRONMENT` has no default and must be set explicitly (`development`, `test`, `staging`, `production`); `USE_FAKE_INTEGRATIONS=true` and mock tokens are restricted to dev/test and stripped from `.next` builds; `FRONTEND_BASE_URL` requires `https://` and non-localhost host in `staging`/`production`.
+- **Zero Hardcoded Credentials or Personal Identifiers**: Database roles and local secrets are provisioned via `scripts/provision_db_roles.py` and `scripts/bootstrap_env.py`; synthetic dev identities use RFC 2606 `.example` domains (`dev_identities.py`) with `SEED_*_EMAIL` forbidden outside non-production; `gitleaks` baseline pinned strictly by fingerprint in `.gitleaksignore` with `.github/workflows/security-scan.yml`.
+- **Forced RLS, Grants, Month-Lock Trigger & Schema Invariants**: Migrations `0001`–`0030` enforce Forced RLS, `security_invoker` views, explicit per-table grants (no blanket default ACLs), `maker_checker_enforced=True` default, and DB-level `trg_enforce_attendance_month_lock` (ADR 017), verified by `app/core/schema_invariants.py` and `preflight.py`.
+- **Unified MCP, Connector, Storage & AI Resilience**: Every FastMCP tool enforces `@mcp_guardrail(require_privileged=True)` and tenant kill-switch verification; Google connectors use a single retry layer, `RAW` Sheets writes, `tenant_spreadsheets`, and per-tenant fakes (ADRs 011–012); cloud object storage requires SSE-KMS + SHA-256 verification outside dev/test (ADR 013); Langfuse 5.2.0 OpenTelemetry scrubbing and adaptive vector recall (ADR 014); production `OutboxEventRouter` + all-day leave calendar sync (ADR 015); unbounded cursor-based tenant paging, retry/compensation profiles, and stuck-leave sweeper (ADR 016); optional secondary-provider failover gated by `MODEL_FALLBACK_DATA_PROCESSING_ACK` (ADR 018).
+- **Active ADRs**: `001–018` (`docs/adr/`). **Migrations**: `0001–0030` (`apps/api/alembic/versions/`).
+
+### Operational Runbooks (`docs/runbooks/`)
+- [docs/runbooks/ci-actions-upgrade.md](docs/runbooks/ci-actions-upgrade.md)
+- [docs/runbooks/db-credential-rotation.md](docs/runbooks/db-credential-rotation.md)
+- [docs/runbooks/deploy.md](docs/runbooks/deploy.md)
+- [docs/runbooks/kek-rotation.md](docs/runbooks/kek-rotation.md)
+- [docs/runbooks/migrations.md](docs/runbooks/migrations.md)
+- [docs/runbooks/policy-reindex.md](docs/runbooks/policy-reindex.md)
+- [docs/runbooks/testing.md](docs/runbooks/testing.md)
 
 ### Locked 14-Stage Roadmap
 | Stage | Name | Status |
@@ -229,6 +239,7 @@ pnpm --filter @agentic-hr/web dev
 | Stage 5 | Policy Ingestion & Bilingual Search (RAG Foundation) | Complete (`v0.5-stage5-rag-verified`) |
 | Stage 6 | Leave and Attendance | Complete (`v0.6-stage6-leave-attendance-verified`) |
 | Stage 7 | Policy Brain Grounded Q&A & Internal HR/IT Helpdesk | Complete (`v0.7-stage7-policy-brain-helpdesk-verified`) |
+| Pre-Stage-8 | Sprints 1–6 Enterprise Remediation & Sign-Off | Complete (`v1.0-pre-stage8-signoff` target) |
 | Stage 8 | Recruitment (DocuVerify, Screener, Code Tester, Job Poster, HireFlow) | **Next** |
 | Stage 9 | Training and Performance | Planned |
 | Stage 10 | Payroll | Planned |
@@ -237,4 +248,4 @@ pnpm --filter @agentic-hr/web dev
 | Stage 13 | QA and Security | Planned |
 | Stage 14 | Deploy (including dedicated Docling OCR worker container) | Planned |
 
-- **Next Stage**: **Stage 8 (Recruitment)**.
+- **Next Stage**: **Stage 8 (Recruitment)**. **Locked Payroll Stage**: **Stage 10 (Payroll)**.

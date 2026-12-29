@@ -451,6 +451,7 @@ def test_06_staging_and_production_reject_inline_isolation(
         "STORAGE_BUCKET": "agentic-hr-prod-vault",
         "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms-key",
         "POLICY_PARSE_ISOLATION": "inline",
+        "FRONTEND_BASE_URL": "https://app.example.com",
     }
     for env_name in ("staging", "production"):
         with pytest.raises(ValidationError, match=r"POLICY_PARSE_ISOLATION"):

@@ -7,9 +7,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_serializer
 
-from app.core.timezones import iso_pkt
+from app.core.timezones import KARACHI_TZ_NAME, normalize_to_timezone, validate_iana_timezone
 
 DEFAULT_WEEKENDS: list[str] = ["Saturday", "Sunday"]
 DEFAULT_LEAVE_RULES: dict[str, Any] = {
@@ -45,10 +45,23 @@ class OnboardingStateResponse(BaseModel):
     updated_by: UUID | None = None
     created_at: datetime
     updated_at: datetime
+    _resolved_timezone: str | None = PrivateAttr(default=None)
 
     @field_serializer("launched_at")
     def _serialize_launched_at(self, value: datetime | None) -> str | None:
-        return iso_pkt(value)
+        if value is None:
+            return None
+        tz_name = self._resolved_timezone
+        if not tz_name and isinstance(self.structure_config, dict):
+            raw_tz = self.structure_config.get("timezone")
+            if isinstance(raw_tz, str) and raw_tz.strip():
+                try:
+                    tz_name = validate_iana_timezone(raw_tz)
+                except ValueError:
+                    tz_name = None
+        if not tz_name:
+            tz_name = KARACHI_TZ_NAME
+        return normalize_to_timezone(value, tz_name).isoformat()
 
 
 class OnboardingReadinessCounts(BaseModel):
@@ -68,6 +81,7 @@ class OnboardingReadinessResponse(BaseModel):
     departments_ok: bool
     employees_ok: bool
     can_go_live: bool
+    sheets_registered: bool = False
     counts: OnboardingReadinessCounts
     missing_items: list[str]
 

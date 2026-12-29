@@ -34,6 +34,7 @@ _VALID_PROD_STORAGE_KWARGS = {
     "STORAGE_BACKEND": "s3",
     "STORAGE_BUCKET": "agentic-hr-prod-vault",
     "STORAGE_KMS_KEY_ID": "arn:aws:kms:ap-south-1:123456789012:key/synthetic-prod-kms",
+    "FRONTEND_BASE_URL": "https://app.example.com",
 }
 
 

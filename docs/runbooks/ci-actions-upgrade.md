@@ -68,5 +68,6 @@ Verified live on `2026-12-25` via `git ls-remote --tags` and `action.yml` inspec
 | `ci.yml`                | `validate-and-test`       | `45`              | `contents: read` |
 | `ci.yml`                | `stage7-eval-model-nodes` | `15`              | `contents: read` |
 | `nightly-real-eval.yml` | `nightly-real-eval`       | `30`              | `contents: read` |
+| `security-scan.yml`     | `gitleaks-secret-scan`    | `15`              | `contents: read` |
 
 > **Note:** Never alter or duplicate `.github/workflows/ci.yml`'s single allowlisted `POSTGRES_PASSWORD: postgres` CI service line (enforced by `apps/api/tests/test_no_hardcoded_credentials.py`).
