@@ -271,19 +271,19 @@ export default function ApprovalsPage() {
       case "policy.publish":
         return (
           <Badge variant="outline" className="border-info/30 bg-info/10 text-info">
-            <ShieldAlert className="mr-1 h-3 w-3" /> Policy Publish
+            <ShieldAlert className="mr-1 h-3 w-3" aria-hidden="true" /> Policy Publish
           </Badge>
         );
       case "leave.exception":
         return (
           <Badge variant="outline" className="border-warning/30 bg-warning/10 text-warning">
-            <Calendar className="mr-1 h-3 w-3" /> Leave Exception
+            <Calendar className="mr-1 h-3 w-3" aria-hidden="true" /> Leave Exception
           </Badge>
         );
       case "attendance.post_lock_edit":
         return (
           <Badge variant="outline" className="border-warning/30 bg-warning/10 text-warning">
-            <Clock className="mr-1 h-3 w-3" /> Post-Lock Edit
+            <Clock className="mr-1 h-3 w-3" aria-hidden="true" /> Post-Lock Edit
           </Badge>
         );
       default:

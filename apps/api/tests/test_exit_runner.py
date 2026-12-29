@@ -168,3 +168,27 @@ def test_exit_runner_returns_nonzero_on_failure_and_renders_pending_owner(tmp_pa
     rendered = report_out.read_text(encoding="utf-8")
     assert "PENDING-OWNER" in rendered
     assert "**FAIL**" in rendered
+
+
+def test_criterion7_runs_build_e2e_before_test_e2e(tmp_path: Path) -> None:
+    recorded_cmds: list[tuple[str, ...]] = []
+
+    def _recording_runner(args: Sequence[str], _cwd: Path, _env: dict[str, str]) -> tuple[int, str]:
+        recorded_cmds.append(tuple(args))
+        return 0, "ok"
+
+    report_out = tmp_path / "c7-report.md"
+    code, results = exit_mod.run_exit_verification(
+        selected_criteria={7},
+        run_date="2026-12-29",
+        report_path=report_out,
+        log_base=tmp_path / "logs",
+        runner=_recording_runner,
+    )
+    assert code == 0
+    assert len(results) == 1 and results[0].status == "PASS"
+
+    build_e2e_idx = next(i for i, cmd in enumerate(recorded_cmds) if "build:e2e" in cmd)
+    test_e2e_idx = next(i for i, cmd in enumerate(recorded_cmds) if "test:e2e" in cmd)
+    scan_bundle_idx = next(i for i, cmd in enumerate(recorded_cmds) if "scan:bundle" in cmd)
+    assert scan_bundle_idx < build_e2e_idx < test_e2e_idx

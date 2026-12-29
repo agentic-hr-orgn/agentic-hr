@@ -290,7 +290,10 @@ export function Step5TestLaunch({
                     : "Optional: Google Sheets sync tabs are not yet provisioned. You can launch now and provision them later in Settings \u2192 Connectors."}
                 </span>
               </div>
-              <Badge variant={readiness.sheets_registered ? "success" : "outline"}>
+              <Badge
+                variant={readiness.sheets_registered ? "success" : "outline"}
+                className="bg-card"
+              >
                 {readiness.sheets_registered ? "Sheets Provisioned" : "Optional"}
               </Badge>
             </div>

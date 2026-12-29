@@ -899,6 +899,11 @@ def run_exit_verification(
                     REPO_ROOT,
                 ),
                 CommandStep(
+                    "web build:e2e",
+                    (pnpm_bin, "--filter", "@agentic-hr/web", "build:e2e"),
+                    REPO_ROOT,
+                ),
+                CommandStep(
                     "web test:e2e (mocked + live + axe)",
                     (pnpm_bin, "--filter", "@agentic-hr/web", "test:e2e"),
                     REPO_ROOT,
