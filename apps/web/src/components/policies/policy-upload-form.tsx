@@ -3,7 +3,7 @@
 import React, { useId, useMemo, useState } from "react";
 import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { UploadCloud } from "lucide-react";
 import type { PolicyDocumentItem } from "@agentic-hr/contracts";
 import { Button } from "@/components/ui/button";

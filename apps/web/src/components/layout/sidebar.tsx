@@ -131,8 +131,8 @@ function SidebarContentInner({
                 variant={useFakeIntegrations ? "warning" : "success"}
                 className={
                   useFakeIntegrations
-                    ? "border-warning bg-warning text-warning-foreground text-[10px] font-bold uppercase tracking-wider whitespace-nowrap"
-                    : "border-success bg-success text-success-foreground text-[10px] font-bold uppercase tracking-wider whitespace-nowrap"
+                    ? "border-warning bg-warning text-warning-foreground text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-none"
+                    : "border-success bg-success text-success-foreground text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-none"
                 }
               >
                 {useFakeIntegrations ? "Fake Mode (ADR 006)" : "Live Mode (ADR 006)"}
@@ -177,7 +177,7 @@ function SidebarContentInner({
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
                       isActive
-                        ? "bg-primary-foreground/15 text-primary-foreground"
+                        ? "bg-primary-hover text-primary-foreground"
                         : "bg-sidebar-border text-sidebar-foreground/85"
                     }`}
                   >

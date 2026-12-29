@@ -619,12 +619,12 @@ function PolicyPreviewContent() {
                               Cited Page
                             </Badge>
                           )}
-                          <Badge variant="outline" className="text-[10px] font-mono">
+                          <Badge variant="outline" className="text-[10px] font-mono bg-card">
                             {formatLanguageLabel(page.language)}
                           </Badge>
                           <Badge
                             variant={isLowQuality ? "warning" : "success"}
-                            className="text-[10px]"
+                            className="text-[10px] bg-card"
                           >
                             Quality: {Math.round(page.quality_score * 100)}%
                           </Badge>

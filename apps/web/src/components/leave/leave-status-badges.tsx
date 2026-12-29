@@ -74,14 +74,14 @@ export function LeaveStatusBadge({ status }: { status: string | null | undefined
   const norm = (status || "pending").toLowerCase();
   if (norm === "approved") {
     return (
-      <Badge variant="success" className="text-[11px]">
+      <Badge variant="success" className="text-[11px] bg-card">
         Approved
       </Badge>
     );
   }
   if (norm === "pending_hr_exception") {
     return (
-      <Badge variant="warning" className="text-[11px]">
+      <Badge variant="warning" className="text-[11px] bg-card">
         Pending HR Exception
       </Badge>
     );
@@ -90,7 +90,7 @@ export function LeaveStatusBadge({ status }: { status: string | null | undefined
     return (
       <Badge
         variant="outline"
-        className="text-[11px] bg-destructive/10 text-destructive border-destructive/30"
+        className="text-[11px] bg-card text-destructive border-destructive/30"
       >
         Rejected
       </Badge>
@@ -98,20 +98,20 @@ export function LeaveStatusBadge({ status }: { status: string | null | undefined
   }
   if (norm === "cancelled") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-muted text-muted-foreground border-border">
+      <Badge variant="outline" className="text-[11px] bg-card text-muted-foreground border-border">
         Cancelled
       </Badge>
     );
   }
   if (norm === "expired") {
     return (
-      <Badge variant="outline" className="text-[11px] bg-warning/10 text-warning border-warning/30">
+      <Badge variant="outline" className="text-[11px] bg-card text-warning border-warning/30">
         Expired
       </Badge>
     );
   }
   return (
-    <Badge variant="primary" className="text-[11px]">
+    <Badge variant="primary" className="text-[11px] bg-card">
       Pending
     </Badge>
   );
@@ -121,7 +121,7 @@ export function PolicyCheckBadge({ status }: { status: string | null | undefined
   const norm = (status || "OK").toUpperCase();
   if (norm === "VIOLATION") {
     return (
-      <Badge variant="warning" className="text-[10px]">
+      <Badge variant="warning" className="text-[10px] bg-card">
         Policy Violation
       </Badge>
     );
@@ -130,14 +130,14 @@ export function PolicyCheckBadge({ status }: { status: string | null | undefined
     return (
       <Badge
         variant="outline"
-        className="text-[10px] bg-destructive/10 text-destructive border-destructive/30"
+        className="text-[10px] bg-card text-destructive border-destructive/30"
       >
         Blocked
       </Badge>
     );
   }
   return (
-    <Badge variant="success" className="text-[10px]">
+    <Badge variant="success" className="text-[10px] bg-card">
       Policy OK
     </Badge>
   );
@@ -152,7 +152,7 @@ export function CalendarSyncBadge({
 
   if (norm === "synced") {
     return (
-      <Badge variant="success" className="text-[10px] inline-flex items-center gap-1">
+      <Badge variant="success" className="text-[10px] bg-card inline-flex items-center gap-1">
         <CalendarCheck2 className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>Calendar Synced</span>
       </Badge>
@@ -160,7 +160,7 @@ export function CalendarSyncBadge({
   }
   if (norm === "pending") {
     return (
-      <Badge variant="info" className="text-[10px] inline-flex items-center gap-1">
+      <Badge variant="info" className="text-[10px] bg-card inline-flex items-center gap-1">
         <CalendarClock className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>Calendar Sync Pending</span>
       </Badge>
@@ -168,14 +168,14 @@ export function CalendarSyncBadge({
   }
   if (norm === "failed") {
     return (
-      <Badge variant="destructive" className="text-[10px] inline-flex items-center gap-1">
+      <Badge variant="destructive" className="text-[10px] bg-card inline-flex items-center gap-1">
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>Calendar Sync Failed</span>
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="text-[10px] inline-flex items-center gap-1">
+    <Badge variant="outline" className="text-[10px] bg-card inline-flex items-center gap-1">
       <CalendarMinus className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>Calendar N/A</span>
     </Badge>

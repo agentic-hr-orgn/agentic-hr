@@ -310,7 +310,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
 
     render(<PolicyChatPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Thumbs Up" }));
+    fireEvent.click(screen.getByRole("button", { name: /Thumbs Up/i }));
     await waitFor(() => {
       expect(feedbackMutateAsync).toHaveBeenCalledWith({
         messageId: "msg-fb-1",
@@ -318,7 +318,7 @@ describe("Stage 7 Prompt 6 — /chat Policy Brain Workspace & /policy-gaps Dashb
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Thumbs Down" }));
+    fireEvent.click(screen.getByRole("button", { name: /Thumbs Down/i }));
     const commentInput = screen.getByLabelText("Feedback comment");
     fireEvent.change(commentInput, { target: { value: "Missing probation details" } });
     fireEvent.click(screen.getByRole("button", { name: /Submit Feedback/i }));

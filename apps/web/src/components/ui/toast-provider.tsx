@@ -58,7 +58,7 @@ export function ToastProvider() {
             <div className="min-w-0 flex-1">
               <p className="font-bold leading-snug">{toast.title}</p>
               {toast.description && (
-                <p className="mt-0.5 text-[11px] opacity-85 break-words">{toast.description}</p>
+                <p className="mt-0.5 text-[11px] break-words">{toast.description}</p>
               )}
               {toast.actionHref && toast.actionLabel && (
                 <Link

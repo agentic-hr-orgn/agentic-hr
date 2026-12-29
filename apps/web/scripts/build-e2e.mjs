@@ -19,9 +19,13 @@ const snapshotFiles = ["tsconfig.json", "next-env.d.ts"].map((relPath) => {
 
 const nextBin = path.join(webDir, "node_modules", "next", "dist", "bin", "next");
 
+const e2eApiPort = (process.env.E2E_API_PORT || "8000").trim();
+const e2eApiUrl = (process.env.NEXT_PUBLIC_API_URL || `http://127.0.0.1:${e2eApiPort}`).trim();
+
 const buildEnv = {
   ...process.env,
   NEXT_PUBLIC_E2E_MOCK_AUTH: "true",
+  NEXT_PUBLIC_API_URL: e2eApiUrl,
   NEXT_DIST_DIR: ".next-e2e",
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
