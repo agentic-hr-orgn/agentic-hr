@@ -8,6 +8,7 @@ Complies with Stage 2 specifications.
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -291,6 +292,13 @@ async def decide_approval(
             actor_id=current_user.user_id,
             reason=clean_reason,
         )
+    elif approval.approval_type == "job.publish":
+        await _apply_job_publish_decision(
+            db,
+            approval=approval,
+            decision=decision,
+            actor_id=current_user.user_id,
+        )
 
     # 9. Write transactional audit log
     await write_audit(
@@ -331,7 +339,29 @@ async def decide_approval(
 
     await db.commit()
 
-    # 10. Signal any waiting Temporal workflows
+    # 10a. Post-commit external channel dispatch for approved job.publish (zero open DB lock)
+    if loaded_approval.approval_type == "job.publish" and decision == "approved":
+        try:
+            from app.services.job_service import JobService
+
+            job_payload = loaded_approval.payload or {}
+            target_job_id = UUID(str(job_payload["job_id"]))
+            target_posting_ids = [UUID(str(pid)) for pid in job_payload.get("posting_ids", [])]
+            await JobService.dispatch_approved_postings(
+                tenant_id=loaded_approval.tenant_id,
+                job_id=target_job_id,
+                posting_ids=target_posting_ids,
+                actor_id=UUID(str(current_user.user_id)),
+                force_manual=bool(job_payload.get("force_manual", False)),
+            )
+        except Exception as exc:
+            logger.exception(
+                "Post-commit job.publish dispatch failed for approval %s (%s).",
+                loaded_approval.id,
+                type(exc).__name__,
+            )
+
+    # 10b. Signal any waiting Temporal workflows
     try:
         from app.core.temporal import signal_approval_workflow
 
@@ -430,6 +460,13 @@ async def request_changes_on_approval(
     # 7. Domain side-effects (atomic within the same DB transaction)
     if approval.approval_type == "policy.publish":
         await _apply_policy_publish_decision(
+            db,
+            approval=approval,
+            decision="changes_requested",
+            actor_id=current_user.user_id,
+        )
+    elif approval.approval_type == "job.publish":
+        await _apply_job_publish_decision(
             db,
             approval=approval,
             decision="changes_requested",
@@ -536,6 +573,7 @@ async def resubmit_approval(
         )
 
     # 4. Validate updated payload against typed domain schema
+    original_payload = dict(approval.payload or {})
     try:
         validated_payload = validate_approval_payload(approval.approval_type, resubmit_req.payload)
     except Exception as exc:
@@ -577,6 +615,14 @@ async def resubmit_approval(
             approval=approval,
             decision="changes_requested",
             actor_id=current_user.user_id,
+        )
+    elif approval.approval_type == "job.publish":
+        await _apply_job_publish_decision(
+            db,
+            approval=approval,
+            decision="resubmitted",
+            actor_id=current_user.user_id,
+            original_payload=original_payload,
         )
 
     # 8. Write transactional audit log
@@ -1123,3 +1169,204 @@ async def _apply_attendance_post_lock_edit_decision(
             "locked": True,
         },
     )
+
+
+async def _apply_job_publish_decision(
+    db: AsyncSession,
+    *,
+    approval: Approval,
+    decision: str,
+    actor_id: str,
+    original_payload: dict[str, Any] | None = None,
+) -> None:
+    """
+    Executes atomic Stage 8 `job.publish` governance transitions inside the DB transaction:
+    - Enforces target-binding (`job_id` immutable on resubmit) and posting ownership.
+    - Enforces discrimination acknowledgement strictly from live `Job` DB columns.
+    - On `approved`: `pending_approval -> open`, links `posting.approval_id`.
+    - On `rejected` / `changes_requested`: reverts `job` and targeted `pending_approval`
+      postings back to `draft`.
+    - On `resubmitted`: moves `draft -> pending_approval` for `job` and targeted postings.
+    """
+    from app.models.recruitment import Job, JobPosting
+
+    payload = approval.payload or {}
+    raw_job_id = payload.get("job_id")
+    raw_posting_ids = payload.get("posting_ids") or []
+    if not raw_job_id or not isinstance(raw_posting_ids, list) or not raw_posting_ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid job.publish payload: job_id and non-empty posting_ids are required.",
+        )
+
+    try:
+        job_uuid = UUID(str(raw_job_id))
+        unique_posting_uuids: list[UUID] = list(
+            dict.fromkeys(UUID(str(pid)) for pid in raw_posting_ids)
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid job.publish payload: job_id and posting_ids must be valid UUIDs.",
+        ) from exc
+
+    if decision == "resubmitted" and original_payload is not None:
+        orig_job_id = str(original_payload.get("job_id") or "")
+        if orig_job_id and orig_job_id != str(job_uuid):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "JOB_ID_IMMUTABLE: Cannot change job_id when resubmitting a "
+                    "job.publish approval."
+                ),
+            )
+
+    job = (
+        await db.execute(
+            select(Job)
+            .where(
+                Job.tenant_id == approval.tenant_id,
+                Job.id == job_uuid,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Target job '{job_uuid}' not found for job.publish approval.",
+        )
+
+    postings = list(
+        (
+            await db.execute(
+                select(JobPosting)
+                .where(
+                    JobPosting.tenant_id == approval.tenant_id,
+                    JobPosting.job_id == job.id,
+                    JobPosting.id.in_(unique_posting_uuids),
+                )
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(postings) != len(unique_posting_uuids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or more target job postings were not found for this job.",
+        )
+
+    now = datetime.now(UTC)
+    actor_uuid = UUID(str(actor_id))
+    has_unacked_warnings = (
+        len(job.discrimination_warnings or []) > 0 and job.discrimination_acknowledged_at is None
+    )
+
+    if decision == "approved":
+        if job.status != "pending_approval":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot approve job.publish while job status is '{job.status}'. "
+                    "Expected 'pending_approval'."
+                ),
+            )
+        if has_unacked_warnings:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "DISCRIMINATION_ACK_REQUIRED: All discrimination warnings must be "
+                    "acknowledged before publishing this job."
+                ),
+            )
+
+        job.status = "open"
+        job.updated_at = now
+        for posting in postings:
+            posting.approval_id = approval.id
+            posting.updated_at = now
+
+        await write_audit(
+            session=db,
+            tenant_id=approval.tenant_id,
+            actor_id=actor_uuid,
+            action="job.publish_approved",
+            target_type="job",
+            target_id=str(job.id),
+            details={
+                "approval_id": str(approval.id),
+                "posting_ids": [str(p.id) for p in postings],
+                "channels": sorted(p.channel for p in postings),
+                "warning_count": len(job.discrimination_warnings or []),
+            },
+        )
+    elif decision in ("rejected", "changes_requested"):
+        if job.status == "pending_approval":
+            job.status = "draft"
+            job.updated_at = now
+        for posting in postings:
+            if posting.status == "pending_approval":
+                posting.status = "draft"
+                posting.updated_at = now
+
+        await write_audit(
+            session=db,
+            tenant_id=approval.tenant_id,
+            actor_id=actor_uuid,
+            action="job.publish_returned_to_draft",
+            target_type="job",
+            target_id=str(job.id),
+            details={
+                "approval_id": str(approval.id),
+                "decision": decision,
+                "posting_ids": [str(p.id) for p in postings],
+            },
+        )
+    elif decision == "resubmitted":
+        if job.status != "draft":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot resubmit job.publish while job status is '{job.status}'. "
+                    "Expected 'draft'."
+                ),
+            )
+        if has_unacked_warnings:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "DISCRIMINATION_ACK_REQUIRED: All discrimination warnings must be "
+                    "acknowledged before resubmitting for publish."
+                ),
+            )
+        for posting in postings:
+            if posting.status not in ("draft", "pending_approval"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Cannot resubmit posting '{posting.id}' with status '{posting.status}'."
+                    ),
+                )
+            posting.status = "pending_approval"
+            posting.approval_id = approval.id
+            posting.updated_at = now
+
+        job.status = "pending_approval"
+        job.updated_at = now
+
+        await write_audit(
+            session=db,
+            tenant_id=approval.tenant_id,
+            actor_id=actor_uuid,
+            action="job.publish_resubmitted",
+            target_type="job",
+            target_id=str(job.id),
+            details={
+                "approval_id": str(approval.id),
+                "posting_ids": [str(p.id) for p in postings],
+                "channels": sorted(p.channel for p in postings),
+                "warning_count": len(job.discrimination_warnings or []),
+            },
+        )

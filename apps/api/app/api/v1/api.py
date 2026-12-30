@@ -15,6 +15,7 @@ from app.api.v1.endpoints import (
     employees,
     employees_import,
     health,
+    jobs,
     leave,
     leave_config,
     notifications,
@@ -82,6 +83,9 @@ def build_api_router() -> APIRouter:
     router.include_router(tickets.router)
     # Stage 7: Policy Brain LangGraph Chat, SSE Streaming & HR Policy Gaps
     router.include_router(chat.router)
+    # Stage 8: Recruitment Jobs, Rubric Builder, Job Poster & Public Tracking Attribution
+    router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])
+    router.include_router(jobs.portal_router, prefix="/portal/jobs", tags=["portal-jobs"])
 
     return router
 

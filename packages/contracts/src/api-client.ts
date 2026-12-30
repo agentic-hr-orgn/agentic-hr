@@ -2643,6 +2643,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description Lists tenant job requisitions with filters and aggregated counts.
+         */
+        get: operations["list_jobs_api_v1_jobs_get"];
+        put?: never;
+        /**
+         * Create Job
+         * @description Creates a draft job requisition with validated rubric and discrimination scan.
+         */
+        post: operations["create_job_api_v1_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description Returns a single job requisition with rubric, warnings, and posting summaries.
+         */
+        get: operations["get_job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Job
+         * @description Updates an editable (`draft` / `open`) job requisition and re-scans for bias.
+         */
+        patch: operations["update_job_api_v1_jobs__job_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/generate-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Job Copy
+         * @description Generates LinkedIn, Rozee.pk, and <= 280-char Social copy with two-stage bias scan.
+         */
+        post: operations["generate_job_copy_api_v1_jobs__job_id__generate_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/acknowledge-warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge Job Warnings
+         * @description Records HR acknowledgement of detected discrimination-wording warnings.
+         */
+        post: operations["acknowledge_job_warnings_api_v1_jobs__job_id__acknowledge_warnings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Job
+         * @description Submits a `draft` job requisition for Stage 2 `job.publish` approval.
+         */
+        post: operations["publish_job_api_v1_jobs__job_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/postings/{posting_id}/mark-posted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Posting Manually Posted
+         * @description Marks a `manual_pending` channel posting as `published` after HR posts it.
+         */
+        post: operations["mark_posting_manually_posted_api_v1_jobs__job_id__postings__posting_id__mark_posted_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Job
+         * @description Closes a job requisition and all active postings; closes API channels post-commit.
+         */
+        post: operations["close_job_api_v1_jobs__job_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/jobs/track/{tracking_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Tracked Job
+         * @description Public unauthenticated job tracking attribution lookup (`SECURITY DEFINER` bridge).
+         */
+        get: operations["get_public_tracked_job_api_v1_portal_jobs_track__tracking_code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/synthetic/company": {
         parameters: {
             query?: never;
@@ -2832,7 +3000,7 @@ export interface components {
              * @description Type of approval being requested
              * @enum {string}
              */
-            approval_type: "leave_request" | "candidate_offer" | "payroll_override" | "policy_exception" | "policy.publish" | "leave.exception" | "attendance.post_lock_edit";
+            approval_type: "leave_request" | "candidate_offer" | "payroll_override" | "policy_exception" | "policy.publish" | "leave.exception" | "attendance.post_lock_edit" | "job.publish";
             /**
              * Payload
              * @description Domain-specific payload matching the approval_type
@@ -4107,6 +4275,28 @@ export interface components {
             /** Head Employee Id */
             head_employee_id?: string | null;
         };
+        /**
+         * DiscriminationWarning
+         * @description Structured compliance warning emitted for potentially discriminatory job wording.
+         */
+        DiscriminationWarning: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "age" | "gender" | "religion" | "marital_status";
+            /** Field */
+            field: string;
+            /** Matched Phrase */
+            matched_phrase: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "warning" | "high";
+            /** Suggestion */
+            suggestion: string;
+        };
         /** DriveFileListResponse */
         DriveFileListResponse: {
             /** Files */
@@ -4880,6 +5070,306 @@ export interface components {
             errors: components["schemas"]["ImportRowError"][];
         };
         /**
+         * JobAcknowledgeWarningsRequest
+         * @description Optional note recorded when HR acknowledges discrimination-wording warnings.
+         */
+        JobAcknowledgeWarningsRequest: {
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * JobCreateRequest
+         * @description Request payload for creating a draft job requisition.
+         */
+        JobCreateRequest: {
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Department Id */
+            department_id?: string | null;
+            /** Hiring Manager Id */
+            hiring_manager_id?: string | null;
+            /** Location */
+            location?: string | null;
+            /**
+             * Employment Type
+             * @default full_time
+             * @enum {string}
+             */
+            employment_type: "full_time" | "part_time" | "contract" | "internship";
+            /**
+             * Min Experience Years
+             * @default 0
+             */
+            min_experience_years: number;
+            /** Max Experience Years */
+            max_experience_years?: number | null;
+            /** Required Skills */
+            required_skills?: string[];
+            /** Rubric Criteria */
+            rubric_criteria?: components["schemas"]["RubricCriterion"][] | null;
+            /**
+             * Requires Code Test
+             * @default false
+             */
+            requires_code_test: boolean;
+            /**
+             * Code Test Difficulty
+             * @default medium
+             * @enum {string}
+             */
+            code_test_difficulty: "easy" | "medium" | "hard";
+        };
+        /**
+         * JobGenerateCopyResponse
+         * @description Response returned by `POST /api/v1/jobs/{job_id}/generate-copy`.
+         */
+        JobGenerateCopyResponse: {
+            job: components["schemas"]["JobResponse"];
+            copy: components["schemas"]["JobPosterCopyDraft"];
+            /** Discrimination Warnings */
+            discrimination_warnings?: components["schemas"]["DiscriminationWarning"][];
+            /** Model Id */
+            model_id: string;
+            /** Provider */
+            provider: string;
+            /** Route */
+            route: string;
+        };
+        /**
+         * JobListResponse
+         * @description Paginated list envelope for tenant job requisitions.
+         */
+        JobListResponse: {
+            /** Items */
+            items: components["schemas"]["JobResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * JobPosterCopyDraft
+         * @description Combined structured output schema produced by the Job Poster Agent.
+         */
+        JobPosterCopyDraft: {
+            linkedin: components["schemas"]["LinkedInJobCopy"];
+            rozee: components["schemas"]["RozeeJobCopy"];
+            social: components["schemas"]["SocialJobCopy"];
+        };
+        /**
+         * JobPostingResponse
+         * @description Channel-specific job posting summary including tracking URL & manual fallback metadata.
+         */
+        JobPostingResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "linkedin" | "rozee" | "social" | "fake";
+            /**
+             * Posting Mode
+             * @enum {string}
+             */
+            posting_mode: "api" | "manual_required";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pending_approval" | "published" | "manual_pending" | "closed" | "failed";
+            /** Tracking Code */
+            tracking_code: string;
+            /** Tracking Url */
+            tracking_url: string;
+            /** External Post Id */
+            external_post_id?: string | null;
+            /** External Post Url */
+            external_post_url?: string | null;
+            /** Generated Copy */
+            generated_copy?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Copy Ready Text
+             * @default
+             */
+            copy_ready_text: string;
+            /** Manual Checklist */
+            manual_checklist?: string[];
+            /** Error Detail */
+            error_detail?: string | null;
+            /** Approval Id */
+            approval_id?: string | null;
+            /** Posted At */
+            posted_at?: string | null;
+            /** Posted By */
+            posted_by?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * JobPublishRequest
+         * @description Request payload submitting a draft job requisition for `job.publish` approval.
+         */
+        JobPublishRequest: {
+            /** Channels */
+            channels: ("linkedin" | "rozee" | "social" | "fake")[];
+            /**
+             * Approver Role
+             * @default owner
+             * @enum {string}
+             */
+            approver_role: "owner" | "hr_head";
+            /**
+             * Force Manual
+             * @default false
+             */
+            force_manual: boolean;
+        };
+        /**
+         * JobPublishResponse
+         * @description Response returned when submitting a job requisition for `job.publish` approval.
+         */
+        JobPublishResponse: {
+            job: components["schemas"]["JobResponse"];
+            /**
+             * Approval Id
+             * Format: uuid
+             */
+            approval_id: string;
+            /** Approval Status */
+            approval_status: string;
+        };
+        /**
+         * JobResponse
+         * @description Full tenant-scoped job requisition response with rubric, warnings, and postings.
+         */
+        JobResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Department Id */
+            department_id?: string | null;
+            /** Hiring Manager Id */
+            hiring_manager_id?: string | null;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Location */
+            location?: string | null;
+            /**
+             * Employment Type
+             * @enum {string}
+             */
+            employment_type: "full_time" | "part_time" | "contract" | "internship";
+            /** Min Experience Years */
+            min_experience_years: number;
+            /** Max Experience Years */
+            max_experience_years?: number | null;
+            /** Required Skills */
+            required_skills?: string[];
+            /** Rubric Criteria */
+            rubric_criteria?: components["schemas"]["RubricCriterion"][];
+            /** Requires Code Test */
+            requires_code_test: boolean;
+            /**
+             * Code Test Difficulty
+             * @enum {string}
+             */
+            code_test_difficulty: "easy" | "medium" | "hard";
+            /** Discrimination Warnings */
+            discrimination_warnings?: components["schemas"]["DiscriminationWarning"][];
+            /** Discrimination Acknowledged By */
+            discrimination_acknowledged_by?: string | null;
+            /** Discrimination Acknowledged At */
+            discrimination_acknowledged_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "pending_approval" | "open" | "closed";
+            /** Closed At */
+            closed_at?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /**
+             * Application Count
+             * @default 0
+             */
+            application_count: number;
+            /** Postings */
+            postings?: components["schemas"]["JobPostingResponse"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * JobUpdateRequest
+         * @description Partial update payload for editable (`draft` / `open`) job requisitions.
+         */
+        JobUpdateRequest: {
+            /** Title */
+            title?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Department Id */
+            department_id?: string | null;
+            /** Hiring Manager Id */
+            hiring_manager_id?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Employment Type */
+            employment_type?: ("full_time" | "part_time" | "contract" | "internship") | null;
+            /** Min Experience Years */
+            min_experience_years?: number | null;
+            /** Max Experience Years */
+            max_experience_years?: number | null;
+            /** Required Skills */
+            required_skills?: string[] | null;
+            /** Rubric Criteria */
+            rubric_criteria?: components["schemas"]["RubricCriterion"][] | null;
+            /** Requires Code Test */
+            requires_code_test?: boolean | null;
+            /** Code Test Difficulty */
+            code_test_difficulty?: ("easy" | "medium" | "hard") | null;
+        };
+        /**
          * LeaveBalanceItemResponse
          * @description Serialized leave balance row with computed available_days.
          */
@@ -5375,6 +5865,20 @@ export interface components {
              */
             confirm_zero_allowance: boolean;
         };
+        /**
+         * LinkedInJobCopy
+         * @description Structured LinkedIn job post copy.
+         */
+        LinkedInJobCopy: {
+            /** Headline */
+            headline: string;
+            /** Body */
+            body: string;
+            /** Bullets */
+            bullets?: string[];
+            /** Hashtags */
+            hashtags?: string[];
+        };
         /** LivenessResponse */
         LivenessResponse: {
             /**
@@ -5391,6 +5895,18 @@ export interface components {
         MarkAllReadResponse: {
             /** Updated */
             updated: number;
+        };
+        /**
+         * MarkPostingManuallyPostedRequest
+         * @description Payload recorded when HR confirms a `manual_pending` posting is live.
+         */
+        MarkPostingManuallyPostedRequest: {
+            /** External Post Id */
+            external_post_id?: string | null;
+            /** External Post Url */
+            external_post_url?: string | null;
+            /** Note */
+            note?: string | null;
         };
         /** MembershipResponse */
         MembershipResponse: {
@@ -6045,6 +6561,51 @@ export interface components {
             /** Embedding Dim */
             embedding_dim: number;
         };
+        /**
+         * PublicTrackedJobResponse
+         * @description Strictly minimized public response for unauthenticated tracking links.
+         *     Excludes tenant_id, rubric_criteria, discrimination_warnings, and hiring-manager PII.
+         */
+        PublicTrackedJobResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Posting Id
+             * Format: uuid
+             */
+            posting_id: string;
+            /** Tracking Code */
+            tracking_code: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "linkedin" | "rozee" | "social" | "fake";
+            /** Company Name */
+            company_name: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Location */
+            location?: string | null;
+            /**
+             * Employment Type
+             * @enum {string}
+             */
+            employment_type: "full_time" | "part_time" | "contract" | "internship";
+            /** Min Experience Years */
+            min_experience_years: number;
+            /** Max Experience Years */
+            max_experience_years?: number | null;
+            /** Required Skills */
+            required_skills: string[];
+            /** Requires Code Test */
+            requires_code_test: boolean;
+        };
         /** ReadOnlyToggleRequest */
         ReadOnlyToggleRequest: {
             /** Is Read Only */
@@ -6085,6 +6646,37 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "unavailable";
+        };
+        /**
+         * RozeeJobCopy
+         * @description Structured Rozee.pk job post copy.
+         */
+        RozeeJobCopy: {
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Requirements */
+            requirements?: string[];
+            /** Location Line */
+            location_line: string;
+        };
+        /**
+         * RubricCriterion
+         * @description Single weighted criterion inside a job requisition's scoring rubric.
+         */
+        RubricCriterion: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Weight */
+            weight: number;
         };
         /**
          * RuleOutcome
@@ -6323,6 +6915,18 @@ export interface components {
             details?: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * SocialJobCopy
+         * @description Structured short Social job post copy (strictly <= 280 chars).
+         */
+        SocialJobCopy: {
+            /** Short Post */
+            short_post: string;
+            /** Cta Line */
+            cta_line: string;
+            /** Hashtags */
+            hashtags?: string[];
         };
         /**
          * TeamCalendarItemResponse
@@ -11478,6 +12082,340 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PolicyGapsResponse"];
+                };
+            };
+        };
+    };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                status?: ("draft" | "pending_approval" | "open" | "closed") | null;
+                department_id?: string | null;
+                requires_code_test?: boolean | null;
+                search?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_job_api_v1_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_job_api_v1_jobs__job_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_job_copy_api_v1_jobs__job_id__generate_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobGenerateCopyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_job_warnings_api_v1_jobs__job_id__acknowledge_warnings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["JobAcknowledgeWarningsRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_job_api_v1_jobs__job_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPublishResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_posting_manually_posted_api_v1_jobs__job_id__postings__posting_id__mark_posted_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MarkPostingManuallyPostedRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_job_api_v1_jobs__job_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_tracked_job_api_v1_portal_jobs_track__tracking_code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tracking_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicTrackedJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

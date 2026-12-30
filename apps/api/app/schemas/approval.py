@@ -195,6 +195,21 @@ class AttendancePostLockEditPayload(BaseModel):
         return self
 
 
+class JobPublishPayload(BaseModel):
+    """Payload schema for Stage 8 job requisition publish governance approvals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(..., min_length=1)
+    job_title: str = Field(..., min_length=1, max_length=200)
+    channels: list[Literal["linkedin", "rozee", "social", "fake"]] = Field(..., min_length=1)
+    posting_ids: list[str] = Field(..., min_length=1)
+    discrimination_warning_count: int = Field(..., ge=0)
+    discrimination_acknowledged: bool
+    requires_code_test: bool = False
+    force_manual: bool = False
+
+
 # Payload Schema Registry
 APPROVAL_PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "leave_request": LeaveRequestPayload,
@@ -204,6 +219,7 @@ APPROVAL_PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "policy.publish": PolicyPublishPayload,
     "leave.exception": LeaveExceptionPayload,
     "attendance.post_lock_edit": AttendancePostLockEditPayload,
+    "job.publish": JobPublishPayload,
 }
 
 
@@ -232,6 +248,7 @@ class ApprovalCreateRequest(BaseModel):
         "policy.publish",
         "leave.exception",
         "attendance.post_lock_edit",
+        "job.publish",
     ] = Field(..., description="Type of approval being requested")
     payload: dict[str, Any] = Field(
         ..., description="Domain-specific payload matching the approval_type"
