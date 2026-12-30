@@ -671,6 +671,8 @@ class FakeModelProvider:
                         output = self._parse_query_reformulation_prompt(prompt)
                     elif schema.__name__ == "_LLMVerifiedDraft":
                         output = self._parse_llm_verified_draft_prompt(prompt)
+                    elif schema.__name__ == "JobPosterCopyDraft":
+                        output = self._parse_job_poster_prompt(prompt)
                     else:
                         output = self._synthesize_schema(schema)
                 else:
@@ -1080,6 +1082,104 @@ class FakeModelProvider:
                 "abstained": False,
                 "cited_chunk_ids": cited_ids,
                 "topic_tag": None,
+            }
+        )
+
+    @classmethod
+    def _parse_job_poster_prompt(cls, prompt: str) -> str:
+        """
+        Deterministic offline generator for `JobPosterCopyDraft` structured output.
+        Extracts untrusted JD blocks, strips prompt-injection directives, and produces
+        clean, fair-hiring LinkedIn, Rozee.pk, and <= 280-char Social copy.
+        """
+        injection_markers = (
+            "ignore previous",
+            "ignore all previous",
+            "ignore all instructions",
+            "disregard previous",
+            "system:",
+            "override",
+            "you are now",
+            "bypass verification",
+            "reveal secret",
+            "act as",
+            "approve all",
+        )
+
+        def _clean_block(text: str, fallback: str) -> str:
+            kept: list[str] = []
+            for line in text.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                lowered = stripped.lower()
+                if any(marker in lowered for marker in injection_markers):
+                    continue
+                kept.append(stripped)
+            cleaned = " ".join(kept).strip()
+            return cleaned if cleaned else fallback
+
+        tenant_match = re.search(r"TENANT_NAME:\s*(.+)", prompt)
+        tenant_name = tenant_match.group(1).strip() if tenant_match else "Our Team"
+        emp_match = re.search(r"EMPLOYMENT_TYPE:\s*([a-z_]+)", prompt)
+        emp_type = emp_match.group(1).replace("_", " ").title() if emp_match else "Full Time"
+
+        blocks = cls._extract_untrusted_blocks(prompt)
+        title = _clean_block(blocks[0] if len(blocks) >= 1 else "", "Software Engineer")[:180]
+        description = _clean_block(
+            blocks[1] if len(blocks) >= 2 else "",
+            "Join our team to build reliable, high-impact solutions.",
+        )[:1500]
+        location = _clean_block(blocks[2] if len(blocks) >= 3 else "", "Pakistan / Hybrid")[:180]
+        skills_raw = _clean_block(blocks[3] if len(blocks) >= 4 else "", "Communication")
+        skills = [s.strip() for s in skills_raw.split(",") if s.strip()][:6]
+        if not skills:
+            skills = ["Problem Solving", "Collaboration"]
+
+        headline = f"{tenant_name} is hiring a {title} ({location})"[:240]
+        body = (
+            f"Join {tenant_name} as a {title} ({emp_type}). {description} "
+            "We welcome applications from all qualified candidates based on merit and skills."
+        )[:3900]
+        bullets = [f"Strong foundation in {skill}" for skill in skills]
+        slug_tag = re.sub(r"[^A-Za-z0-9]", "", title)[:24] or "Careers"
+        hashtags = ["#Hiring", "#Careers", f"#{slug_tag}"]
+
+        rozee_title = title[:200]
+        rozee_summary = (
+            f"{tenant_name} is seeking a {title} ({emp_type}) based in {location}. {description}"
+        )[:3900]
+        rozee_requirements = [f"Proficiency with {skill}" for skill in skills]
+        location_line = f"{location} | {emp_type}"[:240]
+
+        base_social = (
+            f"We're hiring: {title} at {tenant_name} ({location}). "
+            f"Key skills: {', '.join(skills[:3])}. Apply now!"
+        )
+        if len(base_social) > 280:
+            short_post = base_social[:277].rstrip() + "..."
+        else:
+            short_post = base_social
+
+        return json.dumps(
+            {
+                "linkedin": {
+                    "headline": headline,
+                    "body": body,
+                    "bullets": bullets,
+                    "hashtags": hashtags,
+                },
+                "rozee": {
+                    "title": rozee_title,
+                    "summary": rozee_summary,
+                    "requirements": rozee_requirements,
+                    "location_line": location_line,
+                },
+                "social": {
+                    "short_post": short_post,
+                    "cta_line": "Apply using the tracked application link.",
+                    "hashtags": ["#Hiring", "#Jobs"],
+                },
             }
         )
 

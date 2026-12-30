@@ -151,6 +151,11 @@ class Settings(BaseSettings):
     SENTRY_DSN: str | None = None
     E2B_API_KEY: str | None = None
 
+    # Stage 8 Recruitment Posting Channels (optional; absent keys trigger manual_required fallback)
+    LINKEDIN_ACCESS_TOKEN: str | None = None
+    LINKEDIN_ORG_URN: str | None = None
+    ROZEE_API_KEY: str | None = None
+
     # Google OAuth (Send, Drive File, Calendar Events)
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
@@ -251,6 +256,9 @@ class Settings(BaseSettings):
         "REASONING_FALLBACK_PROVIDER",
         "REASONING_FALLBACK_MODEL_ID",
         "REASONING_FALLBACK_API_KEY",
+        "LINKEDIN_ACCESS_TOKEN",
+        "LINKEDIN_ORG_URN",
+        "ROZEE_API_KEY",
         mode="before",
     )
     @classmethod
