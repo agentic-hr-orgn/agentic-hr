@@ -17,6 +17,7 @@ Key Invariants:
 import copy
 import logging
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
@@ -75,6 +76,123 @@ def _default_structure_config() -> dict[str, Any]:
     }
 
 
+_LEAVE_RULE_KEYS: tuple[str, ...] = (
+    "annual_days",
+    "sick_days",
+    "casual_days",
+    "carry_forward_max",
+)
+_PAID_ALLOWANCE_RULE_KEYS: tuple[str, ...] = (
+    "annual_days",
+    "sick_days",
+    "casual_days",
+)
+_MAX_LEAVE_RULE_DAYS = Decimal(365)
+_MIN_LEAVE_RULE_DAYS = Decimal(0)
+
+
+def _parse_leave_rule_decimal(rule_key: str, raw_val: Any) -> Decimal:
+    """Strictly parses a numeric leave rule value within [0, 365] (rejects bools/strings/NaN)."""
+    if raw_val is None or isinstance(raw_val, bool):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"INVALID_LEAVE_RULE_VALUE: structure_config.leave_rules.{rule_key} "
+                "must be a numeric value between 0 and 365."
+            ),
+        )
+    if not isinstance(raw_val, (int, float, Decimal)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"INVALID_LEAVE_RULE_VALUE: structure_config.leave_rules.{rule_key} "
+                "must be a numeric value between 0 and 365."
+            ),
+        )
+    try:
+        dec_val = Decimal(str(raw_val))
+    except (ValueError, TypeError, InvalidOperation) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"INVALID_LEAVE_RULE_VALUE: structure_config.leave_rules.{rule_key} "
+                "must be a valid finite number."
+            ),
+        ) from exc
+    if not dec_val.is_finite():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"INVALID_LEAVE_RULE_VALUE: structure_config.leave_rules.{rule_key} "
+                "must be a finite number."
+            ),
+        )
+    if dec_val < _MIN_LEAVE_RULE_DAYS or dec_val > _MAX_LEAVE_RULE_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"LEAVE_RULES_OUT_OF_RANGE: structure_config.leave_rules.{rule_key} "
+                "must be between 0 and 365 days."
+            ),
+        )
+    return dec_val
+
+
+def _validate_onboarding_leave_rules(
+    incoming_cfg: dict[str, Any] | None,
+    merged_cfg: dict[str, Any],
+    *,
+    request_confirm_zero: bool,
+) -> None:
+    """
+    Validates onboarding `structure_config.leave_rules` numeric bounds and per-request
+    `confirm_zero_allowance` confirmation (P3-26) before mutating onboarding_state.
+    """
+    incoming_rules: dict[str, Any] = {}
+    if isinstance(incoming_cfg, dict) and "leave_rules" in incoming_cfg:
+        raw_rules = incoming_cfg["leave_rules"]
+        if not isinstance(raw_rules, dict):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="INVALID_LEAVE_RULES: structure_config.leave_rules must be a JSON object.",
+            )
+        incoming_rules = raw_rules
+
+    for key in _LEAVE_RULE_KEYS:
+        if key in incoming_rules:
+            dec_val = _parse_leave_rule_decimal(key, incoming_rules[key])
+            if (
+                key in _PAID_ALLOWANCE_RULE_KEYS
+                and dec_val == _MIN_LEAVE_RULE_DAYS
+                and not request_confirm_zero
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"ZERO_ALLOWANCE_NOT_CONFIRMED: Setting {key} to 0 requires "
+                        "confirm_zero_allowance=true."
+                    ),
+                )
+
+    merged_rules = merged_cfg.get("leave_rules")
+    if isinstance(merged_rules, dict):
+        parsed_merged: dict[str, Decimal] = {}
+        for key in _LEAVE_RULE_KEYS:
+            if key in merged_rules:
+                parsed_merged[key] = _parse_leave_rule_decimal(key, merged_rules[key])
+        if (
+            "carry_forward_max" in parsed_merged
+            and "annual_days" in parsed_merged
+            and parsed_merged["carry_forward_max"] > parsed_merged["annual_days"]
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "CARRY_FORWARD_EXCEEDS_ANNUAL: carry_forward_max cannot exceed annual_days."
+                ),
+            )
+
+
 def _merge_structure_config(
     existing: dict[str, Any] | None,
     incoming: dict[str, Any] | None,
@@ -82,19 +200,30 @@ def _merge_structure_config(
     """
     Produces a brand-new merged structure_config dict preserving Stage 6 placeholders
     (`leave_rules`, `weekends` defaulting to `["Saturday", "Sunday"]`, `holidays`).
+    Never persists transient `confirm_zero_allowance` confirmation flags in JSONB.
     """
     merged = _default_structure_config()
     if isinstance(existing, dict):
         for k, v in existing.items():
+            if k == "confirm_zero_allowance":
+                continue
             if k == "leave_rules" and isinstance(v, dict):
-                merged["leave_rules"] = {**merged["leave_rules"], **copy.deepcopy(v)}
+                clean_existing_rules = {
+                    rk: copy.deepcopy(rv) for rk, rv in v.items() if rk != "confirm_zero_allowance"
+                }
+                merged["leave_rules"] = {**merged["leave_rules"], **clean_existing_rules}
             else:
                 merged[k] = copy.deepcopy(v)
 
     if isinstance(incoming, dict):
         for k, v in incoming.items():
+            if k == "confirm_zero_allowance":
+                continue
             if k == "leave_rules" and isinstance(v, dict):
-                merged["leave_rules"] = {**merged["leave_rules"], **copy.deepcopy(v)}
+                clean_incoming_rules = {
+                    rk: copy.deepcopy(rv) for rk, rv in v.items() if rk != "confirm_zero_allowance"
+                }
+                merged["leave_rules"] = {**merged["leave_rules"], **clean_incoming_rules}
             elif k == "weekends":
                 merged["weekends"] = (
                     list(v) if isinstance(v, list) and v else list(DEFAULT_WEEKENDS)
@@ -106,6 +235,9 @@ def _merge_structure_config(
 
     if not merged.get("weekends"):
         merged["weekends"] = list(DEFAULT_WEEKENDS)
+    merged.pop("confirm_zero_allowance", None)
+    if isinstance(merged.get("leave_rules"), dict):
+        merged["leave_rules"].pop("confirm_zero_allowance", None)
     return merged
 
 
@@ -244,15 +376,47 @@ class OnboardingService:
         t_id = UUID(str(tenant_id))
         state = await cls.get_or_create_state(session, tenant_id=t_id, actor_id=actor_id)
 
+        if state.is_live:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "ONBOARDING_ALREADY_LIVE: Onboarding wizard configuration is locked after "
+                    "launch. Use /api/v1/leave/config and /api/v1/settings for post-launch edits."
+                ),
+            )
+
+        incoming_cfg = payload.structure_config
+        incoming_rules = (
+            incoming_cfg.get("leave_rules")
+            if isinstance(incoming_cfg, dict) and isinstance(incoming_cfg.get("leave_rules"), dict)
+            else None
+        )
+        request_confirm_zero = (
+            payload.confirm_zero_allowance is True
+            or (
+                isinstance(incoming_cfg, dict)
+                and incoming_cfg.get("confirm_zero_allowance") is True
+            )
+            or (
+                isinstance(incoming_rules, dict)
+                and incoming_rules.get("confirm_zero_allowance") is True
+            )
+        )
+
+        # Always assign brand-new dict & list objects so SQLAlchemy flushes JSONB updates
+        # (and strip transient confirm_zero_allowance before saving).
+        candidate_cfg = _merge_structure_config(state.structure_config, incoming_cfg)
+        _validate_onboarding_leave_rules(
+            incoming_cfg,
+            candidate_cfg,
+            request_confirm_zero=request_confirm_zero,
+        )
+
         if payload.business_type is not None:
             clean_bt = payload.business_type.strip()
             state.business_type = clean_bt or None
 
-        # Always assign brand-new dict & list objects so SQLAlchemy flushes JSONB updates
-        state.structure_config = _merge_structure_config(
-            state.structure_config,
-            payload.structure_config,
-        )
+        state.structure_config = candidate_cfg
 
         existing_steps = [int(s) for s in (state.completed_steps or []) if isinstance(s, int)]
         state.completed_steps = sorted(set(existing_steps + [step]))
@@ -269,11 +433,18 @@ class OnboardingService:
         await session.flush()
 
         if step == 3:
+            changed_rule_keys = (
+                {k for k in _LEAVE_RULE_KEYS if k in incoming_rules}
+                if incoming_rules is not None
+                else set()
+            )
             await LeaveConfigService.sync_from_onboarding_step3(
                 session,
                 tenant_id=t_id,
                 structure_config=state.structure_config,
                 actor_id=actor_id,
+                confirm_zero_allowance=request_confirm_zero,
+                zero_check_keys=changed_rule_keys,
             )
 
         await write_audit(

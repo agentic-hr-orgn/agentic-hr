@@ -665,7 +665,6 @@ jobs:
             -e CLERK_ISSUER=https://clerk.ci.agentic-hr.local \
             -e CLERK_JWKS_URL=https://clerk.ci.agentic-hr.local/.well-known/jwks.json \
             -e DATABASE_URL="postgresql+asyncpg://agentic_hr_app:${APP_PW}@127.0.0.1:5432/agentic_hr" \
-            -e MIGRATION_DATABASE_URL="postgresql+asyncpg://agentic_hr_migrator:${MIG_PW}@127.0.0.1:5432/agentic_hr" \
             -e REDIS_URL=redis://127.0.0.1:6379/0 \
             -e FIELD_ENCRYPTION_KEY="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" \
             -e FIELD_ENCRYPTION_KEY_ID="ci-docker-kek-v1" \

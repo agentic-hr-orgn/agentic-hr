@@ -19,7 +19,7 @@ from app.core.clerk import (
     DEFAULT_DEV_CLERK_ORG_ID,
     require_active_organization_claim,
     resolve_clerk_user_email,
-    verify_clerk_token,
+    verify_clerk_token_async,
 )
 from app.core.config import settings
 from app.db.session import get_db
@@ -91,8 +91,8 @@ async def _resolve_authenticated_context(
 
     token = credentials.credentials
 
-    # Step 1: Verify token signature and claims
-    claims = verify_clerk_token(token)
+    # Step 1: Verify token signature and claims (offloading JWKS HTTP I/O off event loop)
+    claims = await verify_clerk_token_async(token)
     is_live_dev_fallback = bool(
         settings.is_non_production
         and settings.DEV_CLERK_ORG_FALLBACK

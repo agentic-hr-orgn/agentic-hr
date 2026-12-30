@@ -85,6 +85,13 @@ _SENSITIVE_ENV_VARS = (
     "RATE_LIMIT_FAIL_OPEN",
     "REDIS_URL",
     "TEMPORAL_ADDRESS",
+    "TEMPORAL_NAMESPACE",
+    "TEMPORAL_TLS_ENABLED",
+    "TEMPORAL_API_KEY",
+    "TEMPORAL_TLS_CA_CERT_PATH",
+    "TEMPORAL_TLS_CLIENT_CERT_PATH",
+    "TEMPORAL_TLS_CLIENT_KEY_PATH",
+    "DB_STATEMENT_TIMEOUT_MS",
     "FRONTEND_BASE_URL",
     "CHEAP_FALLBACK_PROVIDER",
     "CHEAP_FALLBACK_MODEL_ID",
@@ -168,11 +175,21 @@ def test_staging_and_production_enforce_all_fail_closed_guards(
     valid_cfg = Settings(_env_file=None, **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name})
     assert valid_cfg.is_non_production is False
 
-    # Missing MIGRATION_DATABASE_URL rejected
+    # Runtime API/worker no longer requires MIGRATION_DATABASE_URL in staging/production
+    # (Migration 0031), but still validates its credentials when explicitly supplied.
+    no_mig_cfg = Settings(
+        _env_file=None,
+        **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "MIGRATION_DATABASE_URL": None},
+    )
+    assert no_mig_cfg.MIGRATION_DATABASE_URL is None
     with pytest.raises(ValidationError, match="MIGRATION_DATABASE_URL"):
         Settings(
             _env_file=None,
-            **{**_VALID_PROD_KWARGS, "ENVIRONMENT": env_name, "MIGRATION_DATABASE_URL": None},
+            **{
+                **_VALID_PROD_KWARGS,
+                "ENVIRONMENT": env_name,
+                "MIGRATION_DATABASE_URL": "postgresql+asyncpg://agentic_hr_migrator:postgres@db.prod.local:5432/agentic_hr",
+            },
         )
 
     # Weak / default / empty DB passwords rejected

@@ -25,8 +25,8 @@ def _healthy_db_payload() -> dict[str, object]:
         "pgvector_enabled": True,
         "migrations_current": True,
         "status": "ok",
-        "current_heads": ("0030",),
-        "expected_heads": ("0030",),
+        "current_heads": ("0031",),
+        "expected_heads": ("0031",),
     }
 
 
@@ -97,7 +97,7 @@ async def test_health_ready_returns_200_when_all_checks_pass(
                 "migrations_current": False,
                 "status": "unavailable",
                 "current_heads": (),
-                "expected_heads": ("0030",),
+                "expected_heads": ("0031",),
             },
             True,
             "unavailable",
@@ -109,8 +109,8 @@ async def test_health_ready_returns_200_when_all_checks_pass(
                 "pgvector_enabled": False,
                 "migrations_current": True,
                 "status": "pgvector_missing",
-                "current_heads": ("0030",),
-                "expected_heads": ("0030",),
+                "current_heads": ("0031",),
+                "expected_heads": ("0031",),
             },
             True,
             "pgvector_missing",
@@ -122,8 +122,8 @@ async def test_health_ready_returns_200_when_all_checks_pass(
                 "pgvector_enabled": True,
                 "migrations_current": False,
                 "status": "migrations_pending",
-                "current_heads": ("0029",),
-                "expected_heads": ("0030",),
+                "current_heads": ("0030",),
+                "expected_heads": ("0031",),
             },
             True,
             "migrations_pending",
@@ -177,8 +177,8 @@ async def test_health_ready_redacts_internal_details_in_staging_and_production(
             "pgvector_enabled": True,
             "migrations_current": False,
             "status": "migrations_pending",
-            "current_heads": ("0029",),
-            "expected_heads": ("0030",),
+            "current_heads": ("0030",),
+            "expected_heads": ("0031",),
         }
 
     async def _fake_redis() -> bool:
@@ -195,11 +195,27 @@ async def test_health_ready_redacts_internal_details_in_staging_and_production(
     raw = resp.text
     assert set(body.keys()) == {"status", "ready", "checks"}
     assert "detail" not in body
-    assert "0029" not in raw
     assert "0030" not in raw
+    assert "0031" not in raw
     assert "postgresql" not in raw.lower()
     assert "redis://" not in raw.lower()
     assert "localhost" not in raw.lower()
+
+    # GET /health also omits models, environment, and use_fake_integrations in staging/prod
+    h_resp = await async_client.get("/health")
+    assert h_resp.status_code == 200
+    h_body = h_resp.json()
+    assert "models" not in h_body
+    assert "environment" not in h_body
+    assert "use_fake_integrations" not in h_body
+    assert {
+        "status",
+        "database_connected",
+        "redis_connected",
+        "database",
+        "version",
+        "request_id",
+    }.issubset(h_body.keys())
 
 
 @pytest.mark.asyncio

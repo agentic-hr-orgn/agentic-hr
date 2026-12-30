@@ -5,6 +5,7 @@ from tests.fixtures.stage5_policies.builder import (
     IT_USAGE_PAGE_2_REPAIRED_TEXT,
     PolicyFixtureSpec,
     build_all_stage5_policy_files,
+    ensure_all_fixtures,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "IT_USAGE_PAGE_2_REPAIRED_TEXT",
     "PolicyFixtureSpec",
     "build_all_stage5_policy_files",
+    "ensure_all_fixtures",
 ]

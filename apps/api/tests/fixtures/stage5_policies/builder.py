@@ -431,8 +431,16 @@ def _build_hr_salary_bands_docx() -> bytes:
     return _save_docx(doc)
 
 
-def build_all_stage5_policy_files(output_dir: Path | None = None) -> dict[str, Path]:
-    """Writes all 7 synthetic Stage 5 policy files deterministically to `output_dir`."""
+def build_all_stage5_policy_files(
+    output_dir: Path | None = None,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Path]:
+    """
+    Ensures all 7 synthetic Stage 5 policy files exist in `output_dir`.
+    By default (`overwrite=False`), existing files are preserved untouched so normal
+    pytest runs never dirty tracked binary `.docx`/`.pdf` fixtures on disk.
+    """
     target_dir = output_dir or CORPUS_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -449,9 +457,19 @@ def build_all_stage5_policy_files(output_dir: Path | None = None) -> dict[str, P
     written: dict[str, Path] = {}
     for spec in CORPUS_SPECS:
         file_path = target_dir / spec.file_name
-        file_path.write_bytes(builders[spec.key]())
+        if overwrite or not file_path.exists():
+            file_path.write_bytes(builders[spec.key]())
         written[spec.key] = file_path
     return written
+
+
+def ensure_all_fixtures(
+    output_dir: Path | None = None,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Path]:
+    """Ensures all synthetic Stage 5 policy fixtures exist without overwriting existing files."""
+    return build_all_stage5_policy_files(output_dir=output_dir, overwrite=overwrite)
 
 
 def build_styled_pdf_bytes(pages: list[list[tuple[str, float, bool]]]) -> bytes:

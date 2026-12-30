@@ -197,7 +197,7 @@ export default function DashboardPage() {
               <div className="p-2.5 rounded-small bg-card border border-success/30">
                 <span className="text-muted-foreground block text-[10px]">Environment</span>
                 <span className="font-semibold text-foreground capitalize">
-                  {health.environment}
+                  {health.environment || "—"}
                 </span>
               </div>
               <div className="p-2.5 rounded-small bg-card border border-success/30">

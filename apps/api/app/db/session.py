@@ -14,18 +14,16 @@ from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
 logger = logging.getLogger("agentic_hr.db")
 
-# Asynchronous engine using asyncpg driver
+# Asynchronous engine using asyncpg driver with bounded server-side statement_timeout
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
@@ -33,6 +31,7 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
+    connect_args={"server_settings": {"statement_timeout": str(settings.DB_STATEMENT_TIMEOUT_MS)}},
 )
 
 # AsyncSession factory
@@ -75,9 +74,6 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 get_db = get_db_session
 
 _ALEMBIC_DIR = Path(__file__).resolve().parents[2] / "alembic"
-_migration_probe_engine: AsyncEngine | None = None
-_migration_probe_url: str | None = None
-_migration_probe_use_nullpool: bool | None = None
 
 
 @lru_cache(maxsize=1)
@@ -89,57 +85,15 @@ def get_expected_alembic_heads() -> tuple[str, ...]:
     return tuple(sorted(script_dir.get_heads()))
 
 
-def _get_migration_probe_engine() -> AsyncEngine | None:
-    """
-    Returns a minimal read-only probe engine bound to MIGRATION_DATABASE_URL so readiness
-    probes can read public.alembic_version without relaxing agentic_hr_app's revoked grants.
-    Uses NullPool in ENVIRONMENT=='test' to avoid lingering connections across event loops.
-    """
-    global _migration_probe_engine, _migration_probe_url, _migration_probe_use_nullpool
-    mig_url = settings.MIGRATION_DATABASE_URL
-    if not mig_url:
-        return None
-    use_nullpool = settings.ENVIRONMENT == "test"
-    if (
-        _migration_probe_engine is None
-        or _migration_probe_url != mig_url
-        or _migration_probe_use_nullpool != use_nullpool
-    ):
-        if use_nullpool:
-            _migration_probe_engine = create_async_engine(
-                mig_url,
-                echo=False,
-                future=True,
-                poolclass=NullPool,
-            )
-        else:
-            _migration_probe_engine = create_async_engine(
-                mig_url,
-                echo=False,
-                future=True,
-                pool_pre_ping=True,
-                pool_size=1,
-                max_overflow=1,
-            )
-        _migration_probe_url = mig_url
-        _migration_probe_use_nullpool = use_nullpool
-    return _migration_probe_engine
-
-
 async def close_migration_probe_engine() -> None:
-    """Disposes and clears the cached migration version probe engine."""
-    global _migration_probe_engine, _migration_probe_url, _migration_probe_use_nullpool
-    probe_engine = _migration_probe_engine
-    _migration_probe_engine = None
-    _migration_probe_url = None
-    _migration_probe_use_nullpool = None
-    if probe_engine is not None:
-        await probe_engine.dispose()
+    """No-op retained for compatibility after removing the separate migration probe engine."""
+    return
 
 
 async def check_db_health() -> dict[str, Any]:
     """
-    Verifies database connectivity, pgvector extension presence, and Alembic head currency.
+    Verifies database connectivity, pgvector extension presence, and Alembic head currency
+    strictly using the least-privilege runtime `DATABASE_URL` (`SELECT` on `alembic_version`).
     All queries are bounded within a 2.0s deadline. Logs exception class names only.
     """
     expected_heads = get_expected_alembic_heads()
@@ -162,19 +116,11 @@ async def check_db_health() -> dict[str, Any]:
                 if result.scalar() is not None:
                     pgvector_enabled = True
 
-                # 3. Alembic version check via least-privilege migrator probe engine
-                probe_engine = _get_migration_probe_engine()
-                if probe_engine is not None:
-                    async with probe_engine.connect() as probe_conn:
-                        ver_rows = await probe_conn.execute(
-                            text("SELECT version_num FROM public.alembic_version;")
-                        )
-                        current_heads = tuple(sorted(str(r[0]) for r in ver_rows.fetchall()))
-                else:
-                    ver_rows = await conn.execute(
-                        text("SELECT version_num FROM public.alembic_version;")
-                    )
-                    current_heads = tuple(sorted(str(r[0]) for r in ver_rows.fetchall()))
+                # 3. Alembic version check directly on runtime engine (SELECT-only grant)
+                ver_rows = await conn.execute(
+                    text("SELECT version_num FROM public.alembic_version;")
+                )
+                current_heads = tuple(sorted(str(r[0]) for r in ver_rows.fetchall()))
 
                 if expected_heads and set(current_heads) == set(expected_heads):
                     migrations_current = True

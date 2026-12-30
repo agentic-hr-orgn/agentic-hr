@@ -27,6 +27,7 @@ from temporalio.worker import Worker
 
 from app.core.config import settings
 from app.core.observability import flush_and_shutdown_observability
+from app.core.temporal import connect_temporal_client
 from app.db.session import AsyncSessionLocal
 from app.services.outbox_dispatcher import build_production_outbox_router
 from app.services.outbox_publisher import OutboxPublisherWorker, get_default_dispatcher
@@ -398,8 +399,13 @@ async def run_worker() -> None:
     logger.info(f"Fake Integrations Mode: {settings.USE_FAKE_INTEGRATIONS}")
 
     try:
-        logger.info(f"Connecting to Temporal server at {settings.TEMPORAL_ADDRESS}...")
-        client = await Client.connect(settings.TEMPORAL_ADDRESS)
+        logger.info(
+            "Connecting to Temporal server at %s (namespace=%s, tls=%s)...",
+            settings.TEMPORAL_ADDRESS,
+            settings.TEMPORAL_NAMESPACE,
+            settings.TEMPORAL_TLS_ENABLED,
+        )
+        client = await connect_temporal_client(settings)
         logger.info("Successfully connected to Temporal server.")
     except Exception as exc:
         logger.error(

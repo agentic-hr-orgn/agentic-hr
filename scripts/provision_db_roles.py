@@ -130,6 +130,9 @@ async def provision_roles(
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.alembic_version "
                 "TO agentic_hr_migrator;"
             )
+            await conn.execute(
+                "GRANT SELECT ON TABLE public.alembic_version TO agentic_hr_app;"
+            )
     finally:
         await conn.close()
 

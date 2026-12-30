@@ -15,13 +15,17 @@ import logging
 import math
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, column, func, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
+from app.core.clerk import revoke_clerk_org_membership
+from app.core.config import settings
 from app.core.encryption import (
     EncryptedFieldPayload,
     EncryptionContext,
@@ -30,6 +34,8 @@ from app.core.encryption import (
     encrypt_field,
 )
 from app.core.sql_utils import escape_like
+from app.models.membership import Membership
+from app.models.tenant import commit_and_reset_tenant
 from app.schemas.employee import (
     EmployeeCreateRequest,
     EmployeeListItem,
@@ -967,6 +973,57 @@ class EmployeeService:
                 )
 
         old_user_id = emp.user_id
+        old_status = emp.status
+        offboarding_transition = (
+            "status" in fields_set
+            and payload.status in ("terminated", "resigned")
+            and old_status != payload.status
+        )
+        affected_user_ids: list[UUID] = []
+        target_memberships: list[Membership] = []
+        if offboarding_transition:
+            incoming_user_id = payload.user_id if "user_id" in fields_set else None
+            affected_user_ids = [
+                uid for uid in dict.fromkeys((old_user_id, incoming_user_id)) if uid is not None
+            ]
+            if any(str(uid) == str(actor.user_id) for uid in affected_user_ids):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "SELF_OFFBOARDING_FORBIDDEN: Cannot terminate or resign your own "
+                        "linked employee account."
+                    ),
+                )
+            if affected_user_ids:
+                target_memberships = list(
+                    (
+                        await session.execute(
+                            select(Membership)
+                            .options(joinedload(Membership.role), joinedload(Membership.user))
+                            .where(
+                                Membership.tenant_id == t_id,
+                                Membership.user_id.in_(affected_user_ids),
+                            )
+                            .order_by(Membership.id.asc())
+                            .with_for_update(of=Membership)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for target_membership in target_memberships:
+                    if (
+                        target_membership.role is not None
+                        and target_membership.role.role_key == "owner"
+                        and actor.role != "owner"
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=(
+                                "OWNER_OFFBOARDING_FORBIDDEN: Only a tenant Owner may offboard "
+                                "an Owner account."
+                            ),
+                        )
 
         updated_fields: list[str] = []
 
@@ -1125,6 +1182,36 @@ class EmployeeService:
             tenant_id=t_id,
         )
 
+        membership_deactivated = False
+        revoke_target_clerk_user_ids: list[str] = []
+        if offboarding_transition and target_memberships:
+            for target_membership in target_memberships:
+                if target_membership.status == "inactive":
+                    continue
+                prev_membership_status = target_membership.status
+                target_membership.status = "inactive"
+                target_membership.updated_at = datetime.now(UTC)
+                membership_deactivated = True
+                if target_membership.user is not None and target_membership.user.clerk_user_id:
+                    clerk_uid = str(target_membership.user.clerk_user_id)
+                    if clerk_uid not in revoke_target_clerk_user_ids:
+                        revoke_target_clerk_user_ids.append(clerk_uid)
+                await write_audit(
+                    session,
+                    action="membership.deactivated_on_offboarding",
+                    target_type="membership",
+                    target_id=target_membership.id,
+                    details={
+                        "employee_id": str(emp.id),
+                        "target_user_id": str(target_membership.user_id),
+                        "employee_status": emp.status,
+                        "previous_membership_status": prev_membership_status,
+                        "new_membership_status": "inactive",
+                    },
+                    actor_id=actor.user_id,
+                    tenant_id=t_id,
+                )
+
         if "user_id" in fields_set and old_user_id != emp.user_id:
             await write_audit(
                 session,
@@ -1141,13 +1228,26 @@ class EmployeeService:
                 tenant_id=t_id,
             )
 
-        return await cls.get_employee_profile(
+        profile = await cls.get_employee_profile(
             session=session,
             tenant_id=t_id,
             employee_id=emp.id,
             actor=actor,
             log_sensitive_access=False,
         )
+
+        # Commit DB revocation BEFORE any external Clerk Backend API call (Guardrail #2)
+        if membership_deactivated:
+            await commit_and_reset_tenant(session, t_id, actor.clerk_user_id)
+            if (
+                settings.CLERK_SECRET_KEY
+                and not settings.USE_FAKE_INTEGRATIONS
+                and actor.clerk_org_id
+            ):
+                for clerk_uid in revoke_target_clerk_user_ids:
+                    await revoke_clerk_org_membership(actor.clerk_org_id, clerk_uid)
+
+        return profile
 
     # ------------------------------------------------------------------
     # Cycle-Safe Org Chart via `public.pub_employees` (Prompt 4)

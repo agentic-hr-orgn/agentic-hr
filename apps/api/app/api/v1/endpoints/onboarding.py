@@ -16,7 +16,6 @@ from app.core.security import (
     AuthenticatedUserContext,
     get_current_user,
     require_hr_head,
-    require_owner_manager_or_hr_head,
 )
 from app.db.session import get_db
 from app.schemas.onboarding import (
@@ -50,7 +49,7 @@ async def get_onboarding_state(
 async def save_onboarding_step(
     step: int,
     payload: OnboardingStepSaveRequest,
-    current_user: AuthenticatedUserContext = Depends(require_owner_manager_or_hr_head),
+    current_user: AuthenticatedUserContext = Depends(require_hr_head),
     db: AsyncSession = Depends(get_db),
 ) -> OnboardingStateResponse:
     """Persists step 1..5 onboarding configuration and advances wizard progress."""

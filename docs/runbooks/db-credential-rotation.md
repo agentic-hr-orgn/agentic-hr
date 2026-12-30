@@ -78,7 +78,7 @@
    SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', 'agentic_hr_app', :'new_app_pw') \gexec
    ```
 
-3. Roll application API and Temporal worker deployments to pick up the new `DATABASE_URL` and `MIGRATION_DATABASE_URL` secrets, then verify `/health` and run `uv run alembic current`.
+3. Roll application API and Temporal worker deployments to pick up the new `DATABASE_URL` secret (runtime containers no longer require `MIGRATION_DATABASE_URL` after Migration `0031`), then update the `migrate` job's `MIGRATION_DATABASE_URL` secret, verify `/health/ready`, and run `uv run alembic current`.
 
 ---
 

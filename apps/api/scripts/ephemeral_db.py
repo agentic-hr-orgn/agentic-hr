@@ -66,6 +66,28 @@ def validate_role_password(env_var_name: str, password: str | None) -> str:
 
 DB_IDENTIFIER_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 PROTECTED_DB_NAMES: frozenset[str] = frozenset({"postgres", "template0", "template1", "agentic_hr"})
+LOCAL_DB_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _assert_local_db_host(raw_url: str, *, label: str = "database URL") -> None:
+    """
+    Fails closed unless the target database URL points strictly to a loopback host
+    (`localhost`, `127.0.0.1`, or `::1`), preventing destructive DDL on remote clusters.
+    """
+    try:
+        parsed = make_url(raw_url)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Refusing ephemeral DB operation: unable to parse {label} ({type(exc).__name__})."
+        ) from None
+    host = (parsed.host or "").strip().lower().strip("[]")
+    if host not in LOCAL_DB_HOSTS:
+        raise RuntimeError(
+            f"Refusing ephemeral DB operation on non-local host '{host or '<empty>'}' ({label}). "
+            "Only localhost, 127.0.0.1, and ::1 are permitted."
+        )
+
+
 CROSS_COMPANY_CLERK_USER_ID = "user_test_candidate2_06"
 DEFAULT_CROSS_COMPANY_EMAIL = "candidate2@acme-tech.example"
 _EMBEDDED_TS_RE = re.compile(r"_(\d{8}t\d{6}z)_[0-9a-f]{8}$")
@@ -182,6 +204,8 @@ async def _ensure_cluster_roles(
     Guarantees cluster-global roles ``agentic_hr_migrator`` and ``agentic_hr_app`` exist
     with LOGIN and configured passwords before running Alembic migrations on an ephemeral DB.
     """
+    _assert_local_db_host(app_url, label="DATABASE_URL")
+    _assert_local_db_host(migrator_url, label="MIGRATION_DATABASE_URL")
     app_pw = _extract_role_password("DB_APP_PASSWORD", app_url, file_vals)
     migrator_pw = _extract_role_password("DB_MIGRATOR_PASSWORD", migrator_url, file_vals)
 
@@ -398,6 +422,8 @@ async def create_ephemeral_database(
     optionally seeds synthetic data + cross-company test user, and binds process env vars.
     """
     base_migrator_url, base_app_url, file_vals = _resolve_base_urls()
+    _assert_local_db_host(base_migrator_url, label="MIGRATION_DATABASE_URL")
+    _assert_local_db_host(base_app_url, label="DATABASE_URL")
 
     target_name = (
         validate_db_identifier(db_name) if db_name is not None else _generate_db_name(prefix)
@@ -406,6 +432,7 @@ async def create_ephemeral_database(
         raise ValueError(f"Refusing to create or overwrite protected database '{target_name}'.")
 
     admin_url = _replace_database_name(base_migrator_url, "postgres", drivername="postgresql")
+    _assert_local_db_host(admin_url, label="admin_url")
     migrator_url = _replace_database_name(base_migrator_url, target_name)
     app_url = _replace_database_name(base_app_url, target_name)
 
@@ -513,6 +540,7 @@ async def drop_ephemeral_database(db_name: str, admin_url: str | None = None) ->
     if admin_url is None:
         base_migrator_url, _base_app_url, _file_vals = _resolve_base_urls()
         admin_url = _replace_database_name(base_migrator_url, "postgres", drivername="postgresql")
+    _assert_local_db_host(admin_url, label="admin_url")
 
     conn = await asyncpg.connect(normalize_asyncpg_url(admin_url))
     try:
@@ -541,6 +569,7 @@ async def drop_stale_databases(
     if admin_url is None:
         base_migrator_url, _base_app_url, _file_vals = _resolve_base_urls()
         admin_url = _replace_database_name(base_migrator_url, "postgres", drivername="postgresql")
+    _assert_local_db_host(admin_url, label="admin_url")
 
     cutoff = datetime.now(UTC) - timedelta(hours=max(0.0, float(older_than_hours)))
     dropped: list[str] = []
