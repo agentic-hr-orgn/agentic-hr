@@ -113,6 +113,30 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
         assert await _table_privs("tenant_security_settings") == {"INSERT", "SELECT", "UPDATE"}
         assert await _table_privs("tenant_spreadsheets") == {"INSERT", "SELECT", "UPDATE"}
 
+        # Stage 8 Recruitment tables (Migration 0032): explicit least-privilege grants
+        for tbl in (
+            "jobs",
+            "job_postings",
+            "candidates",
+            "applications",
+            "interviews",
+            "code_tests",
+            "ingestion_failures",
+            "interview_checkpoints",
+        ):
+            assert await _table_privs(tbl) == {"DELETE", "INSERT", "SELECT", "UPDATE"}, (
+                f"Unexpected privileges on Stage 8 table {tbl}"
+            )
+        for tbl in (
+            "scorecards",
+            "candidate_portal_tokens",
+            "candidate_merge_suggestions",
+        ):
+            assert await _table_privs(tbl) == {"INSERT", "SELECT", "UPDATE"}, (
+                f"Unexpected privileges on non-deletable Stage 8 table {tbl}"
+            )
+        assert await _table_privs("pub_recruitment_funnel") == {"SELECT"}
+
         # Migration 0024 & 0029 SECURITY DEFINER fan-out functions: EXECUTE granted ONLY to agentic_hr_app
         for fn_name in (
             "sheets_sync_due_tenant_ids",
@@ -129,6 +153,22 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
             )
             assert app_can_exec is True, f"agentic_hr_app missing EXECUTE on {fn_name}"
             assert public_can_exec is False, f"PUBLIC unexpectedly has EXECUTE on {fn_name}"
+
+        # Migration 0032 SECURITY DEFINER resolvers: EXECUTE granted ONLY to agentic_hr_app
+        for fn_sig in (
+            "public.resolve_candidate_portal_token(text)",
+            "public.resolve_job_posting_tracking(text)",
+        ):
+            app_can_exec = await conn.fetchval(
+                "SELECT has_function_privilege('agentic_hr_app', $1, 'EXECUTE');",
+                fn_sig,
+            )
+            public_can_exec = await conn.fetchval(
+                "SELECT has_function_privilege('public', $1, 'EXECUTE');",
+                fn_sig,
+            )
+            assert app_can_exec is True, f"agentic_hr_app missing EXECUTE on {fn_sig}"
+            assert public_can_exec is False, f"PUBLIC unexpectedly has EXECUTE on {fn_sig}"
 
         # 3. pg_default_acl must hold zero agentic_hr_app table grants for postgres or migrator
         default_acl_rows = await conn.fetch(

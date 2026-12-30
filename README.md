@@ -29,7 +29,7 @@
 - `apps/api/` — FastAPI (`Python 3.13`, `uv`, SQLAlchemy 2.0 `asyncpg`, Alembic, Temporal SDK, FastMCP, `openpyxl`).
 - `packages/ui/` — Shared UI component primitives & canonical CSS design tokens (`packages/ui/src/styles/theme.css`).
 - `packages/contracts/` — OpenAPI-generated TypeScript types & typed API client (`openapi-typescript`).
-- `docs/` — Architecture Decision Records (`adr/001`–`018`), Migrations `0001`–`0031` summary, OAuth least-privilege scopes, synthetic dataset kit, operational runbooks (`docs/runbooks/`), and stage verification reports.
+- `docs/` — Architecture Decision Records (`adr/001`–`019`), Migrations `0001`–`0032` summary, OAuth least-privilege scopes, synthetic dataset kit, operational runbooks (`docs/runbooks/`), and stage verification reports.
 
 ---
 
@@ -95,7 +95,7 @@ pnpm format:check
 
 ---
 
-## Key Documentation, ADRs (`001–018`), Migrations (`0001–0031`) & Runbooks
+## Key Documentation, ADRs (`001–019`), Migrations (`0001–0032`) & Runbooks
 - [docs/adr/001-stack.md](docs/adr/001-stack.md) — Platform Stack Decision
 - [docs/adr/002-database.md](docs/adr/002-database.md) — Single PostgreSQL 16 + Forced RLS & `pgvector`
 - [docs/adr/003-model-routing.md](docs/adr/003-model-routing.md) & [docs/adr/007-model-routing-tiers-2026.md](docs/adr/007-model-routing-tiers-2026.md) — 4-Tier AI Model Routing & Private PII Fail-Closed Boundary
@@ -113,5 +113,6 @@ pnpm format:check
 - [docs/adr/016-workflow-reliability-and-tenant-paging.md](docs/adr/016-workflow-reliability-and-tenant-paging.md) — Temporal Reliability, Keyset Tenant Paging & Accrual Semantics
 - [docs/adr/017-attendance-lock-trigger.md](docs/adr/017-attendance-lock-trigger.md) — Database-Level Attendance Month-Lock Trigger
 - [docs/adr/018-ai-provider-failover-and-privacy.md](docs/adr/018-ai-provider-failover-and-privacy.md) — AI Secondary-Provider Failover & DPA Privacy Gate
+- [docs/adr/019-stage8-recruitment-and-candidate-portal.md](docs/adr/019-stage8-recruitment-and-candidate-portal.md) — Stage 8 Recruitment, Candidate Interview Portal, DocuVerify & Sandboxed Code Tester
 - Operational Runbooks: [CI Actions Upgrade](docs/runbooks/ci-actions-upgrade.md) · [DB Credential Rotation](docs/runbooks/db-credential-rotation.md) · [Deploy](docs/runbooks/deploy.md) · [KEK Rotation](docs/runbooks/kek-rotation.md) · [Migrations](docs/runbooks/migrations.md) · [Policy Reindex](docs/runbooks/policy-reindex.md) · [Testing](docs/runbooks/testing.md)
 - Verification Reports: [Stage 1](docs/stage-1-verification.md) · [Stage 2](docs/stage-2-verification.md) · [Stage 3](docs/stage-3-verification.md) · [Stage 4](docs/stage-4-verification.md) · [Stage 5](docs/stage-5-verification.md) · [Stage 6](docs/stage-6-verification.md) · [Stage 7](docs/stage-7-verification.md) · [Pre-Stage-8 Exit Report](docs/stage-0-to-7-exit-report.md)
