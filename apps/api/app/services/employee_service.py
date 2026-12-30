@@ -979,10 +979,14 @@ class EmployeeService:
             and payload.status in ("terminated", "resigned")
             and old_status != payload.status
         )
-        effective_user_id = payload.user_id if "user_id" in fields_set else emp.user_id
-        target_membership: Membership | None = None
+        affected_user_ids: list[UUID] = []
+        target_memberships: list[Membership] = []
         if offboarding_transition:
-            if effective_user_id is not None and str(effective_user_id) == str(actor.user_id):
+            incoming_user_id = payload.user_id if "user_id" in fields_set else None
+            affected_user_ids = [
+                uid for uid in dict.fromkeys((old_user_id, incoming_user_id)) if uid is not None
+            ]
+            if any(str(uid) == str(actor.user_id) for uid in affected_user_ids):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
@@ -990,31 +994,36 @@ class EmployeeService:
                         "linked employee account."
                     ),
                 )
-            if effective_user_id is not None:
-                target_membership = (
-                    await session.execute(
-                        select(Membership)
-                        .options(joinedload(Membership.role), joinedload(Membership.user))
-                        .where(
-                            Membership.tenant_id == t_id,
-                            Membership.user_id == effective_user_id,
+            if affected_user_ids:
+                target_memberships = list(
+                    (
+                        await session.execute(
+                            select(Membership)
+                            .options(joinedload(Membership.role), joinedload(Membership.user))
+                            .where(
+                                Membership.tenant_id == t_id,
+                                Membership.user_id.in_(affected_user_ids),
+                            )
+                            .order_by(Membership.id.asc())
+                            .with_for_update(of=Membership)
                         )
-                        .with_for_update(of=Membership)
                     )
-                ).scalar_one_or_none()
-                if (
-                    target_membership is not None
-                    and target_membership.role is not None
-                    and target_membership.role.role_key == "owner"
-                    and actor.role != "owner"
-                ):
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=(
-                            "OWNER_OFFBOARDING_FORBIDDEN: Only a tenant Owner may offboard "
-                            "an Owner account."
-                        ),
-                    )
+                    .scalars()
+                    .all()
+                )
+                for target_membership in target_memberships:
+                    if (
+                        target_membership.role is not None
+                        and target_membership.role.role_key == "owner"
+                        and actor.role != "owner"
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=(
+                                "OWNER_OFFBOARDING_FORBIDDEN: Only a tenant Owner may offboard "
+                                "an Owner account."
+                            ),
+                        )
 
         updated_fields: list[str] = []
 
@@ -1174,33 +1183,34 @@ class EmployeeService:
         )
 
         membership_deactivated = False
-        revoke_target_clerk_user_id: str | None = None
-        if (
-            offboarding_transition
-            and target_membership is not None
-            and target_membership.status != "inactive"
-        ):
-            prev_membership_status = target_membership.status
-            target_membership.status = "inactive"
-            target_membership.updated_at = datetime.now(UTC)
-            membership_deactivated = True
-            if target_membership.user is not None and target_membership.user.clerk_user_id:
-                revoke_target_clerk_user_id = str(target_membership.user.clerk_user_id)
-            await write_audit(
-                session,
-                action="membership.deactivated_on_offboarding",
-                target_type="membership",
-                target_id=target_membership.id,
-                details={
-                    "employee_id": str(emp.id),
-                    "target_user_id": str(effective_user_id),
-                    "employee_status": emp.status,
-                    "previous_membership_status": prev_membership_status,
-                    "new_membership_status": "inactive",
-                },
-                actor_id=actor.user_id,
-                tenant_id=t_id,
-            )
+        revoke_target_clerk_user_ids: list[str] = []
+        if offboarding_transition and target_memberships:
+            for target_membership in target_memberships:
+                if target_membership.status == "inactive":
+                    continue
+                prev_membership_status = target_membership.status
+                target_membership.status = "inactive"
+                target_membership.updated_at = datetime.now(UTC)
+                membership_deactivated = True
+                if target_membership.user is not None and target_membership.user.clerk_user_id:
+                    clerk_uid = str(target_membership.user.clerk_user_id)
+                    if clerk_uid not in revoke_target_clerk_user_ids:
+                        revoke_target_clerk_user_ids.append(clerk_uid)
+                await write_audit(
+                    session,
+                    action="membership.deactivated_on_offboarding",
+                    target_type="membership",
+                    target_id=target_membership.id,
+                    details={
+                        "employee_id": str(emp.id),
+                        "target_user_id": str(target_membership.user_id),
+                        "employee_status": emp.status,
+                        "previous_membership_status": prev_membership_status,
+                        "new_membership_status": "inactive",
+                    },
+                    actor_id=actor.user_id,
+                    tenant_id=t_id,
+                )
 
         if "user_id" in fields_set and old_user_id != emp.user_id:
             await write_audit(
@@ -1233,12 +1243,9 @@ class EmployeeService:
                 settings.CLERK_SECRET_KEY
                 and not settings.USE_FAKE_INTEGRATIONS
                 and actor.clerk_org_id
-                and revoke_target_clerk_user_id
             ):
-                await revoke_clerk_org_membership(
-                    actor.clerk_org_id,
-                    revoke_target_clerk_user_id,
-                )
+                for clerk_uid in revoke_target_clerk_user_ids:
+                    await revoke_clerk_org_membership(actor.clerk_org_id, clerk_uid)
 
         return profile
 

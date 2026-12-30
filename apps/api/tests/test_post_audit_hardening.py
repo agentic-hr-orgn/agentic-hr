@@ -267,7 +267,7 @@ async def test_item_b_offboarding_revokes_access_and_membership_status_parity(
     assert r_self.status_code == 400, r_self.text
     assert "SELF_OFFBOARDING_FORBIDDEN" in r_self.text
 
-    # 2. Non-owner HR Head cannot terminate Owner (403)
+    # 2. Non-owner HR Head cannot terminate/resign Owner (even with user_id=None in same PATCH)
     r_hr_owner = await async_client.patch(
         f"/api/v1/employees/{owner_emp_id}",
         headers=hr_h,
@@ -275,6 +275,14 @@ async def test_item_b_offboarding_revokes_access_and_membership_status_parity(
     )
     assert r_hr_owner.status_code == 403, r_hr_owner.text
     assert "OWNER_OFFBOARDING_FORBIDDEN" in r_hr_owner.text
+
+    r_hr_owner_unlink = await async_client.patch(
+        f"/api/v1/employees/{owner_emp_id}",
+        headers=hr_h,
+        json={"status": "terminated", "user_id": None},
+    )
+    assert r_hr_owner_unlink.status_code == 403, r_hr_owner_unlink.text
+    assert "OWNER_OFFBOARDING_FORBIDDEN" in r_hr_owner_unlink.text
 
     # 3. Employee active before termination
     assert (await async_client.get("/api/v1/auth/me", headers=emp_h)).status_code == 200
@@ -350,6 +358,38 @@ async def test_item_b_offboarding_revokes_access_and_membership_status_parity(
     assert r_react.status_code == 200, r_react.text
     assert r_react.json()["status"] == "active"
     assert auth_clerk_calls == []
+    assert (await async_client.get("/api/v1/auth/me", headers=emp_h)).status_code == 200
+
+    # 5b. Sending status="resigned" with user_id=None still revokes previously linked membership
+    clerk_calls.clear()
+    r_resign_unlink = await async_client.patch(
+        f"/api/v1/employees/{emp_id}",
+        headers=owner_h,
+        json={"status": "resigned", "user_id": None},
+    )
+    assert r_resign_unlink.status_code == 200, r_resign_unlink.text
+    assert r_resign_unlink.json()["status"] == "resigned"
+    assert r_resign_unlink.json()["user_id"] is None
+    assert clerk_calls == [(ephemeral_tenant.clerk_org_id, ephemeral_tenant.employee.clerk_user_id)]
+    assert (await async_client.get("/api/v1/auth/me", headers=emp_h)).status_code == 403
+
+    conn = await asyncpg.connect(MIGRATION_DB_URL)
+    try:
+        mem_status_after_unlink = await conn.fetchval(
+            "SELECT status FROM public.memberships WHERE id = $1::uuid;",
+            ephemeral_tenant.employee.membership_id,
+        )
+        assert mem_status_after_unlink == "inactive"
+    finally:
+        await conn.close()
+
+    # Reactivate again to verify PATCH /api/v1/auth/memberships/{id} suspend + Clerk parity
+    r_react2 = await async_client.patch(
+        f"/api/v1/auth/memberships/{ephemeral_tenant.employee.membership_id}",
+        headers=owner_h,
+        json={"status": "active"},
+    )
+    assert r_react2.status_code == 200, r_react2.text
     assert (await async_client.get("/api/v1/auth/me", headers=emp_h)).status_code == 200
 
     # Self-suspension blocked (400)
