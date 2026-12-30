@@ -294,11 +294,11 @@ def _make_user_ctx(
 ) -> AuthenticatedUserContext:
     return AuthenticatedUserContext(
         user_id=str(uuid.uuid4()),
-        clerk_user_id=f"user_test_{uuid.uuid4().hex[:8]}",
+        clerk_user_id=f"user_stage8_{uuid.uuid4().hex[:8]}",
         email="recruiter@acme-hiring.example",
         name="Synthetic Reviewer",
         tenant_id=str(uuid.uuid4()),
-        clerk_org_id="org_acme_tech_01",
+        clerk_org_id=f"org_stage8_{uuid.uuid4().hex[:8]}",
         tenant_name="Acme Tech Solutions",
         role=role,
         is_hr_head=is_hr_head,
