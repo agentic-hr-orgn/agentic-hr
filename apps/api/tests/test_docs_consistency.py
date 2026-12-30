@@ -2,9 +2,9 @@
 Documentation Consistency Guard Tests (P3-08, P3-57).
 
 Verifies:
-1. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare ADR range `001–018` matching
+1. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare ADR range `001–019` matching
    the live count of `docs/adr/*.md` files.
-2. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare migration range `0001–0031`
+2. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare migration range `0001–0032`
    matching the live Alembic head (`get_expected_alembic_heads()`).
 3. Locked roadmap consistency: Stage 8 = Recruitment and Stage 10 = Payroll across
    all three docs; `"Stage 8 (Payroll"` is absent from root docs and `docs/`.
@@ -52,17 +52,17 @@ def find_stale_stage8_payroll(rel_path: str, content: str) -> list[str]:
 def test_adr_and_migration_ranges_match_repository() -> None:
     adr_files = sorted(ADR_DIR.glob("*.md"))
     adr_count = len(adr_files)
-    assert adr_count == 18, f"Expected 18 ADR files in {ADR_DIR}, found {adr_count}"
+    assert adr_count == 19, f"Expected 19 ADR files in {ADR_DIR}, found {adr_count}"
     expected_adr_token = f"001–{adr_count:03d}"
 
     expected_heads = get_expected_alembic_heads()
-    assert expected_heads == ("0031",), f"Unexpected Alembic head(s): {expected_heads}"
+    assert expected_heads == ("0032",), f"Unexpected Alembic head(s): {expected_heads}"
     expected_mig_token = f"0001–{expected_heads[0]}"
 
     for doc_name in ROOT_DOCS:
         text = (REPO_ROOT / doc_name).read_text(encoding="utf-8")
         has_adr_range = expected_adr_token in text or (
-            "001" in text and f"{adr_count:03d}" in text and "018" in text
+            "001" in text and f"{adr_count:03d}" in text and "019" in text
         )
         assert has_adr_range, f"{doc_name} missing ADR range {expected_adr_token}"
         has_mig_range = expected_mig_token in text or (

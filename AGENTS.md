@@ -35,7 +35,7 @@ The application is built on a decoupled, multi-tenant vertical-slice architectur
 Before writing code, altering configuration, or proposing architectural changes, future coding agents **MUST**:
 1. Read `CLAUDE.md` and this `AGENTS.md` file.
 2. Read all existing ADR documents in `docs/adr/`.
-3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 018).
+3. Never introduce patterns or dependencies that violate ADR decisions (ADR 001 through 019).
 4. Query user permission before altering host environments or launching standalone background processes.
 5. In planning mode (`/plan`), create a detailed implementation plan artifact and obtain explicit user approval before modifying code or files.
 
@@ -123,7 +123,7 @@ agentic-hr/
 │   └── workflows/
 │       └── ci.yml             # Monorepo CI workflow
 ├── docs/
-│   ├── adr/                   # Architecture Decision Records (001 - 018)
+│   ├── adr/                   # Architecture Decision Records (001 - 019)
 │   ├── oauth-scopes.md        # OAuth scope whitelist & CV ingestion policy
 │   └── synthetic-data-plan.md # Acme Tech Solutions synthetic dataset kit
 ├── apps/
@@ -135,7 +135,7 @@ agentic-hr/
 │   │   └── src/app/           # App Router layout & pages
 │   └── api/                   # FastAPI Backend Service (Python 3.13 + uv)
 │       ├── pyproject.toml     # Member pyproject.toml
-│       ├── alembic/versions/  # Migrations 0001 - 0031 (see apps/api/alembic/versions/)
+│       ├── alembic/versions/  # Migrations 0001 - 0032 (see apps/api/alembic/versions/)
 │       ├── app/
 │       │   ├── main.py        # FastAPI entry point
 │       │   ├── worker.py      # Temporal + OutboxPublisherWorker entrypoint
@@ -216,9 +216,9 @@ pnpm --filter @agentic-hr/web dev
 ### Sprints 1–6 Hardening Invariants (Complete)
 - **Required `ENVIRONMENT` & `FRONTEND_BASE_URL`**: `ENVIRONMENT` has no default and must be set explicitly (`development`, `test`, `staging`, `production`); `USE_FAKE_INTEGRATIONS=true` and mock tokens are restricted to dev/test and stripped from `.next` builds; `FRONTEND_BASE_URL` requires `https://` and non-localhost host in `staging`/`production`.
 - **Zero Hardcoded Credentials or Personal Identifiers**: Database roles and local secrets are provisioned via `scripts/provision_db_roles.py` and `scripts/bootstrap_env.py`; synthetic dev identities use RFC 2606 `.example` domains (`dev_identities.py`) with `SEED_*_EMAIL` forbidden outside non-production; `gitleaks` baseline pinned strictly by fingerprint in `.gitleaksignore` with `.github/workflows/security-scan.yml`.
-- **Forced RLS, Grants, Month-Lock Trigger & Schema Invariants**: Migrations `0001`–`0031` enforce Forced RLS, `security_invoker` views, explicit per-table grants (no blanket default ACLs; read-only `SELECT` on `public.alembic_version` for `agentic_hr_app` so runtime `api`/`worker` never require `MIGRATION_DATABASE_URL`), `maker_checker_enforced=True` default, and row-bound DB-level `trg_enforce_attendance_month_lock` (ADR 017), verified by `app/core/schema_invariants.py` and `preflight.py`.
-- **Unified MCP, Connector, Storage & AI Resilience**: Every FastMCP tool enforces `@mcp_guardrail(require_privileged=True)` and tenant kill-switch verification; Google connectors use a single retry layer, `RAW` Sheets writes, `tenant_spreadsheets`, and per-tenant fakes (ADRs 011–012); cloud object storage requires SSE-KMS + SHA-256 verification outside dev/test (ADR 013); Langfuse 5.2.0 OpenTelemetry scrubbing and adaptive vector recall (ADR 014); production `OutboxEventRouter` + all-day leave calendar sync (ADR 015); unbounded cursor-based tenant paging, retry/compensation profiles, and stuck-leave sweeper (ADR 016); optional secondary-provider failover gated by `MODEL_FALLBACK_DATA_PROCESSING_ACK` (ADR 018).
-- **Active ADRs**: `001–018` (`docs/adr/`). **Migrations**: `0001–0031` (`apps/api/alembic/versions/`).
+- **Forced RLS, Grants, Month-Lock Trigger & Schema Invariants**: Migrations `0001`–`0032` enforce Forced RLS, `security_invoker` views, explicit per-table grants (no blanket default ACLs; read-only `SELECT` on `public.alembic_version` for `agentic_hr_app` so runtime `api`/`worker` never require `MIGRATION_DATABASE_URL`), `maker_checker_enforced=True` default, and row-bound DB-level `trg_enforce_attendance_month_lock` (ADR 017), verified by `app/core/schema_invariants.py` and `preflight.py`.
+- **Unified MCP, Connector, Storage & AI Resilience**: Every FastMCP tool enforces `@mcp_guardrail(require_privileged=True)` and tenant kill-switch verification; Google connectors use a single retry layer, `RAW` Sheets writes, `tenant_spreadsheets`, and per-tenant fakes (ADRs 011–012); cloud object storage requires SSE-KMS + SHA-256 verification outside dev/test (ADR 013); Langfuse 5.2.0 OpenTelemetry scrubbing and adaptive vector recall (ADR 014); production `OutboxEventRouter` + all-day leave calendar sync (ADR 015); unbounded cursor-based tenant paging, retry/compensation profiles, and stuck-leave sweeper (ADR 016); optional secondary-provider failover gated by `MODEL_FALLBACK_DATA_PROCESSING_ACK` (ADR 018); Stage 8 Recruitment schema, dual-token candidate portal resolvers, and canonical 15-state `ApplicationStatus` gate (ADR 019, `NEXT_PUBLIC_FEATURE_RECRUITMENT` remains locked until Prompt 8.7).
+- **Active ADRs**: `001–019` (`docs/adr/`). **Migrations**: `0001–0032` (`apps/api/alembic/versions/`).
 
 ### Operational Runbooks (`docs/runbooks/`)
 - [docs/runbooks/ci-actions-upgrade.md](docs/runbooks/ci-actions-upgrade.md)

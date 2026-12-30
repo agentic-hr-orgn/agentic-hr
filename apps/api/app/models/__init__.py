@@ -28,6 +28,19 @@ from app.models.policy_chunk import PolicyChunk
 from app.models.policy_chunk_embedding import PolicyChunkEmbedding
 from app.models.policy_document import PolicyDocument
 from app.models.policy_document_page import PolicyDocumentPage
+from app.models.recruitment import (
+    Application,
+    Candidate,
+    CandidateMergeSuggestion,
+    CandidatePortalToken,
+    CodeTest,
+    IngestionFailure,
+    Interview,
+    InterviewCheckpoint,
+    Job,
+    JobPosting,
+    Scorecard,
+)
 from app.models.role import Role
 from app.models.sheets import SheetsDriftLog, SheetsSyncQueue, TenantSpreadsheet
 from app.models.synthetic import (
@@ -45,14 +58,19 @@ from app.models.user import User
 
 __all__ = [
     "AnswerFeedback",
+    "Application",
     "Approval",
     "ApprovalRevision",
     "Attendance",
     "AttendanceMonthLock",
     "AuditLog",
     "CalendarEventRecord",
+    "Candidate",
+    "CandidateMergeSuggestion",
+    "CandidatePortalToken",
     "ChatMessage",
     "ChatSession",
+    "CodeTest",
     "CompanyProfile",
     "ConnectorCredential",
     "Department",
@@ -62,6 +80,11 @@ __all__ = [
     "EmployeeRecord",
     "Holiday",
     "IdempotencyRecord",
+    "IngestionFailure",
+    "Interview",
+    "InterviewCheckpoint",
+    "Job",
+    "JobPosting",
     "LeaveBalance",
     "LeaveLedger",
     "LeaveRequest",
@@ -75,6 +98,7 @@ __all__ = [
     "PolicyDocument",
     "PolicyDocumentPage",
     "Role",
+    "Scorecard",
     "SentMessage",
     "SheetsDriftLog",
     "SheetsSyncQueue",
