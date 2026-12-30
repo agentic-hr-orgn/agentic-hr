@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from app.services.discrimination_checker import DiscriminationWarning
 from app.services.job_poster_agent import JobPosterCopyDraft
@@ -66,14 +67,7 @@ class RubricCriterion(BaseModel):
     key: str = Field(..., pattern=RUBRIC_KEY_PATTERN)
     label: str = Field(..., min_length=1, max_length=120)
     description: str = Field(default="", max_length=500)
-    weight: int = Field(..., ge=1, le=100)
-
-    @field_validator("weight", mode="before")
-    @classmethod
-    def _reject_bool_weight(cls, value: object) -> object:
-        if isinstance(value, bool):
-            raise TypeError("RUBRIC_WEIGHTS_INVALID: Criterion weight must be an integer 1..100.")
-        return value
+    weight: StrictInt = Field(..., ge=1, le=100)
 
 
 def validate_rubric_criteria(criteria: list[RubricCriterion]) -> list[RubricCriterion]:
@@ -247,7 +241,7 @@ class JobGenerateCopyResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job: JobResponse
-    copy: JobPosterCopyDraft
+    generated_copy: JobPosterCopyDraft
     discrimination_warnings: list[DiscriminationWarning] = Field(default_factory=list)
     model_id: str
     provider: str
@@ -290,6 +284,19 @@ class MarkPostingManuallyPostedRequest(BaseModel):
     external_post_id: str | None = Field(default=None, max_length=255)
     external_post_url: str | None = Field(default=None, max_length=1000)
     note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("external_post_url")
+    @classmethod
+    def _validate_http_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+            raise ValueError("external_post_url must be a valid http or https URL with a hostname.")
+        return cleaned
 
 
 class PublicTrackedJobResponse(BaseModel):

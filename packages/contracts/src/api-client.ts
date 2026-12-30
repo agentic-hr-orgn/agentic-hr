@@ -5127,7 +5127,7 @@ export interface components {
          */
         JobGenerateCopyResponse: {
             job: components["schemas"]["JobResponse"];
-            copy: components["schemas"]["JobPosterCopyDraft"];
+            generated_copy: components["schemas"]["JobPosterCopyDraft"];
             /** Discrimination Warnings */
             discrimination_warnings?: components["schemas"]["DiscriminationWarning"][];
             /** Model Id */

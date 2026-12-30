@@ -31,7 +31,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.department import Department
 from app.models.employee import Employee
 from app.models.recruitment import Application, Job, JobPosting
-from app.models.tenant import set_tenant_context
+from app.models.tenant import commit_and_reset_tenant, set_tenant_context
 from app.models.tenant_entity import Tenant
 from app.schemas.approval import ApprovalCreateRequest
 from app.schemas.recruitment import (
@@ -399,7 +399,7 @@ class JobService:
                 "warning_count": len(warnings),
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
         return _serialize_job(job, [], 0)
 
@@ -508,7 +508,7 @@ class JobService:
                 "ack_cleared": bool(text_changed and recomputed_warnings),
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
         app_count = await _count_applications_for_job(db, tenant_id=tenant_id, job_id=job.id)
         return _serialize_job(job, postings, app_count)
@@ -667,9 +667,9 @@ class JobService:
             by_channel.setdefault(p.channel, p)
 
         channel_payloads: dict[str, dict[str, Any]] = {
-            "linkedin": result.copy.linkedin.model_dump(mode="json"),
-            "rozee": result.copy.rozee.model_dump(mode="json"),
-            "social": result.copy.social.model_dump(mode="json"),
+            "linkedin": result.generated_copy.linkedin.model_dump(mode="json"),
+            "rozee": result.generated_copy.rozee.model_dump(mode="json"),
+            "social": result.generated_copy.social.model_dump(mode="json"),
         }
         now = datetime.now(UTC)
 
@@ -730,12 +730,12 @@ class JobService:
                 "ack_cleared": ack_cleared,
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
         app_count = await _count_applications_for_job(db, tenant_id=tenant_id, job_id=job.id)
         return JobGenerateCopyResponse(
             job=_serialize_job(job, existing_postings, app_count),
-            copy=result.copy,
+            generated_copy=result.generated_copy,
             discrimination_warnings=result.discrimination_warnings,
             model_id=result.model_id,
             provider=result.provider,
@@ -779,7 +779,7 @@ class JobService:
                 "note": note,
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
         postings = await _load_postings_for_job(db, tenant_id=tenant_id, job_id=job.id)
         app_count = await _count_applications_for_job(db, tenant_id=tenant_id, job_id=job.id)
@@ -891,7 +891,7 @@ class JobService:
                 "force_manual": bool(payload.force_manual),
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
         app_count = await _count_applications_for_job(db, tenant_id=tenant_id, job_id=job.id)
         return JobPublishResponse(
@@ -938,6 +938,7 @@ class JobService:
                             JobPosting.tenant_id == tenant_id,
                             JobPosting.job_id == job_id,
                             JobPosting.id.in_(posting_ids),
+                            JobPosting.status == "pending_approval",
                         )
                     )
                 )
@@ -1160,7 +1161,8 @@ class JobService:
                 "has_external_post_url": bool(payload.external_post_url),
             },
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
+        await db.refresh(job)
         postings = await _load_postings_for_job(db, tenant_id=tenant_id, job_id=job.id)
         app_count = await _count_applications_for_job(db, tenant_id=tenant_id, job_id=job.id)
         return _serialize_job(job, postings, app_count)
@@ -1219,7 +1221,7 @@ class JobService:
             target_id=str(job.id),
             details={"closed_posting_ids": closed_posting_ids},
         )
-        await db.commit()
+        await commit_and_reset_tenant(db, tenant_id, current_user.clerk_user_id)
         await db.refresh(job)
 
         # Post-commit external channel close (zero open DB transaction)

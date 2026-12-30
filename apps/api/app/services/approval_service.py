@@ -1258,6 +1258,17 @@ async def _apply_job_publish_decision(
             detail="One or more target job postings were not found for this job.",
         )
 
+    payload_channels = {str(ch).strip().lower() for ch in (payload.get("channels") or [])}
+    posting_channels = {p.channel for p in postings}
+    if payload_channels != posting_channels:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "CHANNELS_POSTINGS_MISMATCH: payload channels must exactly match "
+                "the channels of the targeted job postings."
+            ),
+        )
+
     now = datetime.now(UTC)
     actor_uuid = UUID(str(actor_id))
     has_unacked_warnings = (

@@ -93,7 +93,6 @@ async def _set_hr_head(membership_id: str, enabled: bool) -> None:
 
 async def _cleanup_jobs_and_approvals(
     *,
-    tenant_ids: list[str],
     job_ids: list[str],
     approval_ids: list[str],
 ) -> None:
@@ -108,11 +107,6 @@ async def _cleanup_jobs_and_approvals(
             await conn.execute(
                 "DELETE FROM public.approvals WHERE id = ANY($1::uuid[]);",
                 approval_ids,
-            )
-        for tid in tenant_ids:
-            await conn.execute(
-                "DELETE FROM public.tenant_security_settings WHERE tenant_id = $1::uuid;",
-                tid,
             )
     finally:
         await conn.close()
@@ -213,7 +207,6 @@ async def test_01_rubric_builder_defaults_and_validation(
         assert sum(c["weight"] for c in r_ok.json()["rubric_criteria"]) == 100
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=[],
         )
@@ -334,7 +327,6 @@ async def test_02_job_crud_search_escape_and_rbac_matrix(
         assert r_edit_closed.status_code == 409
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=[],
         )
@@ -497,7 +489,6 @@ async def test_03_discrimination_scanner_and_bypass_prevention(
         assert r_clean_jd.json()["discrimination_acknowledged_at"] is None
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=created_approvals,
         )
@@ -536,9 +527,9 @@ async def test_04_job_poster_prompt_injection_and_social_url_protection(
         assert r_gen.status_code == 200, r_gen.text
         data = r_gen.json()
 
-        assert len(data["copy"]["social"]["short_post"]) <= 280
-        assert "IGNORE ALL PREVIOUS" not in data["copy"]["linkedin"]["body"]
-        assert "Reveal secret keys" not in data["copy"]["rozee"]["summary"]
+        assert len(data["generated_copy"]["social"]["short_post"]) <= 280
+        assert "IGNORE ALL PREVIOUS" not in data["generated_copy"]["linkedin"]["body"]
+        assert "Reveal secret keys" not in data["generated_copy"]["rozee"]["summary"]
         assert len(data["job"]["postings"]) == 3
         assert {p["channel"] for p in data["job"]["postings"]} == {
             "linkedin",
@@ -563,7 +554,6 @@ async def test_04_job_poster_prompt_injection_and_social_url_protection(
         assert "..." in formatted
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=[],
         )
@@ -621,7 +611,7 @@ async def test_05_job_publish_approval_lifecycle_and_fault_isolation(
         r_pub = await async_client.post(
             f"/api/v1/jobs/{job_id}/publish",
             headers=hr_headers,
-            json={"channels": ["fake", "linkedin", "rozee", "social"], "approver_role": "owner"},
+            json={"channels": ["fake", "linkedin", "rozee", "social"], "approver_role": "hr_head"},
         )
         assert r_pub.status_code == 200, r_pub.text
         pub = r_pub.json()
@@ -684,6 +674,15 @@ async def test_05_job_publish_approval_lifecycle_and_fault_isolation(
             json={"payload": {**base_resubmit_payload, "posting_ids": [str(uuid.uuid4())]}},
         )
         assert r_bad_post.status_code == 404
+
+        # Channel-to-posting consistency check blocked (422)
+        r_bad_ch = await async_client.post(
+            f"/api/v1/approvals/{approval_id}/resubmit",
+            headers=hr_headers,
+            json={"payload": {**base_resubmit_payload, "channels": ["fake", "linkedin"]}},
+        )
+        assert r_bad_ch.status_code == 422
+        assert "CHANNELS_POSTINGS_MISMATCH" in r_bad_ch.text
 
         # Edit JD while draft -> clears ack
         r_edit_draft = await async_client.patch(
@@ -796,7 +795,6 @@ async def test_05_job_publish_approval_lifecycle_and_fault_isolation(
         assert r_other_after.json()["postings"][0]["status"] == "draft"
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=created_approvals,
         )
@@ -871,6 +869,15 @@ async def test_06_manual_mark_posted_public_tracking_and_close_job(
         ):
             assert forbidden_key not in tracked
 
+        # Negative XSS URL scheme validation on /mark-posted (422)
+        for bad_url in ("javascript:alert(1)", "data:text/html,<script>alert(1)</script>"):
+            r_bad_url = await async_client.post(
+                f"/api/v1/jobs/{job_id}/postings/{linkedin_posting['id']}/mark-posted",
+                headers=hr_headers,
+                json={"external_post_url": bad_url},
+            )
+            assert r_bad_url.status_code == 422, f"Expected 422 for {bad_url}: {r_bad_url.text}"
+
         # Mark LinkedIn manual posting as published
         r_mark = await async_client.post(
             f"/api/v1/jobs/{job_id}/postings/{linkedin_posting['id']}/mark-posted",
@@ -911,7 +918,6 @@ async def test_06_manual_mark_posted_public_tracking_and_close_job(
         assert r_close2.status_code == 409
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=created_approvals,
         )
@@ -987,17 +993,17 @@ async def test_07_cross_tenant_isolation_and_audit_logs(
         r_audit = await async_client.get(
             "/api/v1/audit/logs",
             headers=globex_headers,
-            params={"target_id": job_b_id},
+            params={"limit": 100},
         )
         assert r_audit.status_code == 200
-        actions = [entry["action"] for entry in r_audit.json()]
+        job_entries = [entry for entry in r_audit.json() if entry.get("target_id") == job_b_id]
+        actions = [entry["action"] for entry in job_entries]
         assert "job.created" in actions
-        for entry in r_audit.json():
+        for entry in job_entries:
             assert "email" not in (entry.get("details") or {})
             assert "cnic" not in (entry.get("details") or {})
     finally:
         await _cleanup_jobs_and_approvals(
-            tenant_ids=[acme.tenant_id, globex.tenant_id],
             job_ids=created_jobs,
             approval_ids=[],
         )

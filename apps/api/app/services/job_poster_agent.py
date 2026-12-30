@@ -80,7 +80,7 @@ class JobPosterResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    copy: JobPosterCopyDraft
+    generated_copy: JobPosterCopyDraft
     discrimination_warnings: list[DiscriminationWarning] = Field(default_factory=list)
     model_id: str
     provider: str
@@ -216,7 +216,7 @@ async def generate_job_posting_copy(
 
     warnings = detect_discrimination_wording(extract_copy_scan_fields(response.content))
     return JobPosterResult(
-        copy=response.content,
+        generated_copy=response.content,
         discrimination_warnings=warnings,
         model_id=response.model_id,
         provider=response.provider,
