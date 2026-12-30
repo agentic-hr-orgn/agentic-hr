@@ -82,6 +82,7 @@ def _base_prod_kwargs(env_name: str = "production") -> dict[str, Any]:
         "DEV_CLERK_ORG_FALLBACK": False,
         "AUTH_EMAIL_LINKING_ENABLED": False,
         "DATABASE_URL": f"postgresql+asyncpg://agentic_hr_app:{_strong_pw()}@db.prod.local:5432/agentic_hr",
+        "MIGRATION_DATABASE_URL": None,
         "CLERK_ISSUER": "https://clerk.example.com",
         "CLERK_JWKS_URL": "https://clerk.example.com/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
