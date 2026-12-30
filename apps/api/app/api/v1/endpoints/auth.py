@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.core.clerk import revoke_clerk_org_membership
 from app.core.config import settings
 from app.core.security import (
     AuthenticatedUserContext,
@@ -47,6 +48,7 @@ class MembershipUpdateRequest(BaseModel):
     role_key: str | None = None
     is_hr_head: bool | None = None
     is_payroll_admin: bool | None = None
+    status: Literal["active", "inactive"] | None = None
 
 
 class MembershipResponse(BaseModel):
@@ -189,7 +191,7 @@ def build_auth_router() -> APIRouter:
         """
         stmt = (
             select(Membership)
-            .options(joinedload(Membership.role))
+            .options(joinedload(Membership.role), joinedload(Membership.user))
             .where(Membership.id == membership_id)
         )
         membership = (await db.execute(stmt)).scalar_one_or_none()
@@ -199,7 +201,7 @@ def build_auth_router() -> APIRouter:
                 detail="Membership record not found.",
             )
 
-        # Anti-Self-Promotion Guard: Cannot alter your own role or flags
+        # Anti-Self-Promotion Guard: Cannot alter your own role, flags, or status
         if str(membership.user_id) == current_user.user_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -207,10 +209,12 @@ def build_auth_router() -> APIRouter:
             )
 
         # Capture state before mutation
+        prev_status = membership.status
         previous_state = {
             "role_key": membership.role.role_key if membership.role else None,
             "is_hr_head": membership.is_hr_head,
             "is_payroll_admin": membership.is_payroll_admin,
+            "status": prev_status,
         }
 
         if payload.role_key is not None:
@@ -230,11 +234,30 @@ def build_auth_router() -> APIRouter:
         if payload.is_payroll_admin is not None:
             membership.is_payroll_admin = payload.is_payroll_admin
 
+        if payload.status is not None:
+            membership.status = payload.status
+
         new_state = {
             "role_key": membership.role.role_key if membership.role else None,
             "is_hr_head": membership.is_hr_head,
             "is_payroll_admin": membership.is_payroll_admin,
+            "status": membership.status,
         }
+
+        target_clerk_user_id = (
+            str(membership.user.clerk_user_id)
+            if membership.user is not None and membership.user.clerk_user_id
+            else None
+        )
+        response_payload = MembershipResponse(
+            membership_id=str(membership.id),
+            user_id=str(membership.user_id),
+            tenant_id=str(membership.tenant_id),
+            role_key=membership.role.role_key,
+            is_hr_head=membership.is_hr_head,
+            is_payroll_admin=membership.is_payroll_admin,
+            status=membership.status,
+        )
 
         # Record immutable audit entry in the same transaction
         await write_audit(
@@ -253,15 +276,21 @@ def build_auth_router() -> APIRouter:
 
         await db.commit()
 
-        return MembershipResponse(
-            membership_id=str(membership.id),
-            user_id=str(membership.user_id),
-            tenant_id=str(membership.tenant_id),
-            role_key=membership.role.role_key,
-            is_hr_head=membership.is_hr_head,
-            is_payroll_admin=membership.is_payroll_admin,
-            status=membership.status,
-        )
+        # Best-effort post-commit Clerk org membership revocation (Guardrail #2)
+        if (
+            payload.status == "inactive"
+            and prev_status != "inactive"
+            and settings.CLERK_SECRET_KEY
+            and not settings.USE_FAKE_INTEGRATIONS
+            and current_user.clerk_org_id
+            and target_clerk_user_id
+        ):
+            await revoke_clerk_org_membership(
+                current_user.clerk_org_id,
+                target_clerk_user_id,
+            )
+
+        return response_payload
 
     return auth_router
 

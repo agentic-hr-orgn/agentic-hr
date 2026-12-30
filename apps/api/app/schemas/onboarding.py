@@ -27,6 +27,7 @@ class OnboardingStepSaveRequest(BaseModel):
     structure_config: dict[str, Any] | None = Field(default=None)
     advance_step: bool = Field(default=True)
     current_step: int | None = Field(default=None, ge=1, le=5)
+    confirm_zero_allowance: bool | None = Field(default=None)
 
 
 class OnboardingStateResponse(BaseModel):

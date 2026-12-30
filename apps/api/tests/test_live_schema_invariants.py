@@ -3,7 +3,7 @@ Live-Schema Security Invariant Verification Suite (Pre-Stage-8 Criterion 9).
 
 Proves:
 - Positive live check: all 8 Criterion 9 invariants pass with zero violations against the
-  migrated PostgreSQL schema (`0030 (head)`).
+  migrated PostgreSQL schema (`0031 (head)`).
 - Negative adversarial checks (inside rolled-back admin transactions): each invariant rule
   deterministically catches a planted violation (unforced tenant table, write policy without
   WITH CHECK, non-security_invoker view, TRUNCATE grant, append-only UPDATE/DELETE grant,

@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and (non-prod only) environment, fake-mode flag, and AI model routing.
          */
         get: operations["get_health_health_get"];
         put?: never;
@@ -113,7 +113,7 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and (non-prod only) environment, fake-mode flag, and AI model routing.
          */
         get: operations["get_health_api_health_get"];
         put?: never;
@@ -173,7 +173,7 @@ export interface paths {
         };
         /**
          * Health check probe
-         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and AI model routing.
+         * @description Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), database connectivity, pgvector presence, Redis availability, and (non-prod only) environment, fake-mode flag, and AI model routing.
          */
         get: operations["get_health_api_v1_health_get"];
         put?: never;
@@ -4632,14 +4632,14 @@ export interface components {
              */
             stage: string;
             /** Environment */
-            environment: string;
+            environment?: string | null;
             /**
              * Version
              * @default 0.1.0
              */
             version: string;
             /** Use Fake Integrations */
-            use_fake_integrations: boolean;
+            use_fake_integrations?: boolean | null;
             /** Database Connected */
             database_connected: boolean;
             /**
@@ -4648,7 +4648,7 @@ export interface components {
              */
             redis_connected: boolean;
             database: components["schemas"]["DatabaseStatus"];
-            models: components["schemas"]["ModelRoutingInfo"];
+            models?: components["schemas"]["ModelRoutingInfo"] | null;
             /** Request Id */
             request_id?: string | null;
         };
@@ -5417,6 +5417,8 @@ export interface components {
             is_hr_head?: boolean | null;
             /** Is Payroll Admin */
             is_payroll_admin?: boolean | null;
+            /** Status */
+            status?: ("active" | "inactive") | null;
         };
         /** ModelRoutingInfo */
         ModelRoutingInfo: {
@@ -5599,6 +5601,8 @@ export interface components {
             advance_step: boolean;
             /** Current Step */
             current_step?: number | null;
+            /** Confirm Zero Allowance */
+            confirm_zero_allowance?: boolean | null;
         };
         /**
          * OrgChartNode

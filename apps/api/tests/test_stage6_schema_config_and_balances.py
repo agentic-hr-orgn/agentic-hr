@@ -90,6 +90,7 @@ async def _cleanup_globex_stage6(tenant_id: str) -> None:
             "leave_types",
             "holidays",
             "work_week",
+            "onboarding_state",
         ):
             await conn.execute(
                 f"DELETE FROM public.{tbl} WHERE tenant_id = $1::uuid;",

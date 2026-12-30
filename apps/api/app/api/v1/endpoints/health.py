@@ -118,10 +118,12 @@ async def get_health_ready() -> JSONResponse:
 @router.get(
     "/health",
     response_model=HealthResponse,
+    response_model_exclude_none=True,
     summary="Health check probe",
     description=(
         "Returns truthful service status ('healthy' when DB and Redis pass, else 'degraded'), "
-        "database connectivity, pgvector presence, Redis availability, and AI model routing."
+        "database connectivity, pgvector presence, Redis availability, and (non-prod only) "
+        "environment, fake-mode flag, and AI model routing."
     ),
 )
 async def get_health(request: Request, response: Response) -> HealthResponse:
@@ -135,22 +137,27 @@ async def get_health(request: Request, response: Response) -> HealthResponse:
     redis_ready = bool(redis_ok)
     all_healthy = connected and pgvector_enabled and migrations_current and redis_ready
 
+    is_non_prod = settings.is_non_production
     return HealthResponse(
         status="healthy" if all_healthy else "degraded",
         stage=PLATFORM_STAGE_LABEL,
-        environment=settings.ENVIRONMENT,
+        environment=settings.ENVIRONMENT if is_non_prod else None,
         version="0.1.0",
-        use_fake_integrations=settings.USE_FAKE_INTEGRATIONS,
+        use_fake_integrations=settings.USE_FAKE_INTEGRATIONS if is_non_prod else None,
         database_connected=connected,
         redis_connected=redis_ready,
         database=DatabaseStatus(
             connected=connected,
             pgvector_enabled=pgvector_enabled,
         ),
-        models=ModelRoutingInfo(
-            cheap=settings.CHEAP_MODEL,
-            strong=settings.STRONG_MODEL,
-            embedding=settings.EMBEDDING_MODEL,
+        models=(
+            ModelRoutingInfo(
+                cheap=settings.CHEAP_MODEL,
+                strong=settings.STRONG_MODEL,
+                embedding=settings.EMBEDDING_MODEL,
+            )
+            if is_non_prod
+            else None
         ),
         request_id=request_id,
     )

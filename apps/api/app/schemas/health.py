@@ -79,11 +79,11 @@ class HealthResponse(BaseModel):
 
     status: Literal["healthy", "degraded"] = "healthy"
     stage: str = PLATFORM_STAGE_LABEL
-    environment: str
+    environment: str | None = None
     version: str = "0.1.0"
-    use_fake_integrations: bool
+    use_fake_integrations: bool | None = None
     database_connected: bool
     redis_connected: bool = True
     database: DatabaseStatus
-    models: ModelRoutingInfo
+    models: ModelRoutingInfo | None = None
     request_id: str | None = None

@@ -8,7 +8,7 @@ Deterministic Python checks run on every `policy_rag` draft:
   every citation must match an active-turn retrieved visible chunk with matching document/visibility.
 - `UNSUPPORTED_NUMERIC_CLAIM`: every percentage, date, numeric quantity (including Urdu/Arabic
   digits, hyphenated modifiers/ranges, comma/decimal numbers, and English number words) in
-  the draft must appear in the cited chunks' text/metadata or verbatim in the user question.
+  the draft must appear in the cited chunks' content/snippet text or verbatim in the user question.
 """
 
 from __future__ import annotations
@@ -403,7 +403,8 @@ def verify_policy_brain_answer(
     - Verifies every `CitationItem.chunk_id` exists in `retrieved_visible_chunks`
       fetched during THIS turn, matches `document_id`, and respects `hr_only` visibility.
     - Verifies every numeric claim in `draft.answer` against ONLY the cited chunks'
-      authoritative content/metadata and the user's `question`.
+      authoritative content/snippet text (never title, section, or page metadata) and the
+      user's `question`.
     """
     if draft.abstained:
         return (
@@ -467,15 +468,10 @@ def verify_policy_brain_answer(
                 snippet=safe_snippet,
             )
         )
-        section_val = str(source_chunk.get("section_path") or source_chunk.get("section") or "")
-        page_val = source_chunk.get("page_range") or source_chunk.get("page")
-        chunk_meta_parts = [
-            str(source_chunk.get("title") or ""),
-            section_val,
-            f"page {page_val}" if page_val is not None else "",
-            str(source_chunk.get("content") or source_chunk.get("snippet") or ""),
-        ]
-        cited_supporting_texts.append(" ".join(part for part in chunk_meta_parts if part))
+        # P1-05: Numeric grounding checks strictly chunk content/snippet (never title/section/page)
+        chunk_text = str(source_chunk.get("content") or source_chunk.get("snippet") or "")
+        if chunk_text:
+            cited_supporting_texts.append(chunk_text)
 
     if require_citations and not verified:
         return (

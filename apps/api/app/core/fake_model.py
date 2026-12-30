@@ -1055,9 +1055,7 @@ class FakeModelProvider:
             if not clean_content:
                 continue
             cited_ids.append(ch["chunk_id"])
-            fact_parts.append(
-                f"{ch['title']} ({ch['section'] or 'General'}): {clean_content[:360]}"
-            )
+            fact_parts.append(clean_content[:360])
 
         if not cited_ids:
             return json.dumps(

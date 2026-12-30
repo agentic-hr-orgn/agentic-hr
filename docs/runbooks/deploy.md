@@ -44,8 +44,9 @@ Deploy in strict order to prevent schema skew and preflight deadlocks:
    ```powershell
    docker run --rm --env-file .env.roles agentic-hr-api:migrate python /app/scripts/provision_db_roles.py
    ```
-3. **API & Worker** (use least-privilege `DATABASE_URL`, `PREFLIGHT=true` default in `staging`/`production`):
+3. **API & Worker** (use least-privilege `DATABASE_URL` only — **no** `MIGRATION_DATABASE_URL` required at runtime after Migration `0031`; `PREFLIGHT=true` default in `staging`/`production`):
    - `docker-entrypoint.sh` executes `python -m app.core.preflight` and aborts startup if any check fails, then `exec "$@"` replaces PID 1 so `SIGTERM` reaches `uvicorn` / `python -m app.worker` directly.
+   - `agentic_hr_app` holds read-only `SELECT` on `public.alembic_version` so both `preflight.py` and `/health/ready` verify migration currency without table-owner credentials.
 4. **Web**: deploy `agentic-hr-web:prod` pointing at the verified `NEXT_PUBLIC_API_URL`.
 
 ## 4. Preflight Checks (`python -m app.core.preflight`)

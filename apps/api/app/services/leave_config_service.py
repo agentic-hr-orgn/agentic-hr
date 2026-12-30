@@ -415,6 +415,9 @@ class LeaveConfigService:
         tenant_id: UUID | str,
         structure_config: dict[str, Any] | None,
         actor_id: UUID | str | None = None,
+        *,
+        confirm_zero_allowance: bool = False,
+        zero_check_keys: set[str] | None = None,
     ) -> None:
         """
         Synchronizes Onboarding Wizard Step 3 `structure_config` (`weekends`, `leave_rules`,
@@ -435,8 +438,18 @@ class LeaveConfigService:
             ww.updated_at = datetime.now(UTC)
 
         await cls.ensure_default_leave_types(db, t_id, actor_id=actor_uuid)
-        leave_rules = cfg.get("leave_rules")
-        if isinstance(leave_rules, dict):
+        raw_leave_rules = cfg.get("leave_rules")
+        if raw_leave_rules is not None and not isinstance(raw_leave_rules, dict):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="INVALID_LEAVE_RULES: structure_config.leave_rules must be a JSON object.",
+            )
+        if isinstance(raw_leave_rules, dict):
+            effective_confirm_zero = (
+                bool(confirm_zero_allowance)
+                or cfg.get("confirm_zero_allowance") is True
+                or raw_leave_rules.get("confirm_zero_allowance") is True
+            )
             code_map = {
                 "annual_days": ("annual", "annual_allowance_days"),
                 "sick_days": ("sick", "annual_allowance_days"),
@@ -449,21 +462,82 @@ class LeaveConfigService:
                 .scalars()
                 .all()
             }
-            for rule_key, (lt_code, col_name) in code_map.items():
-                raw_val = leave_rules.get(rule_key)
-                if raw_val is not None and lt_code in types_by_code:
-                    try:
-                        dec_val = Decimal(str(raw_val))
-                    except (ValueError, TypeError, InvalidOperation) as exc:
-                        logger.warning(
-                            "Ignoring invalid onboarding leave_rules.%s=%r: %s",
-                            rule_key,
-                            raw_val,
-                            exc,
-                        )
-                        continue
-                    if dec_val >= Decimal("0.00"):
-                        setattr(types_by_code[lt_code], col_name, dec_val)
+            parsed_values: dict[str, Decimal] = {}
+            for rule_key in code_map:
+                if rule_key not in raw_leave_rules:
+                    continue
+                raw_val = raw_leave_rules[rule_key]
+                if (
+                    raw_val is None
+                    or isinstance(raw_val, bool)
+                    or not isinstance(raw_val, (int, float, Decimal))
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"INVALID_LEAVE_RULE_VALUE: leave_rules.{rule_key} "
+                            "must be a numeric value between 0 and 365."
+                        ),
+                    )
+                try:
+                    dec_val = Decimal(str(raw_val))
+                except (ValueError, TypeError, InvalidOperation) as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"INVALID_LEAVE_RULE_VALUE: leave_rules.{rule_key} "
+                            "must be a valid finite number."
+                        ),
+                    ) from exc
+                if (
+                    not dec_val.is_finite()
+                    or dec_val < Decimal("0.00")
+                    or dec_val > Decimal("365.00")
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"LEAVE_RULES_OUT_OF_RANGE: leave_rules.{rule_key} "
+                            "must be between 0 and 365 days."
+                        ),
+                    )
+                if (
+                    rule_key in ("annual_days", "sick_days", "casual_days")
+                    and dec_val == Decimal("0.00")
+                    and not effective_confirm_zero
+                    and (zero_check_keys is None or rule_key in zero_check_keys)
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"ZERO_ALLOWANCE_NOT_CONFIRMED: Setting {rule_key} to 0 "
+                            "requires confirm_zero_allowance=true."
+                        ),
+                    )
+                parsed_values[rule_key] = dec_val
+
+            effective_annual = parsed_values.get("annual_days")
+            if effective_annual is None and "annual" in types_by_code:
+                effective_annual = Decimal(str(types_by_code["annual"].annual_allowance_days))
+            effective_cf = parsed_values.get("carry_forward_max")
+            if effective_cf is None and "annual" in types_by_code:
+                effective_cf = Decimal(str(types_by_code["annual"].carry_forward_cap_days))
+            if (
+                effective_annual is not None
+                and effective_cf is not None
+                and effective_cf > effective_annual
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        "CARRY_FORWARD_EXCEEDS_ANNUAL: carry_forward_max cannot exceed annual_days."
+                    ),
+                )
+
+            for rule_key, dec_val in parsed_values.items():
+                lt_code, col_name = code_map[rule_key]
+                if lt_code in types_by_code:
+                    setattr(types_by_code[lt_code], col_name, dec_val)
 
         raw_holidays = cfg.get("holidays")
         if isinstance(raw_holidays, list):

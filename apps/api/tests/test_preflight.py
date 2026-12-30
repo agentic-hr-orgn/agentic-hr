@@ -119,7 +119,6 @@ async def test_03_preflight_catches_privileged_role_and_local_storage_is_read_on
         DEV_CLERK_ORG_FALLBACK=False,
         AUTH_EMAIL_LINKING_ENABLED=False,
         DATABASE_URL="postgresql+asyncpg://agentic_hr_app:StrongAppPass_9876543210_Secure@db.prod.local:5432/agentic_hr",
-        MIGRATION_DATABASE_URL="postgresql+asyncpg://agentic_hr_migrator:StrongMigPass_9876543210_Secure@db.prod.local:5432/agentic_hr",
         CLERK_ISSUER="https://clerk.example.com",
         CLERK_JWKS_URL="https://clerk.example.com/.well-known/jwks.json",
         CLERK_AUTHORIZED_PARTY="https://app.example.com",
@@ -175,21 +174,21 @@ async def test_04_preflight_catches_redis_and_storage_failures(
 
 
 @pytest.mark.asyncio
-async def test_05_preflight_alembic_head_succeeds_as_agentic_hr_migrator(
+async def test_05_preflight_alembic_head_succeeds_without_migration_database_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     Proves `provision_roles()` grants `SELECT, INSERT, UPDATE, DELETE` on
-    `public.alembic_version` to `agentic_hr_migrator` (and NOTHING to `agentic_hr_app`),
-    allowing both `run_preflight()` and `check_db_health()` to succeed when
-    `MIGRATION_DATABASE_URL` connects strictly as `agentic_hr_migrator`.
+    `public.alembic_version` to `agentic_hr_migrator` and read-only `SELECT` to
+    `agentic_hr_app` (Migration 0031), allowing both `run_preflight()` and
+    `check_db_health()` to succeed with `MIGRATION_DATABASE_URL=None`.
     """
     import importlib
 
     import asyncpg
     from sqlalchemy.engine import make_url
 
-    from app.db.session import check_db_health, close_migration_probe_engine
+    from app.db.session import check_db_health
     from tests.isolation_harness import MIGRATION_DB_URL
 
     if str(REPO_ROOT) not in sys.path:
@@ -212,18 +211,13 @@ async def test_05_preflight_alembic_head_succeeds_as_agentic_hr_migrator(
         migrator_pw = secrets.token_urlsafe(24)
 
     await provision_mod.provision_roles(MIGRATION_DB_URL, app_pw, migrator_pw)
-    migrator_url = parsed_app.set(
-        username="agentic_hr_migrator", password=migrator_pw
-    ).render_as_string(hide_password=False)
-    assert make_url(migrator_url).username == "agentic_hr_migrator"
 
-    monkeypatch.setattr(settings, "MIGRATION_DATABASE_URL", migrator_url)
+    monkeypatch.setattr(settings, "MIGRATION_DATABASE_URL", None)
     monkeypatch.setattr(settings, "FIELD_ENCRYPTION_KEY", _KEK_B64)
     monkeypatch.setattr(settings, "FIELD_ENCRYPTION_KEY_ID", "test-preflight-migrator-v1")
     monkeypatch.setattr(settings, "FIELD_ENCRYPTION_SECONDARY_KEYS", None)
     monkeypatch.setattr(settings, "FIELD_ENCRYPTION_PREVIOUS_KEYS", None)
 
-    await close_migration_probe_engine()
     try:
         report = await preflight_mod.run_preflight()
         assert report["ok"] is True, report
@@ -263,8 +257,7 @@ async def test_05_preflight_alembic_head_succeeds_as_agentic_hr_migrator(
             await conn.close()
 
         assert mig_privs == {"SELECT", "INSERT", "UPDATE", "DELETE"}
-        assert app_privs == set()
+        assert app_privs == {"SELECT"}
     finally:
-        await close_migration_probe_engine()
         if restore_migrator_pw and restore_migrator_pw != migrator_pw:
             await provision_mod.provision_roles(MIGRATION_DB_URL, app_pw, restore_migrator_pw)

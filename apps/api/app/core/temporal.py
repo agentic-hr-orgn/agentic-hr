@@ -4,12 +4,14 @@ Manages connections to Temporal Server and provides helpers to signal workflows.
 Complies with ADR 002, ADR 003, and Stage 2 Phase 7 specifications.
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
-from temporalio.client import Client
+from temporalio.client import Client, TLSConfig
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 
 logger = logging.getLogger("agentic_hr.temporal")
 
@@ -39,15 +41,71 @@ def reset_temporal_client() -> None:
     _temporal_client = None
 
 
+async def _resolve_temporal_tls(cfg: Settings) -> bool | TLSConfig:
+    """Resolves Temporal TLS / mTLS configuration without blocking the event loop."""
+    if not cfg.TEMPORAL_TLS_ENABLED:
+        return False
+    ca_path = cfg.TEMPORAL_TLS_CA_CERT_PATH
+    client_cert_path = cfg.TEMPORAL_TLS_CLIENT_CERT_PATH
+    client_key_path = cfg.TEMPORAL_TLS_CLIENT_KEY_PATH
+    if ca_path or client_cert_path or client_key_path:
+        ca_bytes = await asyncio.to_thread(Path(ca_path).read_bytes) if ca_path else None
+        cert_bytes = (
+            await asyncio.to_thread(Path(client_cert_path).read_bytes) if client_cert_path else None
+        )
+        key_bytes = (
+            await asyncio.to_thread(Path(client_key_path).read_bytes) if client_key_path else None
+        )
+        return TLSConfig(
+            server_root_ca_cert=ca_bytes,
+            client_cert=cert_bytes,
+            client_private_key=key_bytes,
+        )
+    return True
+
+
+async def build_temporal_connect_kwargs(cfg: Settings | None = None) -> dict[str, object]:
+    """
+    Builds keyword arguments for `Client.connect(...)` supporting Temporal Cloud / self-hosted
+    namespaces, TLS / mTLS certificate files (loaded off the event loop), and API keys.
+    """
+    active_cfg = cfg or settings
+    tls_arg = await _resolve_temporal_tls(active_cfg)
+    kwargs: dict[str, object] = {
+        "namespace": active_cfg.TEMPORAL_NAMESPACE,
+        "tls": tls_arg,
+    }
+    if active_cfg.TEMPORAL_API_KEY:
+        kwargs["api_key"] = active_cfg.TEMPORAL_API_KEY
+    return kwargs
+
+
+async def connect_temporal_client(cfg: Settings | None = None) -> Client:
+    """Connects a new Temporal `Client` using configured namespace, TLS/mTLS, and API key."""
+    active_cfg = cfg or settings
+    tls_arg = await _resolve_temporal_tls(active_cfg)
+    return await Client.connect(
+        active_cfg.TEMPORAL_ADDRESS,
+        namespace=active_cfg.TEMPORAL_NAMESPACE,
+        tls=tls_arg,
+        api_key=active_cfg.TEMPORAL_API_KEY or None,
+    )
+
+
 async def get_temporal_client() -> Client:
     """
     Returns an async Temporal Client instance, caching the active connection.
-    Connects to the configured Temporal server host (settings.TEMPORAL_ADDRESS) if not already set.
+    Connects using `connect_temporal_client()` if not already set.
     """
     global _temporal_client
     if _temporal_client is None:
-        logger.info(f"Connecting to Temporal server at {settings.TEMPORAL_ADDRESS}...")
-        _temporal_client = await Client.connect(settings.TEMPORAL_ADDRESS)
+        logger.info(
+            "Connecting to Temporal server at %s (namespace=%s, tls=%s)...",
+            settings.TEMPORAL_ADDRESS,
+            settings.TEMPORAL_NAMESPACE,
+            settings.TEMPORAL_TLS_ENABLED,
+        )
+        _temporal_client = await connect_temporal_client(settings)
         logger.info("Successfully connected to Temporal server.")
     return _temporal_client
 

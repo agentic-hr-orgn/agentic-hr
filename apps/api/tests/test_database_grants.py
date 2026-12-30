@@ -96,8 +96,8 @@ async def test_01_live_role_table_and_column_grants_hardened() -> None:
             "last_error",
         }
 
-        # System & tenancy tables tightened
-        assert await _table_privs("alembic_version") == set()
+        # System & tenancy tables tightened (Migration 0031 grants SELECT-only on alembic_version)
+        assert await _table_privs("alembic_version") == {"SELECT"}
         assert await _table_privs("roles") == {"SELECT"}
         assert await _table_privs("tenants") == {"SELECT"}
         assert await _col_update_privs("tenants") == {

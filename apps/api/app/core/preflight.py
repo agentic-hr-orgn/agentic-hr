@@ -73,22 +73,13 @@ def _check_kek_registry() -> dict[str, Any]:
 async def _check_db_and_alembic(cfg: Settings) -> dict[str, dict[str, Any]]:
     results: dict[str, dict[str, Any]] = {}
     app_engine = create_async_engine(cfg.DATABASE_URL, poolclass=NullPool, echo=False)
-    mig_engine = (
-        create_async_engine(cfg.MIGRATION_DATABASE_URL, poolclass=NullPool, echo=False)
-        if cfg.MIGRATION_DATABASE_URL
-        else None
-    )
     try:
         async with asyncio.timeout(_PREFLIGHT_TIMEOUT_SECONDS):
             async with app_engine.connect() as conn:
                 results["db_role"] = await _check_db_role(conn, cfg)
                 results["db_rls_and_grants"] = await _check_rls_and_grants(conn)
                 results["db_extensions"] = await _check_extensions(conn)
-                if mig_engine is not None:
-                    async with mig_engine.connect() as mig_conn:
-                        results["alembic_head"] = await _check_alembic_head(mig_conn)
-                else:
-                    results["alembic_head"] = await _check_alembic_head(conn)
+                results["alembic_head"] = await _check_alembic_head(conn)
     except Exception as exc:
         err_entry = {
             "ok": False,
@@ -99,8 +90,6 @@ async def _check_db_and_alembic(cfg: Settings) -> dict[str, dict[str, Any]]:
             results.setdefault(key, dict(err_entry))
     finally:
         await app_engine.dispose()
-        if mig_engine is not None:
-            await mig_engine.dispose()
 
     return results
 

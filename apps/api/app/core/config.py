@@ -68,9 +68,16 @@ class Settings(BaseSettings):
     MIGRATION_DATABASE_URL: str | None = None
     MIGRATION_LOCK_TIMEOUT_MS: int = Field(default=5000, ge=0)
     DATABASE_URL: str
+    DB_STATEMENT_TIMEOUT_MS: int = Field(default=30000, ge=1000, le=300000)
     REDIS_URL: str = "redis://localhost:6379/0"
     TEMPORAL_ADDRESS: str = "localhost:7233"
     TEMPORAL_TASK_QUEUE: str = "agentic-hr-task-queue"
+    TEMPORAL_NAMESPACE: str = "default"
+    TEMPORAL_TLS_ENABLED: bool = False
+    TEMPORAL_API_KEY: str | None = None
+    TEMPORAL_TLS_CA_CERT_PATH: str | None = None
+    TEMPORAL_TLS_CLIENT_CERT_PATH: str | None = None
+    TEMPORAL_TLS_CLIENT_KEY_PATH: str | None = None
 
     # ADR 003, ADR 007 & ADR 008: Model Routing Tiers & Stage 5 Embeddings
     STRONG_MODEL: str = "gemini-3.8-flash"
@@ -223,6 +230,10 @@ class Settings(BaseSettings):
 
     @field_validator(
         "MIGRATION_DATABASE_URL",
+        "TEMPORAL_API_KEY",
+        "TEMPORAL_TLS_CA_CERT_PATH",
+        "TEMPORAL_TLS_CLIENT_CERT_PATH",
+        "TEMPORAL_TLS_CLIENT_KEY_PATH",
         "CLERK_ISSUER",
         "CLERK_JWKS_URL",
         "STORAGE_BUCKET",
@@ -276,7 +287,13 @@ class Settings(BaseSettings):
             return value.strip().strip("/")
         return str(value).strip().strip("/")
 
-    @field_validator("REDIS_URL", "TEMPORAL_ADDRESS", "FRONTEND_BASE_URL", mode="before")
+    @field_validator(
+        "REDIS_URL",
+        "TEMPORAL_ADDRESS",
+        "TEMPORAL_NAMESPACE",
+        "FRONTEND_BASE_URL",
+        mode="before",
+    )
     @classmethod
     def _strip_infra_endpoint(cls, value: object) -> str:
         if value is None:
@@ -395,11 +412,20 @@ class Settings(BaseSettings):
                 "STORAGE_BACKEND='memory' is strictly restricted to ENVIRONMENT='test'."
             )
 
+        # Temporal mTLS cert/key pair validation across all environments
+        if bool(self.TEMPORAL_TLS_CLIENT_CERT_PATH) != bool(self.TEMPORAL_TLS_CLIENT_KEY_PATH):
+            raise ValueError(
+                "TEMPORAL_TLS_CLIENT_CERT_PATH and TEMPORAL_TLS_CLIENT_KEY_PATH must both "
+                "be set together or both omitted."
+            )
+
         if self.is_non_production:
             if not self.REDIS_URL:
                 self.REDIS_URL = "redis://localhost:6379/0"
             if not self.TEMPORAL_ADDRESS:
                 self.TEMPORAL_ADDRESS = "localhost:7233"
+            if not self.TEMPORAL_NAMESPACE:
+                self.TEMPORAL_NAMESPACE = "default"
         else:
             if not self.REDIS_URL or not self.REDIS_URL.startswith(
                 ("redis://", "rediss://", "unix://")
@@ -411,6 +437,24 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "TEMPORAL_ADDRESS must be non-empty in staging/production environments."
                 )
+            if (
+                not self.TEMPORAL_NAMESPACE
+                or "<" in self.TEMPORAL_NAMESPACE
+                or ">" in self.TEMPORAL_NAMESPACE
+            ):
+                raise ValueError(
+                    "TEMPORAL_NAMESPACE must be non-empty (no placeholders) in staging/production environments."
+                )
+            if self.TEMPORAL_API_KEY:
+                if "<" in self.TEMPORAL_API_KEY or ">" in self.TEMPORAL_API_KEY:
+                    raise ValueError(
+                        "TEMPORAL_API_KEY must not contain placeholders in staging/production environments."
+                    )
+                if not self.TEMPORAL_TLS_ENABLED:
+                    raise ValueError(
+                        "TEMPORAL_TLS_ENABLED=true is required when TEMPORAL_API_KEY is configured "
+                        "in staging/production environments."
+                    )
             frontend_url = (self.FRONTEND_BASE_URL or "").strip()
             parsed_frontend = urlparse(frontend_url)
             frontend_host = (parsed_frontend.hostname or "").lower()
@@ -492,12 +536,9 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "RATE_LIMIT_FAIL_OPEN=true is strictly forbidden in production; rate limiting must fail closed."
                 )
-            if not self.MIGRATION_DATABASE_URL:
-                raise ValueError(
-                    "MIGRATION_DATABASE_URL is required in staging/production environments."
-                )
             _validate_db_url_credentials(self.DATABASE_URL, "DATABASE_URL")
-            _validate_db_url_credentials(self.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL")
+            if self.MIGRATION_DATABASE_URL:
+                _validate_db_url_credentials(self.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL")
 
             if not self.CLERK_ISSUER or not self.CLERK_JWKS_URL or not self.CLERK_AUTHORIZED_PARTY:
                 raise ValueError(

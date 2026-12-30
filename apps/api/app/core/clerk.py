@@ -5,9 +5,11 @@ Validates RS256 JWT signatures against Clerk JWKS, enforces exp/nbf/iss/azp,
 and extracts verified subject (user) and organization claims.
 """
 
+import asyncio
 import logging
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -99,6 +101,40 @@ async def resolve_clerk_user_email(clerk_user_id: str) -> str | None:
     return resolved
 
 
+async def revoke_clerk_org_membership(org_id: str, clerk_user_id: str) -> bool:
+    """
+    Best-effort removal of a user's Clerk organization membership via Clerk Backend API.
+    Logs HTTP status codes or exception class names only (never tokens or PII) and never raises.
+    """
+    clean_org = (org_id or "").strip()
+    clean_user = (clerk_user_id or "").strip()
+    if not clean_org or not clean_user or not settings.CLERK_SECRET_KEY:
+        return False
+
+    encoded_org = quote(clean_org, safe="")
+    encoded_user = quote(clean_user, safe="")
+    url = f"https://api.clerk.com/v1/organizations/{encoded_org}/memberships/{encoded_user}"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.delete(
+                url,
+                headers={"Authorization": f"Bearer {settings.CLERK_SECRET_KEY}"},
+            )
+        if resp.status_code in (200, 204, 404):
+            return True
+        logger.warning(
+            "Clerk org membership revocation returned HTTP %d",
+            resp.status_code,
+        )
+        return False
+    except Exception as exc:
+        logger.warning(
+            "Clerk org membership revocation failed (%s)",
+            type(exc).__name__,
+        )
+        return False
+
+
 def get_jwks_client() -> PyJWKClient:
     """Returns or initializes the singleton PyJWKClient for Clerk JWKS keys."""
     global _jwks_client, _jwks_client_url
@@ -139,15 +175,8 @@ def clear_test_signing_keys() -> None:
     _jwks_override_keys.clear()
 
 
-def verify_clerk_token(token: str) -> dict[str, Any]:
-    """
-    Cryptographically verifies a Clerk JWT session token.
-    1. Checks for mock tokens strictly in non-production fake-integration mode.
-    2. Fails closed with 503 AUTH_NOT_CONFIGURED when Clerk issuer/JWKS are unconfigured.
-    3. Validates RS256 signature against Clerk JWKS or non-production registered test key.
-    4. Validates expiration (exp), not-before (nbf), issuer (iss), and authorized party (azp).
-    5. Returns verified claims payload dictionary.
-    """
+def _prepare_jwt_verification(token: str) -> tuple[str, str | None, bool, dict[str, Any] | None]:
+    """Validates token format, mock-token guard, header algorithm, and Clerk config."""
     if not isinstance(token, str) or not token.strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -168,7 +197,7 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
 
         mock_claims = parse_mock_token(normalized_token)
         if mock_claims is not None:
-            return mock_claims
+            return normalized_token, None, False, mock_claims
 
     # 2. Extract and inspect token header safely
     try:
@@ -206,25 +235,16 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
             detail="AUTH_NOT_CONFIGURED: Clerk authentication is not configured.",
         )
 
-    # 4. Resolve signing key
-    key: Any = None
-    if used_test_override_key and isinstance(kid, str):
-        key = _jwks_override_keys[kid]
-    else:
-        try:
-            jwks = get_jwks_client()
-            signing_key = jwks.get_signing_key_from_jwt(normalized_token)
-            key = signing_key.key
-        except HTTPException:
-            raise
-        except Exception as exc:
-            logger.warning(f"Failed to resolve signing key from Clerk JWKS: {exc}")
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Unable to verify token signature: public key resolution failed.",
-            ) from exc
+    return normalized_token, (kid if isinstance(kid, str) else None), used_test_override_key, None
 
-    # 5. Decode and verify signature, exp, nbf, iat, and iss with bounded clock-skew leeway
+
+def _decode_and_verify_jwt(
+    normalized_token: str,
+    key: Any,
+    *,
+    used_test_override_key: bool,
+) -> dict[str, Any]:
+    """Verifies RS256 signature, required exp, nbf, iat, iss, and azp claims."""
     leeway_s = int(settings.CLERK_JWT_LEEWAY_SECONDS)
     try:
         payload = jwt.decode(
@@ -239,6 +259,7 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
                 "verify_nbf": True,
                 "verify_iat": True,
                 "verify_iss": True,
+                "require": ["exp"],
             },
         )
     except jwt.ExpiredSignatureError as exc:
@@ -278,7 +299,6 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
             detail="Authentication token verification failed.",
         ) from exc
 
-    # 6. Validate authorized party (azp) allowlist if configured
     allowed_parties = settings.clerk_authorized_parties
     if allowed_parties:
         azp = payload.get("azp")
@@ -296,6 +316,76 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
         payload["_live_clerk_dev_jwt"] = True
 
     return payload
+
+
+def verify_clerk_token(token: str) -> dict[str, Any]:
+    """
+    Cryptographically verifies a Clerk JWT session token synchronously.
+    1. Checks for mock tokens strictly in non-production fake-integration mode.
+    2. Fails closed with 503 AUTH_NOT_CONFIGURED when Clerk issuer/JWKS are unconfigured.
+    3. Validates RS256 signature against Clerk JWKS or non-production registered test key.
+    4. Validates required expiration (exp), not-before (nbf), issuer (iss), and azp.
+    5. Returns verified claims payload dictionary.
+    """
+    normalized_token, kid, used_test_override_key, mock_claims = _prepare_jwt_verification(token)
+    if mock_claims is not None:
+        return mock_claims
+
+    key: Any = None
+    if used_test_override_key and kid is not None:
+        key = _jwks_override_keys[kid]
+    else:
+        try:
+            jwks = get_jwks_client()
+            signing_key = jwks.get_signing_key_from_jwt(normalized_token)
+            key = signing_key.key
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(f"Failed to resolve signing key from Clerk JWKS: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unable to verify token signature: public key resolution failed.",
+            ) from exc
+
+    return _decode_and_verify_jwt(
+        normalized_token,
+        key,
+        used_test_override_key=used_test_override_key,
+    )
+
+
+async def verify_clerk_token_async(token: str) -> dict[str, Any]:
+    """
+    Async variant of `verify_clerk_token` that offloads blocking JWKS HTTP resolution
+    to a worker thread via `asyncio.to_thread` so the FastAPI event loop never stalls.
+    """
+    normalized_token, kid, used_test_override_key, mock_claims = _prepare_jwt_verification(token)
+    if mock_claims is not None:
+        return mock_claims
+
+    key: Any = None
+    if used_test_override_key and kid is not None:
+        key = _jwks_override_keys[kid]
+    else:
+        try:
+            jwks = get_jwks_client()
+            signing_key = await asyncio.to_thread(jwks.get_signing_key_from_jwt, normalized_token)
+            key = signing_key.key
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(f"Failed to resolve signing key from Clerk JWKS: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unable to verify token signature: public key resolution failed.",
+            ) from exc
+
+    return _decode_and_verify_jwt(
+        normalized_token,
+        key,
+        used_test_override_key=used_test_override_key,
+    )
 
 
 def require_active_organization_claim(claims: dict[str, Any]) -> str:

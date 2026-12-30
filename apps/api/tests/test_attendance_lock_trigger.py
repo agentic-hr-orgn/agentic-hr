@@ -357,12 +357,42 @@ async def test_02_post_lock_guc_validation_matrix_and_approval_flow(
                         tenant_id, approval_type, current_revision, payload,
                         requester_id, approver_role, status
                     )
-                    VALUES ($1::uuid, 'attendance.post_lock_edit', 1, '{}'::jsonb,
-                            $2::uuid, 'hr_head', 'approved')
+                    VALUES ($1::uuid, 'attendance.post_lock_edit', 1, $2::jsonb,
+                            $3::uuid, 'hr_head', 'approved')
                     RETURNING id;
                     """,
                     globex.tenant_id,
+                    json.dumps({"employee_id": ids["emp_id"], "attendance_date": "2026-08-03"}),
                     globex.manager.user_id,
+                )
+            )
+            valid_insert_id = str(
+                await admin_conn.fetchval(
+                    """
+                    INSERT INTO public.approvals (
+                        tenant_id, approval_type, current_revision, payload,
+                        requester_id, approver_role, status
+                    )
+                    VALUES ($1::uuid, 'attendance.post_lock_edit', 1, $2::jsonb,
+                            $3::uuid, 'hr_head', 'approved')
+                    RETURNING id;
+                    """,
+                    globex.tenant_id,
+                    json.dumps({"employee_id": ids["emp_id"], "attendance_date": "2026-08-06"}),
+                    globex.manager.user_id,
+                )
+            )
+            other_emp_locked_att_id = str(
+                await admin_conn.fetchval(
+                    """
+                    INSERT INTO public.attendance (
+                        tenant_id, employee_id, attendance_date, status, source, locked
+                    )
+                    VALUES ($1::uuid, $2::uuid, '2026-08-03', 'PRESENT', 'check_in', true)
+                    RETURNING id;
+                    """,
+                    globex.tenant_id,
+                    ids["mgr_emp_id"],
                 )
             )
             await admin_conn.execute(
@@ -406,7 +436,48 @@ async def test_02_post_lock_guc_validation_matrix_and_approval_flow(
             finally:
                 await app_conn.close()
 
-        # Valid approved GUC allows UPDATE and INSERT in locked month
+        # Row-bound approval enforcement (Migration 0031): approval for (emp_id, 2026-08-03)
+        # MUST NOT unlock (mgr_emp_id, 2026-08-03), (emp_id, 2026-08-06), or a row-identity rewrite.
+        for label, stmt, params in (
+            (
+                "different_employee_same_date",
+                "UPDATE public.attendance SET status = 'ABSENT' WHERE id = $1::uuid;",
+                (other_emp_locked_att_id,),
+            ),
+            (
+                "same_employee_different_date_insert",
+                """
+                INSERT INTO public.attendance (
+                    tenant_id, employee_id, attendance_date, status, source, locked
+                )
+                VALUES ($1::uuid, $2::uuid, '2026-08-06', 'WFH', 'post_lock_edit', true);
+                """,
+                (globex.tenant_id, ids["emp_id"]),
+            ),
+            (
+                "mutate_employee_id_to_match_approval",
+                "UPDATE public.attendance SET employee_id = $1::uuid, status = 'ABSENT' WHERE id = $2::uuid;",
+                (ids["emp_id"], other_emp_locked_att_id),
+            ),
+            (
+                "mutate_attendance_date_to_match_approval",
+                "UPDATE public.attendance SET attendance_date = '2026-08-03', status = 'ABSENT' WHERE id = $1::uuid;",
+                (ids["unlocked_att_id"],),
+            ),
+        ):
+            app_conn = await get_contexted_connection(globex.tenant_id, globex.owner.clerk_user_id)
+            try:
+                await app_conn.execute(
+                    "SELECT set_config('app.post_lock_approval_id', $1, true);",
+                    valid_id,
+                )
+                with pytest.raises(asyncpg.exceptions.PostgresError) as row_exc:
+                    await app_conn.execute(stmt, *params)
+                _assert_attendance_locked_exc(row_exc)
+            finally:
+                await app_conn.close()
+
+        # Valid row-bound approved GUCs allow matching UPDATE and INSERT in locked month
         app_conn = await get_contexted_connection(globex.tenant_id, globex.owner.clerk_user_id)
         try:
             await app_conn.execute(
@@ -416,6 +487,10 @@ async def test_02_post_lock_guc_validation_matrix_and_approval_flow(
             await app_conn.execute(
                 "UPDATE public.attendance SET status = 'ABSENT', source = 'post_lock_edit' WHERE id = $1::uuid;",
                 ids["att_id"],
+            )
+            await app_conn.execute(
+                "SELECT set_config('app.post_lock_approval_id', $1, true);",
+                valid_insert_id,
             )
             await app_conn.execute(
                 """

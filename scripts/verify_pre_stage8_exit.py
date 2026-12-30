@@ -603,6 +603,23 @@ def _run_criterion_8_deps_secrets(
     )
 
 
+def _resolve_git_value(args: Sequence[str], *, fallback: str = "unknown") -> str:
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        cleaned = proc.stdout.strip()
+        return cleaned if proc.returncode == 0 and cleaned else fallback
+    except OSError:
+        return fallback
+
+
 def render_exit_report(
     results: Sequence[CriterionResult],
     *,
@@ -610,7 +627,20 @@ def render_exit_report(
     ledger_counts: dict[str, int],
     ledger_ok: bool,
     ledger_errors: Sequence[str],
+    commit_sha: str | None = None,
+    branch_name: str | None = None,
+    alembic_head: str = "0031 (head)",
 ) -> str:
+    resolved_sha = (
+        commit_sha
+        if commit_sha is not None
+        else _resolve_git_value(("rev-parse", "--short", "HEAD"))
+    )
+    resolved_branch = (
+        branch_name
+        if branch_name is not None
+        else _resolve_git_value(("rev-parse", "--abbrev-ref", "HEAD"))
+    )
     failed = [r for r in results if r.status == "FAIL"]
     pending = [r for r in results if r.status == "PENDING-OWNER"]
     overall = (
@@ -623,8 +653,9 @@ def render_exit_report(
         "# Stage 0 to 7 Pre-Stage-8 Exit Verification Report",
         "",
         f"- **Generated:** `{datetime.now(UTC).isoformat()}` (Run date `{run_date}`)",
-        "- **Branch:** `chore/s6-exit-signoff-docs-tails`",
-        "- **Alembic Head:** `0030 (head)`",
+        f"- **Branch:** `{resolved_branch}`",
+        f"- **Commit:** `{resolved_sha}`",
+        f"- **Alembic Head:** `{alembic_head}`",
         f"- **Overall Verdict:** **{overall}**",
         (
             f"- **Finding Ledger (`docs/verification/finding-ledger.json`):** "
