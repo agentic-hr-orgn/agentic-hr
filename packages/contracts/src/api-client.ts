@@ -2811,6 +2811,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/cvs/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Job Cvs
+         * @description Uploads 1..500 CVs (<= 10 MB each), validates, scans, deduplicates & starts DocuVerify.
+         */
+        post: operations["upload_job_cvs_api_v1_jobs__job_id__cvs_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/cv-batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cv Batch Progress
+         * @description Returns current batch ingestion progress and accounting counters.
+         */
+        get: operations["get_cv_batch_progress_api_v1_jobs__job_id__cv_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/cv-batches/{batch_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Cv Batch Events
+         * @description Streams `event: progress` and terminal `event: complete` SSE updates for a CV batch.
+         */
+        get: operations["stream_cv_batch_events_api_v1_jobs__job_id__cv_batches__batch_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Applications
+         * @description Lists parsed/review applications for a job requisition with minimized candidate fields.
+         */
+        get: operations["list_job_applications_api_v1_jobs__job_id__applications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/ingestion-failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Ingestion Failures
+         * @description Lists per-file CV ingestion failures with aggregate open/resolved counts.
+         */
+        get: operations["list_job_ingestion_failures_api_v1_jobs__job_id__ingestion_failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Job Ingestion Failure
+         * @description Retries parsing & extraction for an open ingestion failure with a stored CV artifact.
+         */
+        post: operations["retry_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/manual-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manual Entry Job Ingestion Failure
+         * @description Resolves an open ingestion failure with validated manual candidate entry.
+         */
+        post: operations["manual_entry_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__manual_entry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Job Ingestion Failure
+         * @description Marks an open ingestion failure as discarded with an immutable audit log.
+         */
+        post: operations["discard_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/merge-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Merge Suggestions
+         * @description Lists non-destructive duplicate candidate merge suggestions for HR review.
+         */
+        get: operations["list_job_merge_suggestions_api_v1_jobs__job_id__merge_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merge-suggestions/{suggestion_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Candidate Merge Suggestion
+         * @description Executes HR's explicit `merged` or `dismissed` decision on a merge suggestion.
+         */
+        post: operations["decide_candidate_merge_suggestion_api_v1_merge_suggestions__suggestion_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/synthetic/company": {
         parameters: {
             query?: never;
@@ -2989,6 +3189,70 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * ApplicationIntakeListResponse
+         * @description Paginated applications list for a job requisition.
+         */
+        ApplicationIntakeListResponse: {
+            /** Items */
+            items: components["schemas"]["ApplicationIntakeResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * ApplicationIntakeResponse
+         * @description Application intake record joined with minimized candidate profile.
+         */
+        ApplicationIntakeResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Candidate Id
+             * Format: uuid
+             */
+            candidate_id: string;
+            /** Source Posting Id */
+            source_posting_id?: string | null;
+            /** Source Channel */
+            source_channel?: string | null;
+            /** Status */
+            status: string;
+            /** Cv Filename */
+            cv_filename?: string | null;
+            /** Cv Mime Type */
+            cv_mime_type?: string | null;
+            /** Cv Size Bytes */
+            cv_size_bytes?: number | null;
+            /** Cv File Sha256 */
+            cv_file_sha256?: string | null;
+            /** Cv Language */
+            cv_language?: string | null;
+            /** Quick Match Score */
+            quick_match_score?: number | null;
+            /**
+             * Status Updated At
+             * Format: date-time
+             */
+            status_updated_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            candidate: components["schemas"]["CandidateSummaryResponse"];
         };
         /**
          * ApprovalCreateRequest
@@ -3621,6 +3885,15 @@ export interface components {
             /** Expiry Date */
             expiry_date?: string | null;
         };
+        /** Body_upload_job_cvs_api_v1_jobs__job_id__cvs_upload_post */
+        Body_upload_job_cvs_api_v1_jobs__job_id__cvs_upload_post: {
+            /** Files */
+            files: string[];
+            /** Source Channel */
+            source_channel?: string | null;
+            /** Tracking Code */
+            tracking_code?: string | null;
+        };
         /** Body_upload_policy_document_api_v1_policies_post */
         Body_upload_policy_document_api_v1_policies_post: {
             /** File */
@@ -3699,6 +3972,133 @@ export interface components {
             provider_message_id: string;
             /** Error Message */
             error_message: string;
+        };
+        /**
+         * CVBatchFileEvent
+         * @description Compact per-file event emitted inside batch progress snapshots & SSE frames.
+         */
+        CVBatchFileEvent: {
+            /** Filename */
+            filename: string;
+            /** Status */
+            status: string;
+            /** Application Id */
+            application_id?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Timestamp */
+            timestamp: string;
+        };
+        /**
+         * CVBatchProgressResponse
+         * @description Progress snapshot returned by `GET /cv-batches/{batch_id}` and SSE events.
+         */
+        CVBatchProgressResponse: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Uploaded */
+            uploaded: number;
+            /** Skipped Exact Duplicates */
+            skipped_exact_duplicates: number;
+            /** Queued */
+            queued: number;
+            /** Processed */
+            processed: number;
+            /** Parsed */
+            parsed: number;
+            /** Needs Review */
+            needs_review: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "completed" | "completed_with_errors";
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /**
+             * Estimated Cost Usd
+             * @default 0
+             */
+            estimated_cost_usd: number;
+            /** Started At */
+            started_at: string;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Events */
+            events?: components["schemas"]["CVBatchFileEvent"][];
+        };
+        /**
+         * CVBatchUploadResponse
+         * @description Response returned by `POST /api/v1/jobs/{job_id}/cvs/upload` (`202 Accepted`).
+         */
+        CVBatchUploadResponse: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Uploaded */
+            uploaded: number;
+            /** Queued */
+            queued: number;
+            /** Skipped Exact Duplicates */
+            skipped_exact_duplicates: number;
+            /** Immediate Failures */
+            immediate_failures: number;
+            /**
+             * Dispatch Mode
+             * @enum {string}
+             */
+            dispatch_mode: "inline" | "temporal" | "none";
+            /** Workflow Id */
+            workflow_id?: string | null;
+            /** Items */
+            items?: components["schemas"]["CVUploadFileStatus"][];
+        };
+        /**
+         * CVUploadFileStatus
+         * @description Per-file intake outcome reported immediately by `POST /jobs/{job_id}/cvs/upload`.
+         */
+        CVUploadFileStatus: {
+            /** Filename */
+            filename: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "skipped_exact_duplicate" | "failed";
+            /** Sha256 Hex */
+            sha256_hex?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /** Mime Type */
+            mime_type?: string | null;
+            /** Failure Stage */
+            failure_stage?: ("validation" | "malware" | "parse" | "ocr" | "extract" | "dedup") | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /** Failure Id */
+            failure_id?: string | null;
         };
         /** CalendarEventCreateRequest */
         CalendarEventCreateRequest: {
@@ -3801,6 +4201,112 @@ export interface components {
              * @default primary
              */
             calendar_id: string;
+        };
+        /**
+         * CandidateMergeSuggestionListResponse
+         * @description List of candidate merge suggestions scoped to a job requisition.
+         */
+        CandidateMergeSuggestionListResponse: {
+            /** Items */
+            items: components["schemas"]["CandidateMergeSuggestionResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * CandidateMergeSuggestionResponse
+         * @description Non-destructive duplicate candidate merge suggestion for HR review.
+         */
+        CandidateMergeSuggestionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Source Candidate Id
+             * Format: uuid
+             */
+            source_candidate_id: string;
+            /**
+             * Target Candidate Id
+             * Format: uuid
+             */
+            target_candidate_id: string;
+            /** Source Candidate Name */
+            source_candidate_name: string;
+            /** Target Candidate Name */
+            target_candidate_name: string;
+            /** Source Candidate Email */
+            source_candidate_email?: string | null;
+            /** Target Candidate Email */
+            target_candidate_email?: string | null;
+            /** Match Reasons */
+            match_reasons?: string[];
+            /** Similarity Score */
+            similarity_score: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "merged" | "dismissed";
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CandidateSummaryResponse
+         * @description Minimized candidate summary (strictly ZERO CNIC and ZERO photo fields).
+         */
+        CandidateSummaryResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Full Name */
+            full_name: string;
+            /** Email */
+            email?: string | null;
+            /** Phone E164 */
+            phone_e164?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Skills */
+            skills?: string[];
+            /** Education */
+            education?: {
+                [key: string]: unknown;
+            }[];
+            /** Experience */
+            experience?: {
+                [key: string]: unknown;
+            }[];
+            /** Languages */
+            languages?: string[];
+            /** Total Experience Years */
+            total_experience_years?: number | null;
+            /** Extraction Confidence */
+            extraction_confidence?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Is Merged
+             * @default false
+             */
+            is_merged: boolean;
+            /** Merged Into Candidate Id */
+            merged_into_candidate_id?: string | null;
         };
         /**
          * ChatMessageResponse
@@ -5070,6 +5576,106 @@ export interface components {
             errors: components["schemas"]["ImportRowError"][];
         };
         /**
+         * IngestionFailureListResponse
+         * @description Paginated failure queue list with open/resolved aggregate counts.
+         */
+        IngestionFailureListResponse: {
+            /** Items */
+            items: components["schemas"]["IngestionFailureResponse"][];
+            /** Total */
+            total: number;
+            /** Open Count */
+            open_count: number;
+            /** Retried Count */
+            retried_count: number;
+            /** Resolved Manual Count */
+            resolved_manual_count: number;
+            /** Discarded Count */
+            discarded_count: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * IngestionFailureResponse
+         * @description Single row from `public.ingestion_failures`.
+         */
+        IngestionFailureResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Filename */
+            filename: string;
+            /** Cv Storage Key */
+            cv_storage_key?: string | null;
+            /** Cv File Sha256 */
+            cv_file_sha256?: string | null;
+            /** Mime Type */
+            mime_type?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Failure Stage
+             * @enum {string}
+             */
+            failure_stage: "validation" | "malware" | "parse" | "ocr" | "extract" | "dedup";
+            /** Error Code */
+            error_code: string;
+            /** Error Message */
+            error_message: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "retried" | "resolved_manual" | "discarded";
+            /** Resolved By */
+            resolved_by?: string | null;
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** Created Application Id */
+            created_application_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * IngestionFailureRetryResponse
+         * @description Result returned by `POST /ingestion-failures/{failure_id}/retry`.
+         */
+        IngestionFailureRetryResponse: {
+            failure: components["schemas"]["IngestionFailureResponse"];
+            /** Succeeded */
+            succeeded: boolean;
+            /** Application Id */
+            application_id?: string | null;
+            /** Application Status */
+            application_status?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+        };
+        /**
          * JobAcknowledgeWarningsRequest
          * @description Optional note recorded when HR acknowledges discrimination-wording warnings.
          */
@@ -5889,6 +6495,36 @@ export interface components {
             status: "alive";
         };
         /**
+         * ManualCandidateEntryRequest
+         * @description Validated manual entry resolving an open ingestion failure.
+         */
+        ManualCandidateEntryRequest: {
+            /** Full Name */
+            full_name: string;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Skills */
+            skills?: string[];
+            /** Education */
+            education?: {
+                [key: string]: unknown;
+            }[];
+            /** Total Experience Years */
+            total_experience_years?: number | null;
+        };
+        /**
+         * ManualCandidateEntryResponse
+         * @description Response returned when HR resolves a failure via manual candidate entry.
+         */
+        ManualCandidateEntryResponse: {
+            failure: components["schemas"]["IngestionFailureResponse"];
+            application: components["schemas"]["ApplicationIntakeResponse"];
+        };
+        /**
          * MarkAllReadResponse
          * @description Result of marking all visible notifications as read.
          */
@@ -5935,6 +6571,17 @@ export interface components {
             is_payroll_admin?: boolean | null;
             /** Status */
             status?: ("active" | "inactive") | null;
+        };
+        /**
+         * MergeSuggestionDecisionRequest
+         * @description HR decision payload for resolving a pending candidate merge suggestion.
+         */
+        MergeSuggestionDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merged" | "dismissed";
         };
         /** ModelRoutingInfo */
         ModelRoutingInfo: {
@@ -12407,6 +13054,344 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicTrackedJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_job_cvs_api_v1_jobs__job_id__cvs_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_job_cvs_api_v1_jobs__job_id__cvs_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CVBatchUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cv_batch_progress_api_v1_jobs__job_id__cv_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CVBatchProgressResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_cv_batch_events_api_v1_jobs__job_id__cv_batches__batch_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_applications_api_v1_jobs__job_id__applications_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationIntakeListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_ingestion_failures_api_v1_jobs__job_id__ingestion_failures_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "retried" | "resolved_manual" | "discarded") | null;
+                batch_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionFailureListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                failure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionFailureRetryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_entry_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__manual_entry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                failure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualCandidateEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualCandidateEntryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_job_ingestion_failure_api_v1_jobs__job_id__ingestion_failures__failure_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                failure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionFailureResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_merge_suggestions_api_v1_jobs__job_id__merge_suggestions_get: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "merged" | "dismissed") | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateMergeSuggestionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_candidate_merge_suggestion_api_v1_merge_suggestions__suggestion_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeSuggestionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateMergeSuggestionResponse"];
                 };
             };
             /** @description Validation Error */

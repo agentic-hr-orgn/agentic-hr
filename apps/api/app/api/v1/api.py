@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     audit,
     auth,
     connectors,
+    cv_intake,
     departments,
     employees,
     employees_import,
@@ -86,6 +87,13 @@ def build_api_router() -> APIRouter:
     # Stage 8: Recruitment Jobs, Rubric Builder, Job Poster & Public Tracking Attribution
     router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])
     router.include_router(jobs.portal_router, prefix="/portal/jobs", tags=["portal-jobs"])
+    # Stage 8 Prompt 8.3: Bulk CV Intake, DocuVerify, Failure Queue & Merge Suggestions
+    router.include_router(cv_intake.jobs_router, prefix="/jobs", tags=["cv-intake"])
+    router.include_router(
+        cv_intake.merge_router,
+        prefix="/merge-suggestions",
+        tags=["merge-suggestions"],
+    )
 
     return router
 

@@ -1353,3 +1353,78 @@ async def reconcile_tenant_sheets_activity(
                 error_type=type(exc).__name__,
             )
             raise
+
+
+# -------------------------------------------------------------------------
+# Stage 8 Prompt 8.3: Bulk CV Intake & DocuVerify Activities
+# -------------------------------------------------------------------------
+@dataclass
+class CVSingleProcessRequest:
+    """Activity payload for processing a single stored CV artifact."""
+
+    tenant_id: str
+    job_id: str
+    batch_id: str
+    filename: str
+    storage_provider: str
+    storage_key: str
+    sha256_hex: str
+    mime_type: str
+    size_bytes: int
+    actor_user_id: str | None = None
+    source_posting_id: str | None = None
+    source_channel: str | None = None
+
+
+@dataclass
+class CVBatchSheetsSyncRequest:
+    """Activity payload for batched Recruitment Pipeline Sheets enqueueing."""
+
+    tenant_id: str
+    batch_id: str
+    rows: list[dict[str, Any]]
+    chunk_size: int = 50
+
+
+@activity.defn
+async def process_single_cv_activity(req: CVSingleProcessRequest) -> dict[str, Any]:
+    """Parses, extracts, validates, persists, and checks duplicates for one CV artifact."""
+    from app.services.cv_ingestion_service import CVIngestionService
+
+    return await CVIngestionService.process_single_cv_item(
+        tenant_id=UUID(req.tenant_id),
+        job_id=UUID(req.job_id),
+        batch_id=UUID(req.batch_id),
+        filename=req.filename,
+        storage_provider=req.storage_provider,
+        storage_key=req.storage_key,
+        sha256_hex=req.sha256_hex,
+        mime_type=req.mime_type,
+        size_bytes=req.size_bytes,
+        actor_user_id=UUID(req.actor_user_id) if req.actor_user_id else None,
+        source_posting_id=UUID(req.source_posting_id) if req.source_posting_id else None,
+        source_channel=req.source_channel,
+    )
+
+
+@activity.defn
+async def enqueue_cv_batch_sheets_sync_activity(
+    req: CVBatchSheetsSyncRequest,
+) -> dict[str, Any]:
+    """Enqueues created Recruitment Pipeline application rows into Sheets sync queue."""
+    from app.services.cv_batch_progress import finalize_batch_progress
+    from app.services.cv_ingestion_service import CVIngestionService
+
+    t_id = UUID(req.tenant_id)
+    b_id = UUID(req.batch_id)
+    enqueued = await CVIngestionService.enqueue_batch_sheets_sync(
+        tenant_id=t_id,
+        batch_id=b_id,
+        rows=req.rows,
+        chunk_size=req.chunk_size,
+    )
+    final_state = await finalize_batch_progress(tenant_id=t_id, batch_id=b_id)
+    return {
+        "enqueued": enqueued,
+        "status": final_state.get("status", "completed") if final_state else "completed",
+    }

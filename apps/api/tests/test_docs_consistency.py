@@ -4,7 +4,7 @@ Documentation Consistency Guard Tests (P3-08, P3-57).
 Verifies:
 1. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare ADR range `001–019` matching
    the live count of `docs/adr/*.md` files.
-2. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare migration range `0001–0032`
+2. `CLAUDE.md`, `AGENTS.md`, and `README.md` declare migration range `0001–0033`
    matching the live Alembic head (`get_expected_alembic_heads()`).
 3. Locked roadmap consistency: Stage 8 = Recruitment and Stage 10 = Payroll across
    all three docs; `"Stage 8 (Payroll"` is absent from root docs and `docs/`.
@@ -56,7 +56,7 @@ def test_adr_and_migration_ranges_match_repository() -> None:
     expected_adr_token = f"001–{adr_count:03d}"
 
     expected_heads = get_expected_alembic_heads()
-    assert expected_heads == ("0032",), f"Unexpected Alembic head(s): {expected_heads}"
+    assert expected_heads == ("0033",), f"Unexpected Alembic head(s): {expected_heads}"
     expected_mig_token = f"0001–{expected_heads[0]}"
 
     for doc_name in ROOT_DOCS:

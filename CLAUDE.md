@@ -21,7 +21,7 @@ Status: Stages 1–7 COMPLETE; Sprints 1–6 Pre-Stage-8 Enterprise Remediation 
 Next Stage: Stage 8 (Recruitment) | Locked Payroll Stage: Stage 10 (Payroll).
 Roadmap: Stages 1–7 Complete -> 8 Recruitment -> 9 Training and Performance -> 10 Payroll -> 11 Compliance and Complaints -> 12 Dashboards and Reports -> 13 QA and Security -> 14 Deploy.
 Active ADRs: 001–019 (ADR 008 = Stage 5; ADR 009 = Stage 6; ADR 010 = Stage 7; ADR 011 = Connector Resilience & Fakes; ADR 012 = Sheets Registry & Sync; ADR 013 = Object Storage & SSE-KMS; ADR 014 = AI Observability & Vector Recall; ADR 015 = Outbox Router & Leave Calendar Sync; ADR 016 = Temporal Reliability & Tenant Paging; ADR 017 = Attendance Lock Trigger; ADR 018 = AI Provider Failover & Privacy; ADR 019 = Stage 8 Recruitment & Candidate Portal).
-Migrations: 0001–0032 (see `apps/api/alembic/versions/`).
+Migrations: 0001–0033 (see `apps/api/alembic/versions/`).
 Decisions: One DB with forced RLS + security_invoker views (Migration 0013+); Sheets is synced view (ADR 005).
 Runbooks (`docs/runbooks/`):
 - `docs/runbooks/ci-actions-upgrade.md`

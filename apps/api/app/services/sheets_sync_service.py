@@ -40,11 +40,13 @@ logger = logging.getLogger("agentic_hr.sheets_sync")
 PURPOSE_EMPLOYEE_DIRECTORY = "employee_directory"
 PURPOSE_LEAVE_TRACKER = "leave_tracker"
 PURPOSE_ATTENDANCE = "attendance"
+PURPOSE_RECRUITMENT_PIPELINE = "recruitment_pipeline"
 
 ALL_SPREADSHEET_PURPOSES: tuple[str, ...] = (
     PURPOSE_EMPLOYEE_DIRECTORY,
     PURPOSE_LEAVE_TRACKER,
     PURPOSE_ATTENDANCE,
+    PURPOSE_RECRUITMENT_PIPELINE,
 )
 
 PURPOSE_TO_TAB_AND_HEADERS: dict[str, tuple[str, list[str]]] = {
@@ -67,6 +69,18 @@ PURPOSE_TO_TAB_AND_HEADERS: dict[str, tuple[str, list[str]]] = {
     PURPOSE_ATTENDANCE: (
         "Attendance",
         ["Date / Period", "Employee ID", "Employee Name", "Status", "Source", "Locked", "Sync Key"],
+    ),
+    PURPOSE_RECRUITMENT_PIPELINE: (
+        "Recruitment Pipeline",
+        [
+            "Application ID",
+            "Job Title",
+            "Candidate Name",
+            "Email",
+            "Status",
+            "Quick Match",
+            "Sync Key",
+        ],
     ),
 }
 
@@ -146,6 +160,12 @@ def resolve_sync_purpose(
         return PURPOSE_LEAVE_TRACKER
     if tab_lower == "attendance" or ent_lower.startswith("attendance"):
         return PURPOSE_ATTENDANCE
+    if tab_lower in (
+        "recruitment pipeline",
+        "recruitment_pipeline",
+        "recruitment",
+    ) or ent_lower in ("application", "recruitment_application"):
+        return PURPOSE_RECRUITMENT_PIPELINE
     return PURPOSE_EMPLOYEE_DIRECTORY
 
 
@@ -236,11 +256,34 @@ def attendance_sheet_row(payload: dict[str, Any], *, row_key: str, action: str =
     return [period, emp_id, emp_name, status_val, source_val, locked_val, row_key]
 
 
+def recruitment_sheet_row(payload: dict[str, Any], *, row_key: str) -> list[Any]:
+    """
+    Pure builder for the 7-column `Recruitment Pipeline` tab row (A..G).
+    Strictly excludes CNIC and salary/compensation fields (ADR 019).
+    """
+    app_id = str(payload.get("application_id") or row_key.split(":", 1)[-1])
+    job_title = str(payload.get("job_title") or "")
+    candidate_name = str(payload.get("candidate_name") or "")
+    email = str(payload.get("email") or "")
+    raw_status = str(payload.get("status") or "NEW")
+    raw_score = payload.get("quick_match_score")
+    if raw_score is None or raw_score == "":
+        score_str = ""
+    else:
+        try:
+            score_str = f"{float(raw_score):.2f}"
+        except (TypeError, ValueError):
+            score_str = ""
+    return [app_id, job_title, candidate_name, email, raw_status, score_str, row_key]
+
+
 def _build_queue_row(item: _ClaimedSyncItem) -> list[Any]:
     if item.purpose == PURPOSE_LEAVE_TRACKER:
         return leave_sheet_row(item.payload, row_key=item.row_key)
     if item.purpose == PURPOSE_ATTENDANCE:
         return attendance_sheet_row(item.payload, row_key=item.row_key, action=item.action)
+    if item.purpose == PURPOSE_RECRUITMENT_PIPELINE:
+        return recruitment_sheet_row(item.payload, row_key=item.row_key)
     return employee_sheet_row(item.payload, row_key=item.row_key)
 
 
@@ -648,6 +691,103 @@ class SheetsSyncService:
             sheet_name="Leave Tracker",
             purpose=purpose,
         )
+
+    @classmethod
+    async def enqueue_recruitment_sync_batch(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | str,
+        rows: list[dict[str, Any]],
+        chunk_size: int = 50,
+    ) -> list[SheetsSyncQueue]:
+        """
+        Idempotently enqueues Recruitment Pipeline sheet sync rows in chunks (default 50).
+        Never performs live Google Sheets network calls inline; records
+        `last_error='NO_SPREADSHEET_REGISTERED'` when no active spreadsheet is provisioned.
+        """
+        if not rows:
+            return []
+
+        t_id = UUID(str(tenant_id))
+        eff_chunk_size = max(1, int(chunk_size))
+        canonical_tab, _ = PURPOSE_TO_TAB_AND_HEADERS[PURPOSE_RECRUITMENT_PIPELINE]
+
+        resolved_sheet_id = (
+            await session.execute(
+                select(TenantSpreadsheet.spreadsheet_id)
+                .where(
+                    TenantSpreadsheet.tenant_id == t_id,
+                    TenantSpreadsheet.purpose == PURPOSE_RECRUITMENT_PIPELINE,
+                    TenantSpreadsheet.status == "active",
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+        created: list[SheetsSyncQueue] = []
+        for idx in range(0, len(rows), eff_chunk_size):
+            chunk = rows[idx : idx + eff_chunk_size]
+            entity_ids: list[str] = []
+            for raw_row in chunk:
+                app_id = str(raw_row.get("application_id") or "").strip()
+                if app_id:
+                    entity_ids.append(app_id)
+            if not entity_ids:
+                continue
+
+            existing_ids = set(
+                (
+                    await session.execute(
+                        select(SheetsSyncQueue.entity_id).where(
+                            SheetsSyncQueue.tenant_id == t_id,
+                            SheetsSyncQueue.entity_type == "application",
+                            SheetsSyncQueue.purpose == PURPOSE_RECRUITMENT_PIPELINE,
+                            SheetsSyncQueue.status == "pending",
+                            SheetsSyncQueue.entity_id.in_(entity_ids),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+            seen_in_chunk: set[str] = set()
+            for raw_row in chunk:
+                app_id = str(raw_row.get("application_id") or "").strip()
+                if not app_id or app_id in existing_ids or app_id in seen_in_chunk:
+                    continue
+                seen_in_chunk.add(app_id)
+
+                safe_payload = {
+                    "application_id": app_id,
+                    "job_title": str(raw_row.get("job_title") or ""),
+                    "candidate_name": str(raw_row.get("candidate_name") or ""),
+                    "email": str(raw_row.get("email") or ""),
+                    "status": str(raw_row.get("status") or "NEW"),
+                    "quick_match_score": raw_row.get("quick_match_score"),
+                }
+                item = SheetsSyncQueue(
+                    tenant_id=t_id,
+                    credential_id=None,
+                    spreadsheet_id=resolved_sheet_id,
+                    sheet_name=canonical_tab,
+                    purpose=PURPOSE_RECRUITMENT_PIPELINE,
+                    row_key=build_row_key("application", app_id),
+                    direction="postgres_to_sheets",
+                    entity_type="application",
+                    entity_id=app_id,
+                    action=str(raw_row.get("action") or "upsert"),
+                    payload=safe_payload,
+                    status="pending",
+                    last_error="NO_SPREADSHEET_REGISTERED" if resolved_sheet_id is None else None,
+                )
+                session.add(item)
+                created.append(item)
+
+            await session.flush()
+
+        return created
 
     @classmethod
     async def process_sync_queue(

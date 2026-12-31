@@ -173,7 +173,7 @@ async def test_01_idempotent_provisioning_listing_and_rbac(
         await _connect_google(async_client, token, f"owner.{t_id.hex[:6]}@acme-tech.example")
         headers = {"Authorization": f"Bearer {token}"}
 
-        # 1. First provision creates 1 spreadsheet & 3 active TenantSpreadsheet rows
+        # 1. First provision creates 1 spreadsheet & 4 active TenantSpreadsheet rows
         p1 = await async_client.post(
             "/api/v1/connectors/sheets/provision",
             headers=headers,
@@ -181,11 +181,12 @@ async def test_01_idempotent_provisioning_listing_and_rbac(
         )
         assert p1.status_code == 200, p1.text
         d1 = p1.json()
-        assert len(d1["spreadsheets"]) == 3
+        assert len(d1["spreadsheets"]) == 4
         assert {s["purpose"] for s in d1["spreadsheets"]} == {
             "employee_directory",
             "leave_tracker",
             "attendance",
+            "recruitment_pipeline",
         }
         assert all(s["spreadsheet_id"] == d1["spreadsheet_id"] for s in d1["spreadsheets"])
 
@@ -203,7 +204,7 @@ async def test_01_idempotent_provisioning_listing_and_rbac(
         # 3. GET /spreadsheets returns active rows
         lst = await async_client.get("/api/v1/connectors/sheets/spreadsheets", headers=headers)
         assert lst.status_code == 200, lst.text
-        assert len(lst.json()) == 3
+        assert len(lst.json()) == 4
 
         # 4. RBAC: plain employee denied on provision and list; manager allowed on list, denied on provision
         emp_headers = {"Authorization": f"Bearer {ctx.company_a.employee.token}"}

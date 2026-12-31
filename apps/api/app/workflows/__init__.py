@@ -6,6 +6,8 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from app.workflows.activities import (
+        CVBatchSheetsSyncRequest,
+        CVSingleProcessRequest,
         LeaveCompensationActivityRequest,
         LeaveDecisionActivityRequest,
         LeaveWorkflowActivityRequest,
@@ -29,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
         discover_sheets_reconcile_due_tenants_activity,
         discover_sheets_sync_due_tenants_activity,
         embed_policy_chunks_activity,
+        enqueue_cv_batch_sheets_sync_activity,
         escalate_leave_request_activity,
         escalate_ticket_sla_breach_activity,
         expire_leave_request_activity,
@@ -42,6 +45,7 @@ with workflow.unsafe.imports_passed_through():
         notify_leave_requested_activity,
         notify_resubmitted_activity,
         parse_policy_document_activity,
+        process_single_cv_activity,
         process_tenant_sheets_queue_activity,
         reconcile_tenant_sheets_activity,
         release_leave_reservation_activity,
@@ -62,6 +66,13 @@ from app.workflows.approval_workflow import (
     HumanApprovalWorkflow,
     WaitForApprovalWorkflow,
     wait_for_approval,
+)
+from app.workflows.cv_batch_workflow import (
+    CV_BATCH_ACTIVITY_RETRY_POLICY,
+    CV_SHEETS_SYNC_RETRY_POLICY,
+    CVBatchIngestionWorkflow,
+    CVBatchItemInput,
+    CVBatchWorkflowInput,
 )
 from app.workflows.document_expiry_workflow import (
     SCAN_RETRY_POLICY,
@@ -113,6 +124,8 @@ from app.workflows.ticket_sla_workflow import (
 __all__ = [
     "ACCRUAL_RETRY_POLICY",
     "COMPENSATION_ALERT_RETRY",
+    "CV_BATCH_ACTIVITY_RETRY_POLICY",
+    "CV_SHEETS_SYNC_RETRY_POLICY",
     "FIRST_TERMINAL_SIGNAL_PATCH_ID",
     "INGESTION_RETRY_POLICY",
     "LEAVE_ACTIVITY_RETRY_POLICY",
@@ -129,6 +142,11 @@ __all__ = [
     "VERIFY_RETRY_POLICY",
     "ApprovalOutcome",
     "ApprovalWorkflowInput",
+    "CVBatchIngestionWorkflow",
+    "CVBatchItemInput",
+    "CVBatchSheetsSyncRequest",
+    "CVBatchWorkflowInput",
+    "CVSingleProcessRequest",
     "DocumentExpiryScanInput",
     "DocumentExpiryScanWorkflow",
     "HumanApprovalWorkflow",
@@ -171,6 +189,7 @@ __all__ = [
     "discover_sheets_reconcile_due_tenants_activity",
     "discover_sheets_sync_due_tenants_activity",
     "embed_policy_chunks_activity",
+    "enqueue_cv_batch_sheets_sync_activity",
     "escalate_leave_request_activity",
     "escalate_ticket_sla_breach_activity",
     "expire_leave_request_activity",
@@ -184,6 +203,7 @@ __all__ = [
     "notify_leave_requested_activity",
     "notify_resubmitted_activity",
     "parse_policy_document_activity",
+    "process_single_cv_activity",
     "process_tenant_sheets_queue_activity",
     "reconcile_tenant_sheets_activity",
     "release_leave_reservation_activity",
