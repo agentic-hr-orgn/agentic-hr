@@ -35,11 +35,16 @@ from temporalio.worker import Worker
 from app.core.clerk import register_test_signing_key
 from app.core.config import Settings, settings
 from app.core.model_gateway import estimate_model_cost_usd
+from app.core.redis import get_redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.recruitment import Candidate
 from app.models.sheets import SheetsSyncQueue
 from app.models.tenant import commit_and_reset_tenant, set_tenant_context
-from app.services.cv_batch_progress import clear_batch_progress
+from app.services.cv_batch_progress import (
+    clear_batch_progress,
+    get_batch_progress,
+    init_batch_progress,
+)
 from app.services.cv_parse_runner import parse_cv_bytes_isolated
 from app.services.cv_security import EICAR_TEST_SIGNATURE, MAX_CV_FILE_SIZE_BYTES
 from app.services.cv_validator import (
@@ -771,6 +776,56 @@ async def test_05_sse_events_and_temporal_workflow_fault_isolation(
         assert wf_res["failed"] == 1
         assert wf_res["status"] == "completed_with_errors"
         assert sheets_called_with == [14]
+
+        # Verify API observes fresh Redis progress over stale local _MEM_STORE
+        split_batch_id = uuid.uuid4()
+        try:
+            await init_batch_progress(
+                tenant_id=t_id,
+                job_id=job_id,
+                batch_id=split_batch_id,
+                uploaded=1,
+                skipped_exact_duplicates=0,
+                queued=1,
+                immediate_failed=0,
+            )
+            redis_available = False
+            try:
+                redis_client = await get_redis_client()
+                completed_payload = {
+                    "batch_id": str(split_batch_id),
+                    "job_id": job_id,
+                    "tenant_id": str(t_id),
+                    "uploaded": 1,
+                    "skipped_exact_duplicates": 0,
+                    "queued": 1,
+                    "processed": 1,
+                    "parsed": 1,
+                    "needs_review": 0,
+                    "failed": 0,
+                    "status": "completed",
+                    "total_tokens": 120,
+                    "estimated_cost_usd": 0.0001,
+                    "started_at": datetime.now(UTC).isoformat(),
+                    "completed_at": datetime.now(UTC).isoformat(),
+                    "events": [],
+                }
+                await redis_client.set(
+                    f"cv_batch:{t_id}:{split_batch_id}",
+                    json.dumps(completed_payload),
+                    ex=300,
+                )
+                redis_available = True
+            except Exception:
+                redis_available = False
+
+            if redis_available:
+                fresh = await get_batch_progress(tenant_id=t_id, batch_id=split_batch_id)
+                assert fresh is not None
+                assert fresh["status"] == "completed"
+                assert fresh["processed"] == 1
+        finally:
+            await clear_batch_progress(tenant_id=t_id, batch_id=split_batch_id)
     finally:
         reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)

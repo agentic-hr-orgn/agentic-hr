@@ -63,20 +63,28 @@ async def _flush_to_redis(key: str, state: dict[str, Any]) -> None:
         logger.debug("Redis unavailable for CV batch progress write (%s)", type(exc).__name__)
 
 
-async def _read_state_locked(key: str) -> dict[str, Any] | None:
-    cached = _MEM_STORE.get(key)
-    if cached is not None:
-        return cached
+async def _read_from_redis(key: str) -> dict[str, Any] | None:
+    """Reads and parses a batch progress snapshot directly from Redis."""
     try:
         client = await get_redis_client()
         raw = await client.get(key)
         if raw:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
-                _MEM_STORE[key] = parsed
                 return parsed
     except Exception as exc:
         logger.debug("Redis unavailable for CV batch progress read (%s)", type(exc).__name__)
+    return None
+
+
+async def _read_state_locked(key: str) -> dict[str, Any] | None:
+    cached = _MEM_STORE.get(key)
+    if cached is not None:
+        return cached
+    parsed = await _read_from_redis(key)
+    if parsed is not None:
+        _MEM_STORE[key] = parsed
+        return parsed
     return None
 
 
@@ -207,10 +215,16 @@ async def get_batch_progress(
     tenant_id: UUID | str,
     batch_id: UUID | str,
 ) -> dict[str, Any] | None:
-    """Reads the latest batch progress snapshot scoped strictly to `(tenant_id, batch_id)`."""
+    """
+    Reads the latest batch progress snapshot scoped strictly to `(tenant_id, batch_id)`.
+    Reads Redis first so the `api` container always observes progress flushed by a
+    separate Temporal `worker` container, falling back to `_MEM_STORE` only when Redis
+    returns `None`.
+    """
     key = _redis_key(tenant_id, batch_id)
+    redis_state = await _read_from_redis(key)
     async with _get_lock():
-        state = await _read_state_locked(key)
+        state = redis_state if redis_state is not None else _MEM_STORE.get(key)
         if state is None:
             return None
         if str(state.get("tenant_id")) != str(UUID(str(tenant_id))):
