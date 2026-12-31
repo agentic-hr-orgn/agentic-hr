@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import time
 import uuid
 from datetime import UTC, datetime
@@ -78,6 +79,7 @@ from tests.isolation_harness import (
 )
 from tests.support.temporal_env import start_time_skipping_env
 from tests.support.tenant_factory import _cleanup_tenant_rows
+from tests.test_startup_config_guards import _clear_settings_env
 
 
 @pytest.fixture(autouse=True)
@@ -181,15 +183,22 @@ def _assert_no_forbidden_keys(obj: Any) -> None:
             _assert_no_forbidden_keys(item)
 
 
-def test_01_production_malware_guard_and_deterministic_validators() -> None:
-    # 1. Production config guard rejects MALWARE_SCANNER_BACKEND='fake'
+def test_01_production_malware_guard_and_deterministic_validators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Production/staging config guard rejects MALWARE_SCANNER_BACKEND='fake'
+    _clear_settings_env(monkeypatch)
+    monkeypatch.delenv("MALWARE_SCANNER_BACKEND", raising=False)
+    app_pw = secrets.token_urlsafe(18)
+    mig_pw = secrets.token_urlsafe(18)
     base_prod: dict[str, Any] = {
         "ENVIRONMENT": "production",
         "USE_FAKE_INTEGRATIONS": False,
         "DEBUG": False,
         "DEV_CLERK_ORG_FALLBACK": False,
         "AUTH_EMAIL_LINKING_ENABLED": False,
-        "DATABASE_URL": "postgresql+asyncpg://agentic_hr_app:StrongAppPass_9876543210_Secure@db.prod.local:5432/agentic_hr",
+        "DATABASE_URL": f"postgresql+asyncpg://agentic_hr_app:{app_pw}@db.prod.local:5432/agentic_hr",
+        "MIGRATION_DATABASE_URL": f"postgresql+asyncpg://agentic_hr_migrator:{mig_pw}@db.prod.local:5432/agentic_hr",
         "CLERK_ISSUER": "https://clerk.example.com",
         "CLERK_JWKS_URL": "https://clerk.example.com/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
@@ -204,8 +213,9 @@ def test_01_production_malware_guard_and_deterministic_validators() -> None:
         "POLICY_PARSE_ISOLATION": "subprocess",
         "MALWARE_SCANNER_BACKEND": "fake",
     }
-    with pytest.raises(ValidationError, match="MALWARE_SCANNER_BACKEND='fake'"):
-        Settings(**base_prod)
+    for env_name in ("staging", "production"):
+        with pytest.raises(ValidationError, match="MALWARE_SCANNER_BACKEND='fake'"):
+            Settings(_env_file=None, **{**base_prod, "ENVIRONMENT": env_name})
 
     # 2. +92 phone normalization variants
     for raw in (
