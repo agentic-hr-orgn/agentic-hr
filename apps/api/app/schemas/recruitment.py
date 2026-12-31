@@ -842,3 +842,309 @@ class PublicPortalActionResponse(BaseModel):
 
     status: str
     message: str
+
+
+# ---------------------------------------------------------------------------
+# Stage 8 Prompt 8.5: Enterprise Code Tester & Zero-Trust Code Portal DTOs
+# ---------------------------------------------------------------------------
+CodeTestLanguageLiteral = Literal["python", "javascript"]
+CodeTestCategoryLiteral = Literal["string", "array", "algorithm"]
+CodeTestStatusLiteral = Literal[
+    "invited",
+    "in_progress",
+    "submitted",
+    "scored",
+    "infrastructure_error",
+    "expired",
+]
+CodeTestSandboxProviderLiteral = Literal["fake", "e2b", "docker_gvisor"]
+CodeTestTelemetryEventLiteral = Literal["tab_switch", "paste"]
+
+
+class CodeTestInviteRequest(BaseModel):
+    """HR request to invite a candidate to a sandboxed coding assessment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    difficulty: CodeTestDifficultyLiteral | None = None
+    task_key: str | None = Field(default=None, min_length=1, max_length=64)
+    task_variant: str | None = Field(default=None, min_length=1, max_length=32)
+    language: CodeTestLanguageLiteral = "python"
+    resend: bool = False
+    send_email: bool = True
+    ttl_hours: StrictInt | None = Field(default=None, ge=1, le=336)
+
+
+class CodeTestInviteResponse(BaseModel):
+    """HR response after minting a single-use coding assessment invitation link."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code_test_id: UUID
+    application_id: UUID
+    application_status: str
+    code_test_status: CodeTestStatusLiteral
+    task_key: str
+    task_variant: str
+    difficulty: CodeTestDifficultyLiteral
+    language: CodeTestLanguageLiteral
+    portal_url: str
+    expires_at: datetime
+    expires_hours: StrictInt
+    duration_minutes: StrictInt
+    email_dispatched: bool
+    email_skip_reason: str | None = None
+
+
+class CodeTestRetryRequest(BaseModel):
+    """HR action to reopen or re-run an infrastructure-errored or expired code test."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reset_session: bool = False
+    extend_minutes: StrictInt = Field(default=30, ge=10, le=180)
+
+
+class CodeTestCaseResultDTO(BaseModel):
+    """HR-only per-test-case sandbox execution result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    passed: bool
+    status: str
+    execution_ms: StrictInt
+    stdout: str = ""
+    stderr: str = ""
+    error_message: str | None = None
+
+
+class CodeTestDetailResponse(BaseModel):
+    """Complete HR-only coding assessment record including hidden results and 80/20 scores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    application_id: UUID
+    task_key: str
+    task_variant: str
+    difficulty: CodeTestDifficultyLiteral
+    language: CodeTestLanguageLiteral
+    status: CodeTestStatusLiteral
+    submitted_code: str | None = None
+    visible_results: list[CodeTestCaseResultDTO] = Field(default_factory=list)
+    hidden_results: list[CodeTestCaseResultDTO] = Field(default_factory=list)
+    correctness_score: float | None = None
+    speed_score: float | None = None
+    overall_score: float | None = None
+    execution_ms: StrictInt | None = None
+    sandbox_provider: CodeTestSandboxProviderLiteral
+    advisory_telemetry: dict[str, Any] = Field(default_factory=dict)
+    attempt_number: StrictInt
+    started_at: datetime | None = None
+    submitted_at: datetime | None = None
+    expires_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApplicationCodeTestDetailResponse(BaseModel):
+    """HR-only view of all coding assessments linked to an application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application_id: UUID
+    application_status: str
+    code_test_score: float | None = None
+    latest_code_test: CodeTestDetailResponse | None = None
+    code_tests: list[CodeTestDetailResponse] = Field(default_factory=list)
+
+
+class CodeTaskCatalogItemResponse(BaseModel):
+    """HR/Manager read-only metadata describing a curated coding task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_key: str
+    category: CodeTestCategoryLiteral
+    title: str
+    difficulty: CodeTestDifficultyLiteral
+    languages: list[CodeTestLanguageLiteral]
+    function_name: str
+    variant_keys: list[str]
+    visible_test_count: StrictInt
+    hidden_test_count: StrictInt
+    time_limit_ms: StrictInt
+    memory_limit_mb: StrictInt
+
+
+class CodeTaskCatalogResponse(BaseModel):
+    """HR/Manager catalog listing of all available coding tasks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tasks: list[CodeTaskCatalogItemResponse]
+
+
+# Public Zero-Trust Code Test Portal DTOs (STRICTLY ZERO hidden tests, ZERO scores, ZERO PII)
+class PublicCodeTestCaseDTO(BaseModel):
+    """Candidate-visible sample test case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    input_args: list[Any]
+    expected_output: Any
+    description: str
+
+
+class PublicCodeTestVisibleResultDTO(BaseModel):
+    """Candidate-visible run result for sample tests only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    passed: bool
+    status: str
+    execution_ms: StrictInt
+    stdout: str = ""
+    stderr: str = ""
+    error_message: str | None = None
+
+
+class PublicCodeTestLandingResponse(BaseModel):
+    """Pre-start invite landing metadata (zero PII, zero starter code, zero hidden tests)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str
+    role_title: str
+    difficulty: CodeTestDifficultyLiteral
+    duration_minutes: StrictInt
+    languages: list[CodeTestLanguageLiteral]
+    expires_at: datetime
+    instructions: str
+
+
+class PublicCodeTestStartResponse(BaseModel):
+    """Payload returned immediately after redeeming a single-use code-test invite."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_token: str
+    status: CodeTestStatusLiteral
+    company_name: str
+    role_title: str
+    task_key: str
+    task_variant: str
+    title: str
+    difficulty: CodeTestDifficultyLiteral
+    statement: str
+    prompt_note: str
+    function_name: str
+    languages: list[CodeTestLanguageLiteral]
+    language: CodeTestLanguageLiteral
+    starter_code: dict[str, str]
+    visible_tests: list[PublicCodeTestCaseDTO]
+    time_limit_ms: StrictInt
+    memory_limit_mb: StrictInt
+    remaining_seconds: StrictInt
+    remaining_runs: StrictInt
+    expires_at: datetime
+
+
+class PublicCodeTestSessionResponse(BaseModel):
+    """Resumed active code-test session state (zero hidden tests, zero scores)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: CodeTestStatusLiteral
+    company_name: str
+    role_title: str
+    task_key: str
+    task_variant: str
+    title: str
+    difficulty: CodeTestDifficultyLiteral
+    statement: str
+    prompt_note: str
+    function_name: str
+    languages: list[CodeTestLanguageLiteral]
+    language: CodeTestLanguageLiteral
+    starter_code: dict[str, str]
+    visible_tests: list[PublicCodeTestCaseDTO]
+    visible_results: list[PublicCodeTestVisibleResultDTO] = Field(default_factory=list)
+    time_limit_ms: StrictInt
+    memory_limit_mb: StrictInt
+    remaining_seconds: StrictInt
+    remaining_runs: StrictInt
+    retry_allowed: bool = False
+    expires_at: datetime | None = None
+
+
+class PublicCodeTestRunRequest(BaseModel):
+    """Candidate request to execute code against visible sample tests only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: CodeTestLanguageLiteral
+    code: str = Field(..., min_length=1)
+
+
+class PublicCodeTestRunResponse(BaseModel):
+    """Candidate-safe visible test execution summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    overall_status: str
+    visible_results: list[PublicCodeTestVisibleResultDTO]
+    visible_passed: StrictInt
+    visible_total: StrictInt
+    total_execution_ms: StrictInt
+    output_truncated: bool = False
+    remaining_runs: StrictInt
+    remaining_seconds: StrictInt
+
+
+class PublicCodeTestSubmitRequest(BaseModel):
+    """Candidate final submission request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: CodeTestLanguageLiteral
+    code: str = Field(..., min_length=1)
+
+
+class PublicCodeTestSubmitResponse(BaseModel):
+    """
+    Candidate-safe final submit confirmation.
+    STRICTLY excludes hidden test results, diffs, and numeric scores.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["scored", "infrastructure_error"]
+    retry_allowed: bool
+    message: str
+    visible_passed: StrictInt
+    visible_total: StrictInt
+
+
+class PublicCodeTestTelemetryRequest(BaseModel):
+    """Advisory-only candidate browser telemetry event (never penalizes score)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: CodeTestTelemetryEventLiteral
+    char_count: StrictInt | None = Field(default=None, ge=0, le=100000)
+
+
+class PublicCodeTestTelemetryResponse(BaseModel):
+    """Confirmation that advisory telemetry was logged without affecting scores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recorded: bool
+    advisory_only: bool = True
+    never_penalizes_score: bool = True
+    tab_switch_count: StrictInt
+    paste_count: StrictInt

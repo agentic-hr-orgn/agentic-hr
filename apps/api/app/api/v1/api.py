@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     attendance,
     audit,
     auth,
+    code_test,
     connectors,
     cv_intake,
     departments,
@@ -101,6 +102,14 @@ def build_api_router() -> APIRouter:
         screener.portal_router,
         prefix="/portal/screening",
         tags=["portal-screening"],
+    )
+    # Stage 8 Prompt 8.5: Enterprise Code Tester & Zero-Trust Code Portal API
+    router.include_router(code_test.hr_router, prefix="/applications", tags=["code-tests"])
+    router.include_router(code_test.catalog_router, prefix="/recruitment", tags=["code-tests"])
+    router.include_router(
+        code_test.portal_router,
+        prefix="/portal/code-test",
+        tags=["portal-code-test"],
     )
 
     return router

@@ -3215,6 +3215,226 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{application_id}/code-test/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite To Code Test
+         * @description Mints a single-use code-test link, transitions to `CODE_TEST_INVITED`, and emails.
+         */
+        post: operations["invite_to_code_test_api_v1_applications__application_id__code_test_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/code-test/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Code Test
+         * @description Reopens or re-runs an infrastructure-errored or expired code test.
+         */
+        post: operations["retry_code_test_api_v1_applications__application_id__code_test_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/code-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Application Code Test
+         * @description Returns HR-only code test details, hidden results, telemetry, and 80/20 scores.
+         */
+        get: operations["get_application_code_test_api_v1_applications__application_id__code_test_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recruitment/code-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Code Tasks
+         * @description Returns read-only metadata for all 6 curated coding assessment tasks.
+         */
+        get: operations["list_code_tasks_api_v1_recruitment_code_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/invite/{invite_token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Code Test Invite Landing
+         * @description Pre-start invite landing metadata (zero PII, zero starter code, zero hidden tests).
+         */
+        get: operations["get_code_test_invite_landing_api_v1_portal_code_test_invite__invite_token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/invite/{invite_token}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Code Test
+         * @description Atomically redeems single-use invite, starts timer, and sets scoped `HttpOnly` cookie.
+         */
+        post: operations["start_code_test_api_v1_portal_code_test_invite__invite_token__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Code Test Session
+         * @description Resumes an active code-test session (zero hidden tests, zero scores).
+         */
+        get: operations["get_code_test_session_api_v1_portal_code_test_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/session/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Code Test Visible
+         * @description Executes candidate code against visible sample tests only inside the sandbox.
+         */
+        post: operations["run_code_test_visible_api_v1_portal_code_test_session_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/session/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Code Test
+         * @description Final submission scored server-side (zero hidden tests or scores returned).
+         */
+        post: operations["submit_code_test_api_v1_portal_code_test_session_submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/session/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Code Test Telemetry
+         * @description Records strictly advisory tab_switch / paste telemetry (never penalizes score).
+         */
+        post: operations["record_code_test_telemetry_api_v1_portal_code_test_session_telemetry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/code-test/session/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Code Test
+         * @description Candidate withdrawal (`WITHDRAWN`, `actor=CANDIDATE`); clears scoped cookie.
+         */
+        post: operations["withdraw_code_test_api_v1_portal_code_test_session_withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/synthetic/company": {
         parameters: {
             query?: never;
@@ -3393,6 +3613,24 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * ApplicationCodeTestDetailResponse
+         * @description HR-only view of all coding assessments linked to an application.
+         */
+        ApplicationCodeTestDetailResponse: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /** Code Test Score */
+            code_test_score?: number | null;
+            latest_code_test?: components["schemas"]["CodeTestDetailResponse"] | null;
+            /** Code Tests */
+            code_tests?: components["schemas"]["CodeTestDetailResponse"][];
         };
         /**
          * ApplicationIntakeListResponse
@@ -4709,6 +4947,248 @@ export interface components {
             page?: number | string | null;
             /** Snippet */
             snippet: string;
+        };
+        /**
+         * CodeTaskCatalogItemResponse
+         * @description HR/Manager read-only metadata describing a curated coding task.
+         */
+        CodeTaskCatalogItemResponse: {
+            /** Task Key */
+            task_key: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "string" | "array" | "algorithm";
+            /** Title */
+            title: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /** Languages */
+            languages: ("python" | "javascript")[];
+            /** Function Name */
+            function_name: string;
+            /** Variant Keys */
+            variant_keys: string[];
+            /** Visible Test Count */
+            visible_test_count: number;
+            /** Hidden Test Count */
+            hidden_test_count: number;
+            /** Time Limit Ms */
+            time_limit_ms: number;
+            /** Memory Limit Mb */
+            memory_limit_mb: number;
+        };
+        /**
+         * CodeTaskCatalogResponse
+         * @description HR/Manager catalog listing of all available coding tasks.
+         */
+        CodeTaskCatalogResponse: {
+            /** Tasks */
+            tasks: components["schemas"]["CodeTaskCatalogItemResponse"][];
+        };
+        /**
+         * CodeTestCaseResultDTO
+         * @description HR-only per-test-case sandbox execution result.
+         */
+        CodeTestCaseResultDTO: {
+            /** Case Id */
+            case_id: string;
+            /** Passed */
+            passed: boolean;
+            /** Status */
+            status: string;
+            /** Execution Ms */
+            execution_ms: number;
+            /**
+             * Stdout
+             * @default
+             */
+            stdout: string;
+            /**
+             * Stderr
+             * @default
+             */
+            stderr: string;
+            /** Error Message */
+            error_message?: string | null;
+        };
+        /**
+         * CodeTestDetailResponse
+         * @description Complete HR-only coding assessment record including hidden results and 80/20 scores.
+         */
+        CodeTestDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Task Key */
+            task_key: string;
+            /** Task Variant */
+            task_variant: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "invited" | "in_progress" | "submitted" | "scored" | "infrastructure_error" | "expired";
+            /** Submitted Code */
+            submitted_code?: string | null;
+            /** Visible Results */
+            visible_results?: components["schemas"]["CodeTestCaseResultDTO"][];
+            /** Hidden Results */
+            hidden_results?: components["schemas"]["CodeTestCaseResultDTO"][];
+            /** Correctness Score */
+            correctness_score?: number | null;
+            /** Speed Score */
+            speed_score?: number | null;
+            /** Overall Score */
+            overall_score?: number | null;
+            /** Execution Ms */
+            execution_ms?: number | null;
+            /**
+             * Sandbox Provider
+             * @enum {string}
+             */
+            sandbox_provider: "fake" | "e2b" | "docker_gvisor";
+            /** Advisory Telemetry */
+            advisory_telemetry?: {
+                [key: string]: unknown;
+            };
+            /** Attempt Number */
+            attempt_number: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CodeTestInviteRequest
+         * @description HR request to invite a candidate to a sandboxed coding assessment.
+         */
+        CodeTestInviteRequest: {
+            /** Difficulty */
+            difficulty?: ("easy" | "medium" | "hard") | null;
+            /** Task Key */
+            task_key?: string | null;
+            /** Task Variant */
+            task_variant?: string | null;
+            /**
+             * Language
+             * @default python
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /**
+             * Resend
+             * @default false
+             */
+            resend: boolean;
+            /**
+             * Send Email
+             * @default true
+             */
+            send_email: boolean;
+            /** Ttl Hours */
+            ttl_hours?: number | null;
+        };
+        /**
+         * CodeTestInviteResponse
+         * @description HR response after minting a single-use coding assessment invitation link.
+         */
+        CodeTestInviteResponse: {
+            /**
+             * Code Test Id
+             * Format: uuid
+             */
+            code_test_id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /**
+             * Code Test Status
+             * @enum {string}
+             */
+            code_test_status: "invited" | "in_progress" | "submitted" | "scored" | "infrastructure_error" | "expired";
+            /** Task Key */
+            task_key: string;
+            /** Task Variant */
+            task_variant: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /** Portal Url */
+            portal_url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Expires Hours */
+            expires_hours: number;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** Email Dispatched */
+            email_dispatched: boolean;
+            /** Email Skip Reason */
+            email_skip_reason?: string | null;
+        };
+        /**
+         * CodeTestRetryRequest
+         * @description HR action to reopen or re-run an infrastructure-errored or expired code test.
+         */
+        CodeTestRetryRequest: {
+            /**
+             * Reset Session
+             * @default false
+             */
+            reset_session: boolean;
+            /**
+             * Extend Minutes
+             * @default 30
+             */
+            extend_minutes: number;
         };
         /** CompanyProfile */
         CompanyProfile: {
@@ -7491,6 +7971,300 @@ export interface components {
             embedding_model: string;
             /** Embedding Dim */
             embedding_dim: number;
+        };
+        /**
+         * PublicCodeTestCaseDTO
+         * @description Candidate-visible sample test case.
+         */
+        PublicCodeTestCaseDTO: {
+            /** Case Id */
+            case_id: string;
+            /** Input Args */
+            input_args: unknown[];
+            /** Expected Output */
+            expected_output: unknown;
+            /** Description */
+            description: string;
+        };
+        /**
+         * PublicCodeTestLandingResponse
+         * @description Pre-start invite landing metadata (zero PII, zero starter code, zero hidden tests).
+         */
+        PublicCodeTestLandingResponse: {
+            /** Company Name */
+            company_name: string;
+            /** Role Title */
+            role_title: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** Languages */
+            languages: ("python" | "javascript")[];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Instructions */
+            instructions: string;
+        };
+        /**
+         * PublicCodeTestRunRequest
+         * @description Candidate request to execute code against visible sample tests only.
+         */
+        PublicCodeTestRunRequest: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /** Code */
+            code: string;
+        };
+        /**
+         * PublicCodeTestRunResponse
+         * @description Candidate-safe visible test execution summary.
+         */
+        PublicCodeTestRunResponse: {
+            /** Overall Status */
+            overall_status: string;
+            /** Visible Results */
+            visible_results: components["schemas"]["PublicCodeTestVisibleResultDTO"][];
+            /** Visible Passed */
+            visible_passed: number;
+            /** Visible Total */
+            visible_total: number;
+            /** Total Execution Ms */
+            total_execution_ms: number;
+            /**
+             * Output Truncated
+             * @default false
+             */
+            output_truncated: boolean;
+            /** Remaining Runs */
+            remaining_runs: number;
+            /** Remaining Seconds */
+            remaining_seconds: number;
+        };
+        /**
+         * PublicCodeTestSessionResponse
+         * @description Resumed active code-test session state (zero hidden tests, zero scores).
+         */
+        PublicCodeTestSessionResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "invited" | "in_progress" | "submitted" | "scored" | "infrastructure_error" | "expired";
+            /** Company Name */
+            company_name: string;
+            /** Role Title */
+            role_title: string;
+            /** Task Key */
+            task_key: string;
+            /** Task Variant */
+            task_variant: string;
+            /** Title */
+            title: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /** Statement */
+            statement: string;
+            /** Prompt Note */
+            prompt_note: string;
+            /** Function Name */
+            function_name: string;
+            /** Languages */
+            languages: ("python" | "javascript")[];
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /** Starter Code */
+            starter_code: {
+                [key: string]: string;
+            };
+            /** Visible Tests */
+            visible_tests: components["schemas"]["PublicCodeTestCaseDTO"][];
+            /** Visible Results */
+            visible_results?: components["schemas"]["PublicCodeTestVisibleResultDTO"][];
+            /** Time Limit Ms */
+            time_limit_ms: number;
+            /** Memory Limit Mb */
+            memory_limit_mb: number;
+            /** Remaining Seconds */
+            remaining_seconds: number;
+            /** Remaining Runs */
+            remaining_runs: number;
+            /**
+             * Retry Allowed
+             * @default false
+             */
+            retry_allowed: boolean;
+            /** Expires At */
+            expires_at?: string | null;
+        };
+        /**
+         * PublicCodeTestStartResponse
+         * @description Payload returned immediately after redeeming a single-use code-test invite.
+         */
+        PublicCodeTestStartResponse: {
+            /** Session Token */
+            session_token: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "invited" | "in_progress" | "submitted" | "scored" | "infrastructure_error" | "expired";
+            /** Company Name */
+            company_name: string;
+            /** Role Title */
+            role_title: string;
+            /** Task Key */
+            task_key: string;
+            /** Task Variant */
+            task_variant: string;
+            /** Title */
+            title: string;
+            /**
+             * Difficulty
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
+            /** Statement */
+            statement: string;
+            /** Prompt Note */
+            prompt_note: string;
+            /** Function Name */
+            function_name: string;
+            /** Languages */
+            languages: ("python" | "javascript")[];
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /** Starter Code */
+            starter_code: {
+                [key: string]: string;
+            };
+            /** Visible Tests */
+            visible_tests: components["schemas"]["PublicCodeTestCaseDTO"][];
+            /** Time Limit Ms */
+            time_limit_ms: number;
+            /** Memory Limit Mb */
+            memory_limit_mb: number;
+            /** Remaining Seconds */
+            remaining_seconds: number;
+            /** Remaining Runs */
+            remaining_runs: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /**
+         * PublicCodeTestSubmitRequest
+         * @description Candidate final submission request.
+         */
+        PublicCodeTestSubmitRequest: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "python" | "javascript";
+            /** Code */
+            code: string;
+        };
+        /**
+         * PublicCodeTestSubmitResponse
+         * @description Candidate-safe final submit confirmation.
+         *     STRICTLY excludes hidden test results, diffs, and numeric scores.
+         */
+        PublicCodeTestSubmitResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scored" | "infrastructure_error";
+            /** Retry Allowed */
+            retry_allowed: boolean;
+            /** Message */
+            message: string;
+            /** Visible Passed */
+            visible_passed: number;
+            /** Visible Total */
+            visible_total: number;
+        };
+        /**
+         * PublicCodeTestTelemetryRequest
+         * @description Advisory-only candidate browser telemetry event (never penalizes score).
+         */
+        PublicCodeTestTelemetryRequest: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "tab_switch" | "paste";
+            /** Char Count */
+            char_count?: number | null;
+        };
+        /**
+         * PublicCodeTestTelemetryResponse
+         * @description Confirmation that advisory telemetry was logged without affecting scores.
+         */
+        PublicCodeTestTelemetryResponse: {
+            /** Recorded */
+            recorded: boolean;
+            /**
+             * Advisory Only
+             * @default true
+             */
+            advisory_only: boolean;
+            /**
+             * Never Penalizes Score
+             * @default true
+             */
+            never_penalizes_score: boolean;
+            /** Tab Switch Count */
+            tab_switch_count: number;
+            /** Paste Count */
+            paste_count: number;
+        };
+        /**
+         * PublicCodeTestVisibleResultDTO
+         * @description Candidate-visible run result for sample tests only.
+         */
+        PublicCodeTestVisibleResultDTO: {
+            /** Case Id */
+            case_id: string;
+            /** Passed */
+            passed: boolean;
+            /** Status */
+            status: string;
+            /** Execution Ms */
+            execution_ms: number;
+            /**
+             * Stdout
+             * @default
+             */
+            stdout: string;
+            /**
+             * Stderr
+             * @default
+             */
+            stderr: string;
+            /** Error Message */
+            error_message?: string | null;
         };
         /**
          * PublicPortalActionResponse
@@ -14409,6 +15183,360 @@ export interface operations {
         };
     };
     withdraw_screening_api_v1_portal_screening_session_withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublicWithdrawRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPortalActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_to_code_test_api_v1_applications__application_id__code_test_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CodeTestInviteRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeTestInviteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_code_test_api_v1_applications__application_id__code_test_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CodeTestRetryRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeTestDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_application_code_test_api_v1_applications__application_id__code_test_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationCodeTestDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_code_tasks_api_v1_recruitment_code_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeTaskCatalogResponse"];
+                };
+            };
+        };
+    };
+    get_code_test_invite_landing_api_v1_portal_code_test_invite__invite_token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestLandingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_code_test_api_v1_portal_code_test_invite__invite_token__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_code_test_session_api_v1_portal_code_test_session_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_code_test_visible_api_v1_portal_code_test_session_run_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicCodeTestRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_code_test_api_v1_portal_code_test_session_submit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicCodeTestSubmitRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestSubmitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_code_test_telemetry_api_v1_portal_code_test_session_telemetry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicCodeTestTelemetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCodeTestTelemetryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_code_test_api_v1_portal_code_test_session_withdraw_post: {
         parameters: {
             query?: never;
             header?: {
