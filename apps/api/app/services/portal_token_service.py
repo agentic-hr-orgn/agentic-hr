@@ -35,6 +35,7 @@ from app.services.audit_service import write_audit
 PORTAL_SESSION_COOKIE_NAME = "agentic_hr_portal_session"
 PORTAL_SESSION_HEADER_NAME = "X-Portal-Session"
 PORTAL_SCREENING_COOKIE_PATH = "/api/v1/portal/screening"
+PORTAL_CODE_TEST_COOKIE_PATH = "/api/v1/portal/code-test"
 
 _UNIFORM_NOT_FOUND_DETAIL = "Screening portal link not found or expired."
 _MAX_RAW_TOKEN_LENGTH = 256
@@ -60,24 +61,39 @@ def hash_portal_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def set_portal_session_cookie(response: Response, raw_session_token: str) -> None:
+def set_portal_session_cookie(
+    response: Response,
+    raw_session_token: str,
+    *,
+    path: str = PORTAL_SCREENING_COOKIE_PATH,
+    max_age_seconds: int | None = None,
+) -> None:
     """Sets the scoped `HttpOnly` mobile-resume portal session cookie."""
+    effective_max_age = (
+        int(max_age_seconds)
+        if max_age_seconds is not None
+        else int(settings.SCREENER_SESSION_TTL_HOURS * 3600)
+    )
     response.set_cookie(
         key=PORTAL_SESSION_COOKIE_NAME,
         value=raw_session_token,
         httponly=True,
         secure=not settings.is_non_production,
         samesite="lax",
-        path=PORTAL_SCREENING_COOKIE_PATH,
-        max_age=int(settings.SCREENER_SESSION_TTL_HOURS * 3600),
+        path=path,
+        max_age=effective_max_age,
     )
 
 
-def clear_portal_session_cookie(response: Response) -> None:
+def clear_portal_session_cookie(
+    response: Response,
+    *,
+    path: str = PORTAL_SCREENING_COOKIE_PATH,
+) -> None:
     """Clears the scoped portal session cookie."""
     response.delete_cookie(
         key=PORTAL_SESSION_COOKIE_NAME,
-        path=PORTAL_SCREENING_COOKIE_PATH,
+        path=path,
         httponly=True,
         secure=not settings.is_non_production,
         samesite="lax",
@@ -125,9 +141,12 @@ class PortalTokenService:
         and mints a new single-use invite token storing ONLY its SHA-256 hash.
         """
         now_utc = datetime.now(UTC)
-        effective_ttl = (
-            int(ttl_hours) if ttl_hours is not None else int(settings.SCREENER_INVITE_TTL_HOURS)
-        )
+        if ttl_hours is not None:
+            effective_ttl = int(ttl_hours)
+        elif scope == "code_test":
+            effective_ttl = int(settings.CODE_TEST_INVITE_TTL_HOURS)
+        else:
+            effective_ttl = int(settings.SCREENER_INVITE_TTL_HOURS)
 
         await db.execute(
             update(CandidatePortalToken)
@@ -253,6 +272,7 @@ class PortalTokenService:
         token_id: UUID,
         tenant_id: UUID,
         max_session_expiry: datetime | None = None,
+        session_ttl_hours: int | None = None,
     ) -> tuple[CandidatePortalToken, str]:
         """
         Atomically redeems a single-use invite token under `SELECT ... FOR UPDATE`
@@ -301,7 +321,13 @@ class PortalTokenService:
             )
 
         raw_session = secrets.token_urlsafe(32)
-        default_session_expiry = now_utc + timedelta(hours=int(settings.SCREENER_SESSION_TTL_HOURS))
+        if session_ttl_hours is not None:
+            eff_session_ttl = int(session_ttl_hours)
+        elif token_row.scope == "code_test":
+            eff_session_ttl = int(settings.CODE_TEST_SESSION_TTL_HOURS)
+        else:
+            eff_session_ttl = int(settings.SCREENER_SESSION_TTL_HOURS)
+        default_session_expiry = now_utc + timedelta(hours=eff_session_ttl)
         if max_session_expiry is not None and max_session_expiry > now_utc:
             session_expiry = min(default_session_expiry, max_session_expiry)
         else:

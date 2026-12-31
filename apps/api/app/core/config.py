@@ -175,6 +175,20 @@ class Settings(BaseSettings):
     SCREENER_CONSENT_VERSION: str = Field(default="v1.0-2026")
     CANDIDATE_DATA_RETENTION_DAYS: int = Field(default=180, ge=30, le=1825)
 
+    # Stage 8 Prompt 8.5: Enterprise Code Tester & Pluggable Sandboxed Runner
+    CODE_SANDBOX_PROVIDER: Literal["fake", "e2b", "docker_gvisor"] = "docker_gvisor"
+    CODE_SANDBOX_DOCKER_IMAGE_PYTHON: str = "python:3.12-alpine"
+    CODE_SANDBOX_DOCKER_IMAGE_NODE: str = "node:20-alpine"
+    CODE_SANDBOX_DOCKER_RUNTIME: str = "runsc"
+    CODE_TEST_INVITE_TTL_HOURS: int = Field(default=72, ge=1, le=336)
+    CODE_TEST_SESSION_TTL_HOURS: int = Field(default=24, ge=1, le=72)
+    CODE_TEST_DURATION_MINUTES: int = Field(default=45, ge=10, le=180)
+    CODE_TEST_PER_TEST_TIMEOUT_SECONDS: int = Field(default=5, ge=1, le=15)
+    CODE_TEST_MEMORY_LIMIT_MB: int = Field(default=256, ge=64, le=512)
+    CODE_TEST_MAX_OUTPUT_BYTES: int = Field(default=65536, ge=4096, le=262144)
+    CODE_TEST_MAX_CODE_BYTES: int = Field(default=32768, ge=1024, le=65536)
+    CODE_TEST_MAX_VISIBLE_RUNS: int = Field(default=25, ge=5, le=100)
+
     # Google OAuth (Send, Drive File, Calendar Events)
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
@@ -279,6 +293,7 @@ class Settings(BaseSettings):
         "LINKEDIN_ORG_URN",
         "ROZEE_API_KEY",
         "CLAMAV_HOST",
+        "E2B_API_KEY",
         mode="before",
     )
     @classmethod
@@ -311,6 +326,15 @@ class Settings(BaseSettings):
     def _normalize_malware_scanner_backend(cls, value: object) -> str:
         if value is None:
             return "clamav"
+        if isinstance(value, str):
+            return value.strip().lower()
+        return str(value).strip().lower()
+
+    @field_validator("CODE_SANDBOX_PROVIDER", mode="before")
+    @classmethod
+    def _normalize_code_sandbox_provider(cls, value: object) -> str:
+        if value is None:
+            return "docker_gvisor"
         if isinstance(value, str):
             return value.strip().lower()
         return str(value).strip().lower()
@@ -634,6 +658,20 @@ class Settings(BaseSettings):
             if self.MALWARE_SCANNER_BACKEND == "fake":
                 raise ValueError(
                     "MALWARE_SCANNER_BACKEND='fake' is strictly forbidden in staging/production environments."
+                )
+            if self.CODE_SANDBOX_PROVIDER == "fake":
+                raise ValueError(
+                    "CODE_SANDBOX_PROVIDER='fake' is strictly forbidden in staging/production environments."
+                )
+            if self.CODE_SANDBOX_PROVIDER == "e2b" and (
+                not self.E2B_API_KEY
+                or not self.E2B_API_KEY.strip()
+                or "<" in self.E2B_API_KEY
+                or ">" in self.E2B_API_KEY
+            ):
+                raise ValueError(
+                    "E2B_API_KEY must be a non-empty API key (no placeholders) when "
+                    "CODE_SANDBOX_PROVIDER='e2b' in staging/production environments."
                 )
             if self.FIELD_ENCRYPTION_KEY_ID == "dev-kek-v1":
                 raise ValueError(

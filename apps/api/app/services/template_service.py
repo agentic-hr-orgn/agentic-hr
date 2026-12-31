@@ -361,6 +361,43 @@ This screening uses an AI interviewer to ask structured, role-related questions.
 Best regards,
 {company_name} Recruitment Team""",
     },
+    "candidate_code_test_invite": {
+        "subject": "Coding Assessment Invitation: {role_title} at {company_name}",
+        "html": """<div style="font-family: Arial, sans-serif; color: #102C54; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #FFFFFF;">
+    <h2 style="color: #2A5BDB; margin-top: 0;">Technical Coding Assessment Invitation</h2>
+    <p>Dear {candidate_name},</p>
+    <p>Thank you for progressing in the hiring process for <strong>{role_title}</strong> at <strong>{company_name}</strong>. You are invited to complete a timed technical coding assessment.</p>
+    <div style="background-color: #F8F9FD; border-left: 4px solid #2A5BDB; padding: 14px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Difficulty:</strong> {difficulty}</p>
+        <p style="margin: 4px 0;"><strong>Duration:</strong> {duration_minutes} minutes once started</p>
+        <p style="margin: 4px 0;"><strong>Languages:</strong> Python 3 or JavaScript (Node.js)</p>
+        <p style="margin: 4px 0;"><strong>Link Validity:</strong> Single-use link, expires in {expires_hours} hours</p>
+        <p style="margin: 8px 0 0 0;"><a href="{portal_url}" style="background-color: #2A5BDB; color: #FFFFFF; padding: 10px 18px; text-decoration: none; border-radius: 6px; display: inline-block;">Open Coding Portal</a></p>
+    </div>
+    <p style="font-size: 13px; color: #102C54;">Your code executes inside an isolated, offline sandbox supporting <strong>Python</strong> and <strong>JavaScript</strong>. Please complete your submission in a single sitting once you start the timer; outbound network and filesystem access are disabled. This link is strictly single-use and final hiring decisions are always reviewed by human HR staff.</p>
+    <p style="font-size: 12px; color: #102C54;">Direct link: <a href="{portal_url}" style="color: #2A5BDB;">{portal_url}</a></p>
+    <p>Best regards,<br/><strong>{company_name} Recruitment Team</strong></p>
+</div>""",
+        "text": """Dear {candidate_name},
+
+Thank you for progressing in the hiring process for {role_title} at {company_name}.
+You are invited to complete a timed technical coding assessment.
+
+Difficulty: {difficulty}
+Duration: {duration_minutes} minutes once started
+Languages: Python 3 or JavaScript (Node.js)
+Link Validity: Single-use link, expires in {expires_hours} hours
+Coding Portal: {portal_url}
+
+Instructions:
+- Your code runs inside an isolated, offline sandbox (Python / JavaScript only).
+- Outbound network access and host filesystem access are disabled.
+- This invitation link is strictly single-use. Once started, complete and submit before the timer expires.
+- All assessments are reviewed by human HR staff before any hiring decision is made.
+
+Best regards,
+{company_name} Recruitment Team""",
+    },
 }
 
 
