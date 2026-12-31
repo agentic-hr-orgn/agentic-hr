@@ -35,7 +35,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.schema_invariants import APP_ROLE_NAME, check_all_schema_invariants
 from app.core.security import AuthenticatedUserContext
-from app.db.session import AsyncSessionLocal
+from app.db.session import AsyncSessionLocal, get_expected_alembic_heads
 from app.models.audit_log import AuditLog
 from app.models.recruitment import Application
 from app.models.tenant import set_tenant_context
@@ -1300,7 +1300,8 @@ async def test_06_migration_0032_scratch_db_roundtrip() -> None:
         )
         try:
             ver = await conn.fetchval("SELECT version_num FROM public.alembic_version;")
-            assert ver == "0032"
+            expected_heads = get_expected_alembic_heads()
+            assert (ver,) == expected_heads, f"Expected head {expected_heads}, got {ver!r}"
         finally:
             await conn.close()
     finally:

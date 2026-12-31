@@ -32,6 +32,7 @@ from app.db.session import AsyncSessionLocal
 from app.services.outbox_dispatcher import build_production_outbox_router
 from app.services.outbox_publisher import OutboxPublisherWorker, get_default_dispatcher
 from app.workflows import (
+    CVBatchIngestionWorkflow,
     DocumentExpiryScanInput,
     DocumentExpiryScanWorkflow,
     HumanApprovalWorkflow,
@@ -55,6 +56,7 @@ from app.workflows import (
     discover_sheets_reconcile_due_tenants_activity,
     discover_sheets_sync_due_tenants_activity,
     embed_policy_chunks_activity,
+    enqueue_cv_batch_sheets_sync_activity,
     escalate_leave_request_activity,
     escalate_ticket_sla_breach_activity,
     expire_leave_request_activity,
@@ -67,6 +69,7 @@ from app.workflows import (
     notify_leave_requested_activity,
     notify_resubmitted_activity,
     parse_policy_document_activity,
+    process_single_cv_activity,
     process_tenant_sheets_queue_activity,
     reconcile_tenant_sheets_activity,
     release_leave_reservation_activity,
@@ -93,6 +96,7 @@ PRODUCTION_WORKFLOWS = (
     TicketSLAWorkflow,
     SheetsSyncFanoutWorkflow,
     SheetsReconcileFanoutWorkflow,
+    CVBatchIngestionWorkflow,
 )
 
 PRODUCTION_ACTIVITIES = (
@@ -126,6 +130,8 @@ PRODUCTION_ACTIVITIES = (
     discover_sheets_reconcile_due_tenants_activity,
     process_tenant_sheets_queue_activity,
     reconcile_tenant_sheets_activity,
+    process_single_cv_activity,
+    enqueue_cv_batch_sheets_sync_activity,
 )
 
 # Standalone production activities invoked directly by services/dispatchers rather than a workflow.

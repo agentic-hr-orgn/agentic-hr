@@ -156,6 +156,17 @@ class Settings(BaseSettings):
     LINKEDIN_ORG_URN: str | None = None
     ROZEE_API_KEY: str | None = None
 
+    # Stage 8 Prompt 8.3: Bulk CV Intake, Malware Boundary & DocuVerify Parser Limits
+    MALWARE_SCANNER_BACKEND: Literal["fake", "clamav"] = "clamav"
+    CLAMAV_HOST: str | None = None
+    CLAMAV_PORT: int = Field(default=3310, ge=1, le=65535)
+    CLAMAV_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0.0, le=60.0)
+    CV_MAX_PAGES: int = Field(default=20, ge=1, le=100)
+    CV_MAX_EXTRACTED_CHARS: int = Field(default=250_000, ge=1000)
+    CV_PARSE_TIMEOUT_SECONDS: int = Field(default=45, ge=1, le=300)
+    CV_PARSE_MAX_MEMORY_MB: int = Field(default=512, ge=64, le=4096)
+    CV_PARSE_MAX_CONCURRENCY: int = Field(default=10, ge=1, le=32)
+
     # Google OAuth (Send, Drive File, Calendar Events)
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
@@ -259,6 +270,7 @@ class Settings(BaseSettings):
         "LINKEDIN_ACCESS_TOKEN",
         "LINKEDIN_ORG_URN",
         "ROZEE_API_KEY",
+        "CLAMAV_HOST",
         mode="before",
     )
     @classmethod
@@ -282,6 +294,15 @@ class Settings(BaseSettings):
     def _normalize_policy_parse_isolation(cls, value: object) -> str:
         if value is None:
             return "subprocess"
+        if isinstance(value, str):
+            return value.strip().lower()
+        return str(value).strip().lower()
+
+    @field_validator("MALWARE_SCANNER_BACKEND", mode="before")
+    @classmethod
+    def _normalize_malware_scanner_backend(cls, value: object) -> str:
+        if value is None:
+            return "clamav"
         if isinstance(value, str):
             return value.strip().lower()
         return str(value).strip().lower()
@@ -601,6 +622,10 @@ class Settings(BaseSettings):
             if self.POLICY_PARSE_ISOLATION != "subprocess":
                 raise ValueError(
                     "POLICY_PARSE_ISOLATION must be 'subprocess' in staging/production environments."
+                )
+            if self.MALWARE_SCANNER_BACKEND == "fake":
+                raise ValueError(
+                    "MALWARE_SCANNER_BACKEND='fake' is strictly forbidden in staging/production environments."
                 )
             if self.FIELD_ENCRYPTION_KEY_ID == "dev-kek-v1":
                 raise ValueError(

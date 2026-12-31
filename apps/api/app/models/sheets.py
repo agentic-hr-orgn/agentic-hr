@@ -28,7 +28,8 @@ from app.db.base import Base
 class TenantSpreadsheet(Base):
     """
     Authoritative per-tenant Google Spreadsheet registry mapping tenant purposes
-    ('employee_directory', 'leave_tracker', 'attendance') to provisioned spreadsheet IDs.
+    ('employee_directory', 'leave_tracker', 'attendance', 'recruitment_pipeline') to
+    provisioned spreadsheet IDs.
     Protected by Forced PostgreSQL Row-Level Security (RLS) with no DELETE/TRUNCATE for app role.
     """
 
@@ -43,7 +44,7 @@ class TenantSpreadsheet(Base):
             postgresql_where=text("status = 'active'"),
         ),
         CheckConstraint(
-            "purpose IN ('employee_directory', 'leave_tracker', 'attendance')",
+            "purpose IN ('employee_directory', 'leave_tracker', 'attendance', 'recruitment_pipeline')",
             name="chk_tenant_spreadsheets_purpose",
         ),
         CheckConstraint(
@@ -117,7 +118,7 @@ class SheetsSyncQueue(Base):
         Index("ix_sheets_sync_queue_tenant_status_sched", "tenant_id", "status", "scheduled_at"),
         Index("ix_sheets_sync_queue_tenant_row_key", "tenant_id", "row_key"),
         CheckConstraint(
-            "purpose IS NULL OR purpose IN ('employee_directory', 'leave_tracker', 'attendance')",
+            "purpose IS NULL OR purpose IN ('employee_directory', 'leave_tracker', 'attendance', 'recruitment_pipeline')",
             name="chk_sheets_sync_queue_purpose",
         ),
     )

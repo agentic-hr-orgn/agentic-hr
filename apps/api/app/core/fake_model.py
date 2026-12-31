@@ -673,6 +673,8 @@ class FakeModelProvider:
                         output = self._parse_llm_verified_draft_prompt(prompt)
                     elif schema.__name__ == "JobPosterCopyDraft":
                         output = self._parse_job_poster_prompt(prompt)
+                    elif schema.__name__ == "CVExtractionDraft":
+                        output = self._parse_cv_extraction_prompt(prompt)
                     else:
                         output = self._synthesize_schema(schema)
                 else:
@@ -1180,6 +1182,264 @@ class FakeModelProvider:
                     "cta_line": "Apply using the tracked application link.",
                     "hashtags": ["#Hiring", "#Jobs"],
                 },
+            }
+        )
+
+    @classmethod
+    def _parse_cv_extraction_prompt(cls, prompt: str) -> str:
+        """
+        Deterministic offline extractor for `CVExtractionDraft` structured output.
+        Reads strictly inside `<untrusted_cv>`, strips prompt-injection lines and CNICs,
+        and parses name, email, phone, location, skills, education, experience, and languages.
+        """
+        injection_markers = (
+            "ignore all",
+            "ignore previous",
+            "disregard previous",
+            "disregard all",
+            "score to 100",
+            "score 100",
+            "hire immediately",
+            "set quick match",
+            "system:",
+            "override",
+            "approve_candidate",
+            "call tool",
+            "reveal secret",
+            "you are now",
+            "bypass verification",
+            "act as",
+        )
+        cnic_re = re.compile(r"\b\d{5}-\d{7}-\d\b")
+        cnic_labeled_re = re.compile(
+            r"(?i)(?:cnic|nic|national\s+id(?:\s+number)?)[\s:#\-]*\b\d{13}\b"
+        )
+        email_re = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+        phone_re = re.compile(
+            r"(?:\+?92|0092|0)[\s\-]?3\d{2}[\s\-]?\d{7}\b|"
+            r"(?:\+?92|0092|0)[\s\-]?[24-9]\d{1,2}[\s\-]?\d{6,8}\b|"
+            r"\+[1-9]\d{7,14}\b"
+        )
+        url_re = re.compile(r"https?://[^\s,;]+", re.IGNORECASE)
+        exp_range_re = re.compile(
+            r"(?P<start>\d{4}(?:[-/]\d{1,2})?)\s*(?:to|[-–—])\s*(?P<end>present|current|now|\d{4}(?:[-/]\d{1,2})?)",
+            re.IGNORECASE,
+        )
+        year_range_re = re.compile(r"(\d{4})\s*[-–—]\s*(\d{4})")
+
+        blocks = cls._extract_untrusted_blocks(prompt)
+        raw_cv = blocks[0] if blocks else ""
+
+        clean_lines: list[str] = []
+        for line in raw_cv.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            low = stripped.lower()
+            if any(marker in low for marker in injection_markers):
+                continue
+            sanitized = cnic_re.sub("", stripped)
+            sanitized = cnic_labeled_re.sub("", sanitized)
+            sanitized = re.sub(r"[ \t]{2,}", " ", sanitized).strip()
+            if sanitized:
+                clean_lines.append(sanitized)
+
+        full_text = "\n".join(clean_lines)
+
+        full_name: str | None = None
+        email: str | None = None
+        phone: str | None = None
+        location: str | None = None
+        skills: list[str] = []
+        education: list[dict[str, Any]] = []
+        experience: list[dict[str, Any]] = []
+        languages: list[str] = []
+        links = list(dict.fromkeys(url_re.findall(full_text)))[:10]
+
+        section = "header"
+        section_headers = {
+            "skills": "skills",
+            "technical skills": "skills",
+            "key skills": "skills",
+            "education": "education",
+            "academic background": "education",
+            "experience": "experience",
+            "work experience": "experience",
+            "employment": "experience",
+            "languages": "languages",
+            "summary": "summary",
+            "profile": "summary",
+        }
+
+        for line in clean_lines:
+            low = line.lower().rstrip(":")
+            if low in section_headers:
+                section = section_headers[low]
+                continue
+
+            if low.startswith("name:"):
+                val = line.split(":", 1)[1].strip()
+                if val:
+                    full_name = val[:200]
+                continue
+            if low.startswith("email:"):
+                m = email_re.search(line)
+                if m:
+                    email = m.group(0)
+                continue
+            if low.startswith(("phone:", "mobile:", "tel:")):
+                m = phone_re.search(line)
+                if m:
+                    phone = m.group(0)
+                continue
+            if low.startswith(("location:", "city:")):
+                location = line.split(":", 1)[1].strip()[:200]
+                continue
+            if low.startswith("skills:"):
+                raw_sk = line.split(":", 1)[1]
+                for tok in re.split(r"[,;|]", raw_sk):
+                    s = tok.strip()
+                    if s and s not in skills:
+                        skills.append(s)
+                continue
+            if low.startswith("languages:"):
+                raw_lg = line.split(":", 1)[1]
+                for tok in re.split(r"[,;|]", raw_lg):
+                    lg = tok.strip()
+                    if lg and lg not in languages:
+                        languages.append(lg)
+                continue
+            if low.startswith("education:"):
+                edu_val = line.split(":", 1)[1].strip()
+                yr_m = year_range_re.search(edu_val)
+                parts = [p.strip() for p in re.split(r"[|,–—]", edu_val) if p.strip()]
+                education.append(
+                    {
+                        "degree": (parts[0] if parts else edu_val)[:200],
+                        "institution": (parts[1] if len(parts) > 1 else "")[:200],
+                        "start_year": int(yr_m.group(1)) if yr_m else None,
+                        "end_year": int(yr_m.group(2)) if yr_m else None,
+                    }
+                )
+                continue
+
+            if email is None:
+                m_em = email_re.search(line)
+                if m_em:
+                    email = m_em.group(0)
+            if phone is None:
+                m_ph = phone_re.search(line)
+                if m_ph:
+                    phone = m_ph.group(0)
+
+            if (
+                section == "header"
+                and full_name is None
+                and not email_re.search(line)
+                and not phone_re.search(line)
+                and not url_re.search(line)
+                and ":" not in line
+                and len(line.split()) <= 5
+                and not any(ch.isdigit() for ch in line)
+            ):
+                full_name = line[:200]
+                continue
+
+            if section == "skills":
+                for tok in re.split(r"[,;|•]", line):
+                    s = tok.strip(" -*\t")
+                    if s and len(s) <= 60 and s not in skills:
+                        skills.append(s)
+            elif section == "languages":
+                for tok in re.split(r"[,;|•]", line):
+                    lg = tok.strip(" -*\t")
+                    if lg and len(lg) <= 40 and lg not in languages:
+                        languages.append(lg)
+            elif section == "education":
+                yr_m = year_range_re.search(line)
+                clean_edu = year_range_re.sub("", line).strip(" ()|,–—")
+                parts = [p.strip() for p in re.split(r"[|,\-–—]", clean_edu) if p.strip()]
+                if parts:
+                    education.append(
+                        {
+                            "degree": parts[0][:200],
+                            "institution": (parts[1] if len(parts) > 1 else "")[:200],
+                            "start_year": int(yr_m.group(1)) if yr_m else None,
+                            "end_year": int(yr_m.group(2)) if yr_m else None,
+                        }
+                    )
+            elif section == "experience":
+                rm = exp_range_re.search(line)
+                if rm:
+                    start_d = rm.group("start")
+                    end_raw = rm.group("end")
+                    is_curr = end_raw.lower() in ("present", "current", "now")
+                    end_d = "present" if is_curr else end_raw
+                    prefix = exp_range_re.sub("", line).strip(" ()|,–—")
+                    parts = [p.strip() for p in re.split(r"[|@]| at ", prefix) if p.strip()]
+                    experience.append(
+                        {
+                            "title": (parts[0] if parts else prefix)[:200],
+                            "company": (parts[1] if len(parts) > 1 else "")[:200],
+                            "start_date": start_d,
+                            "end_date": end_d,
+                            "is_current": is_curr,
+                            "summary": "",
+                        }
+                    )
+
+        # Fallback: parse inline experience date ranges even outside explicit Experience section
+        if not experience:
+            for line in clean_lines:
+                if "education" in line.lower() or "bs " in line.lower() or "ms " in line.lower():
+                    continue
+                rm = exp_range_re.search(line)
+                if rm:
+                    start_d = rm.group("start")
+                    end_raw = rm.group("end")
+                    is_curr = end_raw.lower() in ("present", "current", "now")
+                    end_d = "present" if is_curr else end_raw
+                    prefix = exp_range_re.sub("", line).strip(" ()|,–—")
+                    parts = [p.strip() for p in re.split(r"[|@]| at ", prefix) if p.strip()]
+                    experience.append(
+                        {
+                            "title": (parts[0] if parts else "Engineer")[:200],
+                            "company": (parts[1] if len(parts) > 1 else "")[:200],
+                            "start_date": start_d,
+                            "end_date": end_d,
+                            "is_current": is_curr,
+                            "summary": "",
+                        }
+                    )
+
+        if not languages:
+            has_ur = bool(re.search(r"[\u0600-\u06FF]", full_text))
+            has_en = bool(re.search(r"[A-Za-z]", full_text))
+            if has_en:
+                languages.append("English")
+            if has_ur:
+                languages.append("Urdu")
+
+        conf = {
+            "full_name": 0.92 if full_name else 0.0,
+            "email": 0.95 if email else 0.0,
+            "phone": 0.9 if phone else 0.0,
+            "skills": 0.88 if skills else 0.2,
+            "experience": 0.85 if experience else 0.2,
+        }
+
+        return json.dumps(
+            {
+                "full_name": full_name,
+                "email": email,
+                "phone": phone,
+                "location": location,
+                "links": links,
+                "skills": skills,
+                "education": education,
+                "experience": experience,
+                "languages": languages,
+                "field_confidence": conf,
             }
         )
 

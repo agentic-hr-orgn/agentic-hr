@@ -29,7 +29,7 @@
 - `apps/api/` — FastAPI (`Python 3.13`, `uv`, SQLAlchemy 2.0 `asyncpg`, Alembic, Temporal SDK, FastMCP, `openpyxl`).
 - `packages/ui/` — Shared UI component primitives & canonical CSS design tokens (`packages/ui/src/styles/theme.css`).
 - `packages/contracts/` — OpenAPI-generated TypeScript types & typed API client (`openapi-typescript`).
-- `docs/` — Architecture Decision Records (`adr/001`–`019`), Migrations `0001`–`0032` summary, OAuth least-privilege scopes, synthetic dataset kit, operational runbooks (`docs/runbooks/`), and stage verification reports.
+- `docs/` — Architecture Decision Records (`adr/001`–`019`), Migrations `0001`–`0033` summary, OAuth least-privilege scopes, synthetic dataset kit, operational runbooks (`docs/runbooks/`), and stage verification reports.
 
 ---
 

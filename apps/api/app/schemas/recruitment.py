@@ -320,3 +320,246 @@ class PublicTrackedJobResponse(BaseModel):
     max_experience_years: float | None = None
     required_skills: list[str]
     requires_code_test: bool
+
+
+# -------------------------------------------------------------------------
+# Stage 8 Prompt 8.3: Bulk CV Intake, Batch Progress, Failure Queue & Dedup
+# -------------------------------------------------------------------------
+CVFailureStageLiteral = Literal["validation", "malware", "parse", "ocr", "extract", "dedup"]
+CVFailureStatusLiteral = Literal["open", "retried", "resolved_manual", "discarded"]
+CVBatchStatusLiteral = Literal["running", "completed", "completed_with_errors"]
+MergeSuggestionStatusLiteral = Literal["pending", "merged", "dismissed"]
+MergeDecisionLiteral = Literal["merged", "dismissed"]
+CVLanguageLiteral = Literal["en", "ur", "mixed"]
+
+
+class CVUploadFileStatus(BaseModel):
+    """Per-file intake outcome reported immediately by `POST /jobs/{job_id}/cvs/upload`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str
+    status: Literal["queued", "skipped_exact_duplicate", "failed"]
+    sha256_hex: str | None = None
+    size_bytes: StrictInt | None = None
+    mime_type: str | None = None
+    failure_stage: CVFailureStageLiteral | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    failure_id: UUID | None = None
+
+
+class CVBatchUploadResponse(BaseModel):
+    """Response returned by `POST /api/v1/jobs/{job_id}/cvs/upload` (`202 Accepted`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: UUID
+    job_id: UUID
+    uploaded: StrictInt
+    queued: StrictInt
+    skipped_exact_duplicates: StrictInt
+    immediate_failures: StrictInt
+    dispatch_mode: Literal["inline", "temporal", "none"]
+    workflow_id: str | None = None
+    items: list[CVUploadFileStatus] = Field(default_factory=list)
+
+
+class CVBatchFileEvent(BaseModel):
+    """Compact per-file event emitted inside batch progress snapshots & SSE frames."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str
+    status: str
+    application_id: str | None = None
+    error_code: str | None = None
+    timestamp: str
+
+
+class CVBatchProgressResponse(BaseModel):
+    """Progress snapshot returned by `GET /cv-batches/{batch_id}` and SSE events."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: UUID
+    job_id: UUID
+    uploaded: StrictInt
+    skipped_exact_duplicates: StrictInt
+    queued: StrictInt
+    processed: StrictInt
+    parsed: StrictInt
+    needs_review: StrictInt
+    failed: StrictInt
+    status: CVBatchStatusLiteral
+    total_tokens: StrictInt = 0
+    estimated_cost_usd: float = 0.0
+    started_at: str
+    completed_at: str | None = None
+    events: list[CVBatchFileEvent] = Field(default_factory=list)
+
+
+class CandidateSummaryResponse(BaseModel):
+    """Minimized candidate summary (strictly ZERO CNIC and ZERO photo fields)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    full_name: str
+    email: str | None = None
+    phone_e164: str | None = None
+    location: str | None = None
+    skills: list[str] = Field(default_factory=list)
+    education: list[dict[str, Any]] = Field(default_factory=list)
+    experience: list[dict[str, Any]] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=list)
+    total_experience_years: float | None = None
+    extraction_confidence: dict[str, Any] = Field(default_factory=dict)
+    is_merged: bool = False
+    merged_into_candidate_id: UUID | None = None
+
+
+class ApplicationIntakeResponse(BaseModel):
+    """Application intake record joined with minimized candidate profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    job_id: UUID
+    candidate_id: UUID
+    source_posting_id: UUID | None = None
+    source_channel: str | None = None
+    status: str
+    cv_filename: str | None = None
+    cv_mime_type: str | None = None
+    cv_size_bytes: StrictInt | None = None
+    cv_file_sha256: str | None = None
+    cv_language: str | None = None
+    quick_match_score: float | None = None
+    status_updated_at: datetime
+    created_at: datetime
+    candidate: CandidateSummaryResponse
+
+
+class ApplicationIntakeListResponse(BaseModel):
+    """Paginated applications list for a job requisition."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ApplicationIntakeResponse]
+    total: StrictInt
+    limit: StrictInt
+    offset: StrictInt
+
+
+class IngestionFailureResponse(BaseModel):
+    """Single row from `public.ingestion_failures`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    batch_id: UUID
+    job_id: UUID
+    filename: str
+    cv_storage_key: str | None = None
+    cv_file_sha256: str | None = None
+    mime_type: str | None = None
+    size_bytes: StrictInt | None = None
+    failure_stage: CVFailureStageLiteral
+    error_code: str
+    error_message: str
+    status: CVFailureStatusLiteral
+    resolved_by: UUID | None = None
+    resolved_at: datetime | None = None
+    created_application_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class IngestionFailureListResponse(BaseModel):
+    """Paginated failure queue list with open/resolved aggregate counts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[IngestionFailureResponse]
+    total: StrictInt
+    open_count: StrictInt
+    retried_count: StrictInt
+    resolved_manual_count: StrictInt
+    discarded_count: StrictInt
+    limit: StrictInt
+    offset: StrictInt
+
+
+class IngestionFailureRetryResponse(BaseModel):
+    """Result returned by `POST /ingestion-failures/{failure_id}/retry`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    failure: IngestionFailureResponse
+    succeeded: bool
+    application_id: UUID | None = None
+    application_status: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+class ManualCandidateEntryRequest(BaseModel):
+    """Validated manual entry resolving an open ingestion failure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(..., min_length=2, max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str | None = Field(default=None, max_length=64)
+    location: str | None = Field(default=None, max_length=200)
+    skills: list[str] = Field(default_factory=list, max_length=50)
+    education: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    total_experience_years: float | None = Field(default=None, ge=0.0, le=60.0)
+
+
+class ManualCandidateEntryResponse(BaseModel):
+    """Response returned when HR resolves a failure via manual candidate entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    failure: IngestionFailureResponse
+    application: ApplicationIntakeResponse
+
+
+class CandidateMergeSuggestionResponse(BaseModel):
+    """Non-destructive duplicate candidate merge suggestion for HR review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    source_candidate_id: UUID
+    target_candidate_id: UUID
+    source_candidate_name: str
+    target_candidate_name: str
+    source_candidate_email: str | None = None
+    target_candidate_email: str | None = None
+    match_reasons: list[str] = Field(default_factory=list)
+    similarity_score: float
+    status: MergeSuggestionStatusLiteral
+    decided_by: UUID | None = None
+    decided_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CandidateMergeSuggestionListResponse(BaseModel):
+    """List of candidate merge suggestions scoped to a job requisition."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CandidateMergeSuggestionResponse]
+    total: StrictInt
+
+
+class MergeSuggestionDecisionRequest(BaseModel):
+    """HR decision payload for resolving a pending candidate merge suggestion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: MergeDecisionLiteral
