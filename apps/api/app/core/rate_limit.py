@@ -10,6 +10,7 @@ Features:
 - Explicit exemptions for public health probes and authentication webhooks.
 """
 
+import hashlib
 import logging
 import time
 import uuid
@@ -203,9 +204,43 @@ class RateLimiter:
                     tenant_id = "ip"
                     user_id = request.client.host if request.client else "127.0.0.1"
             else:
+                raw_session = (
+                    request.headers.get("X-Portal-Session")
+                    or request.cookies.get("agentic_hr_portal_session")
+                    or ""
+                ).strip()
                 client_host = request.client.host if request.client else "127.0.0.1"
-                tenant_id = "ip"
-                user_id = client_host
+                if (
+                    raw_session
+                    and request.url.path.startswith("/api/v1/portal/")
+                    and "/session" in request.url.path
+                ):
+                    session_bucket = hashlib.sha256(raw_session.encode("utf-8")).hexdigest()[:24]
+                    tenant_id = "portal_session"
+                    user_id = session_bucket
+                    ip_result = await check_rate_limit(
+                        tenant_id="ip",
+                        user_id=client_host,
+                        scope=f"{self.scope}.ip_cap",
+                        max_requests=max(300, self.requests * 5),
+                        window_seconds=self.window_seconds,
+                    )
+                    if not ip_result.allowed:
+                        raise HTTPException(
+                            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail=(
+                                f"Rate limit exceeded. Try again in {ip_result.retry_after} seconds."
+                            ),
+                            headers={
+                                "Retry-After": str(ip_result.retry_after),
+                                "X-RateLimit-Limit": str(ip_result.limit),
+                                "X-RateLimit-Remaining": "0",
+                                "X-RateLimit-Reset": str(ip_result.reset_epoch),
+                            },
+                        )
+                else:
+                    tenant_id = "ip"
+                    user_id = client_host
 
         result = await check_rate_limit(
             tenant_id=tenant_id,

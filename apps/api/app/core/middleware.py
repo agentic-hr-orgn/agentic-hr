@@ -4,6 +4,7 @@ Ensures every incoming HTTP request receives a unique identifier propagated via 
 """
 
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -17,7 +18,14 @@ request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 client_ip_ctx: ContextVar[str | None] = ContextVar("client_ip", default=None)
 user_agent_ctx: ContextVar[str | None] = ContextVar("user_agent", default=None)
 
+_PORTAL_INVITE_TOKEN_PATH_RE = re.compile(r"(/api/v1/portal/[^/]+/invite/)([^/]+)")
+
 logger = logging.getLogger("agentic_hr.access")
+
+
+def sanitize_access_log_path(path: str) -> str:
+    """Redacts raw portal invite tokens from URL paths before writing access logs."""
+    return _PORTAL_INVITE_TOKEN_PATH_RE.sub(r"\1[REDACTED]", path)
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):
@@ -58,12 +66,13 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
             if request.url.path.startswith("/api/"):
                 response.headers.setdefault("Cache-Control", "no-store")
 
+            safe_path = sanitize_access_log_path(request.url.path)
             logger.info(
-                f"{request.method} {request.url.path} -> {response.status_code} ({duration_ms}ms)",
+                f"{request.method} {safe_path} -> {response.status_code} ({duration_ms}ms)",
                 extra={
                     "extra_fields": {
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": safe_path,
                         "status_code": response.status_code,
                         "duration_ms": duration_ms,
                     }
@@ -72,12 +81,13 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
             return response
         except Exception:
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            safe_path = sanitize_access_log_path(request.url.path)
             logger.exception(
-                f"{request.method} {request.url.path} -> Unhandled Exception ({duration_ms}ms)",
+                f"{request.method} {safe_path} -> Unhandled Exception ({duration_ms}ms)",
                 extra={
                     "extra_fields": {
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": safe_path,
                         "status_code": 500,
                         "duration_ms": duration_ms,
                     }

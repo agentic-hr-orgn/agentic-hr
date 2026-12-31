@@ -22,6 +22,7 @@ from app.api.v1.endpoints import (
     notifications,
     onboarding,
     policies,
+    screener,
     tenant_settings,
     tenants,
 )
@@ -93,6 +94,13 @@ def build_api_router() -> APIRouter:
         cv_intake.merge_router,
         prefix="/merge-suggestions",
         tags=["merge-suggestions"],
+    )
+    # Stage 8 Prompt 8.4: Enterprise HR Screener Agent & Zero-Trust Candidate Portal API
+    router.include_router(screener.hr_router, prefix="/applications", tags=["screening"])
+    router.include_router(
+        screener.portal_router,
+        prefix="/portal/screening",
+        tags=["portal-screening"],
     )
 
     return router
