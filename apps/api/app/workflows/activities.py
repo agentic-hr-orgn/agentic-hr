@@ -5,7 +5,7 @@ Enforces ADR 006: strictly zero real external API calls under USE_FAKE_INTEGRATI
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -1384,6 +1384,7 @@ class CVBatchSheetsSyncRequest:
     batch_id: str
     rows: list[dict[str, Any]]
     chunk_size: int = 50
+    candidate_ids: list[str] = field(default_factory=list)
 
 
 @activity.defn
@@ -1404,6 +1405,7 @@ async def process_single_cv_activity(req: CVSingleProcessRequest) -> dict[str, A
         actor_user_id=UUID(req.actor_user_id) if req.actor_user_id else None,
         source_posting_id=UUID(req.source_posting_id) if req.source_posting_id else None,
         source_channel=req.source_channel,
+        run_duplicate_check=False,
     )
 
 
@@ -1417,6 +1419,11 @@ async def enqueue_cv_batch_sheets_sync_activity(
 
     t_id = UUID(req.tenant_id)
     b_id = UUID(req.batch_id)
+    if req.candidate_ids:
+        await CVIngestionService.run_post_batch_duplicate_sweep(
+            tenant_id=t_id,
+            candidate_ids=[UUID(cid) for cid in req.candidate_ids],
+        )
     enqueued = await CVIngestionService.enqueue_batch_sheets_sync(
         tenant_id=t_id,
         batch_id=b_id,

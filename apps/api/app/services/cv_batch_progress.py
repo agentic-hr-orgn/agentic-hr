@@ -1,8 +1,10 @@
 """
 Batch Progress & SSE Event Store for Stage 8 Bulk CV Intake (ADR 019).
 
-Stores per-batch progress under Redis key `cv_batch:{tenant_id}:{batch_id}` (TTL 24h)
-with an automatic process-local in-memory fallback for hermetic offline tests.
+Stores per-batch progress in-memory under a per-event-loop lock and flushes
+to Redis key `cv_batch:{tenant_id}:{batch_id}` (TTL 24h) on init, finalize,
+every 10th processed item (or every item when `queued <= 25`), eliminating
+O(N^2) Redis rewrite overhead on 500-CV batches.
 
 Invariant:
 At completion, `processed + failed + skipped_exact_duplicates == uploaded`
@@ -24,7 +26,9 @@ from app.core.redis import get_redis_client
 logger = logging.getLogger("agentic_hr.services.cv_batch_progress")
 
 CV_BATCH_TTL_SECONDS = 86400  # 24 hours
-_MAX_STORED_EVENTS = 500
+_MAX_STORED_EVENTS = 100
+_SMALL_BATCH_FLUSH_THRESHOLD = 25
+_REDIS_FLUSH_INTERVAL = 10
 
 _MEM_STORE: dict[str, dict[str, Any]] = {}
 _LOOP_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
@@ -45,8 +49,13 @@ def _redis_key(tenant_id: UUID | str, batch_id: UUID | str) -> str:
     return f"cv_batch:{UUID(str(tenant_id))}:{UUID(str(batch_id))}"
 
 
-async def _write_state(key: str, state: dict[str, Any]) -> None:
-    _MEM_STORE[key] = json.loads(json.dumps(state))
+def _snapshot_copy(state: dict[str, Any]) -> dict[str, Any]:
+    copied = dict(state)
+    copied["events"] = [dict(ev) for ev in (state.get("events") or [])]
+    return copied
+
+
+async def _flush_to_redis(key: str, state: dict[str, Any]) -> None:
     try:
         client = await get_redis_client()
         await client.set(key, json.dumps(state), ex=CV_BATCH_TTL_SECONDS)
@@ -54,19 +63,20 @@ async def _write_state(key: str, state: dict[str, Any]) -> None:
         logger.debug("Redis unavailable for CV batch progress write (%s)", type(exc).__name__)
 
 
-async def _read_state(key: str) -> dict[str, Any] | None:
+async def _read_state_locked(key: str) -> dict[str, Any] | None:
+    cached = _MEM_STORE.get(key)
+    if cached is not None:
+        return cached
     try:
         client = await get_redis_client()
         raw = await client.get(key)
         if raw:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
+                _MEM_STORE[key] = parsed
                 return parsed
     except Exception as exc:
         logger.debug("Redis unavailable for CV batch progress read (%s)", type(exc).__name__)
-    cached = _MEM_STORE.get(key)
-    if cached is not None:
-        return json.loads(json.dumps(cached))
     return None
 
 
@@ -81,13 +91,14 @@ async def init_batch_progress(
     immediate_failed: int,
     initial_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Initializes batch progress tracking and returns the created snapshot."""
+    """Initializes batch progress tracking and flushes the initial snapshot to Redis."""
     now_iso = datetime.now(UTC).isoformat()
     is_done = queued == 0
     final_status = "running"
     if is_done:
         final_status = "completed_with_errors" if immediate_failed > 0 else "completed"
 
+    trimmed_events = [dict(ev) for ev in (initial_events or [])[-_MAX_STORED_EVENTS:]]
     state: dict[str, Any] = {
         "batch_id": str(batch_id),
         "job_id": str(job_id),
@@ -104,12 +115,13 @@ async def init_batch_progress(
         "estimated_cost_usd": 0.0,
         "started_at": now_iso,
         "completed_at": now_iso if is_done else None,
-        "events": list((initial_events or [])[:_MAX_STORED_EVENTS]),
+        "events": trimmed_events,
     }
     key = _redis_key(tenant_id, batch_id)
     async with _get_lock():
-        await _write_state(key, state)
-    return state
+        _MEM_STORE[key] = state
+        await _flush_to_redis(key, state)
+        return _snapshot_copy(state)
 
 
 async def record_batch_item_outcome(
@@ -126,10 +138,11 @@ async def record_batch_item_outcome(
     """
     Atomically increments batch progress counters after one CV item finishes.
     `outcome_status`: `'parsed'`, `'needs_review'`, or `'failed'`.
+    Flushes to Redis every item when `queued <= 25` or every 10th settled item.
     """
     key = _redis_key(tenant_id, batch_id)
     async with _get_lock():
-        state = await _read_state(key)
+        state = await _read_state_locked(key)
         if state is None:
             return None
 
@@ -149,21 +162,25 @@ async def record_batch_item_outcome(
                 8,
             )
 
-        events: list[dict[str, Any]] = list(state.get("events") or [])
-        if len(events) < _MAX_STORED_EVENTS:
-            events.append(
-                {
-                    "filename": filename,
-                    "status": outcome_status,
-                    "application_id": application_id,
-                    "error_code": error_code,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
-            )
-        state["events"] = events
+        events: list[dict[str, Any]] = state["events"]
+        events.append(
+            {
+                "filename": filename,
+                "status": outcome_status,
+                "application_id": application_id,
+                "error_code": error_code,
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+        )
+        if len(events) > _MAX_STORED_EVENTS:
+            del events[: len(events) - _MAX_STORED_EVENTS]
 
-        await _write_state(key, state)
-        return state
+        queued = int(state.get("queued", 0))
+        settled = int(state["processed"]) + int(state["failed"])
+        if queued <= _SMALL_BATCH_FLUSH_THRESHOLD or (settled % _REDIS_FLUSH_INTERVAL == 0):
+            await _flush_to_redis(key, state)
+
+        return _snapshot_copy(state)
 
 
 async def finalize_batch_progress(
@@ -171,18 +188,18 @@ async def finalize_batch_progress(
     tenant_id: UUID | str,
     batch_id: UUID | str,
 ) -> dict[str, Any] | None:
-    """Marks batch progress terminal (`completed` or `completed_with_errors`)."""
+    """Marks batch progress terminal (`completed` or `completed_with_errors`) and flushes Redis."""
     key = _redis_key(tenant_id, batch_id)
     async with _get_lock():
-        state = await _read_state(key)
+        state = await _read_state_locked(key)
         if state is None:
             return None
         state["completed_at"] = datetime.now(UTC).isoformat()
         state["status"] = (
             "completed_with_errors" if int(state.get("failed", 0)) > 0 else "completed"
         )
-        await _write_state(key, state)
-        return state
+        await _flush_to_redis(key, state)
+        return _snapshot_copy(state)
 
 
 async def get_batch_progress(
@@ -192,12 +209,13 @@ async def get_batch_progress(
 ) -> dict[str, Any] | None:
     """Reads the latest batch progress snapshot scoped strictly to `(tenant_id, batch_id)`."""
     key = _redis_key(tenant_id, batch_id)
-    state = await _read_state(key)
-    if state is None:
-        return None
-    if str(state.get("tenant_id")) != str(UUID(str(tenant_id))):
-        return None
-    return state
+    async with _get_lock():
+        state = await _read_state_locked(key)
+        if state is None:
+            return None
+        if str(state.get("tenant_id")) != str(UUID(str(tenant_id))):
+            return None
+        return _snapshot_copy(state)
 
 
 async def clear_batch_progress(

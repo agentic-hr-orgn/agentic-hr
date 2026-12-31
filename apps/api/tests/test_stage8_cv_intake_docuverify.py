@@ -48,7 +48,7 @@ from app.services.cv_validator import (
     strip_cnic_and_pii_hygiene,
     validate_and_compute_experience_years,
 )
-from app.services.object_storage import InMemoryObjectStorage
+from app.services.object_storage import reset_in_memory_storage
 from app.services.sheets_sync_service import (
     PURPOSE_RECRUITMENT_PIPELINE,
     PURPOSE_TO_TAB_AND_HEADERS,
@@ -72,6 +72,7 @@ from tests.isolation_harness import (
     create_isolation_token,
 )
 from tests.support.temporal_env import start_time_skipping_env
+from tests.support.tenant_factory import _cleanup_tenant_rows
 
 
 @pytest.fixture(autouse=True)
@@ -128,26 +129,7 @@ async def _create_ephemeral_hr_tenant() -> tuple[uuid.UUID, uuid.UUID, str, str]
 
 
 async def _cleanup_ephemeral_tenant(t_id: uuid.UUID, u_id: uuid.UUID) -> None:
-    conn = await asyncpg.connect(MIGRATION_DB_URL)
-    try:
-        await conn.execute("DELETE FROM public.sheets_sync_queue WHERE tenant_id = $1;", t_id)
-        await conn.execute(
-            "DELETE FROM public.candidate_merge_suggestions WHERE tenant_id = $1;", t_id
-        )
-        await conn.execute("DELETE FROM public.ingestion_failures WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.applications WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.candidates WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.job_postings WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.jobs WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.audit_logs WHERE tenant_id = $1;", t_id)
-        await conn.execute("DELETE FROM public.memberships WHERE tenant_id = $1;", t_id)
-        await conn.execute(
-            "UPDATE public.tenants SET status = 'suspended', is_suspended = true WHERE id = $1;",
-            t_id,
-        )
-        await conn.execute("DELETE FROM public.users WHERE id = $1;", u_id)
-    finally:
-        await conn.close()
+    await _cleanup_tenant_rows(t_id, [u_id])
 
 
 async def _create_job(
@@ -402,7 +384,7 @@ async def test_02_upload_hardening_closed_job_tracking_and_malware(
         assert closed_up.status_code == 409
         assert "JOB_CLOSED" in closed_up.text
     finally:
-        InMemoryObjectStorage.reset_all()
+        reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)
 
 
@@ -562,7 +544,7 @@ async def test_03_all_ten_cv_fixtures_and_real_subprocess_parsing(
             assert all(r.last_error == "NO_SPREADSHEET_REGISTERED" for r in q_rows)
             await clear_batch_progress(tenant_id=t_id, batch_id=batch_id)
     finally:
-        InMemoryObjectStorage.reset_all()
+        reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)
 
 
@@ -686,7 +668,7 @@ async def test_04_failure_queue_lifecycle_and_merge_decisions(
             assert src_cand.is_merged is True
             assert str(src_cand.merged_into_candidate_id) == tgt_cand_id
     finally:
-        InMemoryObjectStorage.reset_all()
+        reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)
 
 
@@ -762,7 +744,7 @@ async def test_05_sse_events_and_temporal_workflow_fault_isolation(
         ]
 
         async with (
-            start_time_skipping_env() as env,
+            await start_time_skipping_env() as env,
             Worker(
                 env.client,
                 task_queue=task_queue,
@@ -790,7 +772,7 @@ async def test_05_sse_events_and_temporal_workflow_fault_isolation(
         assert wf_res["status"] == "completed_with_errors"
         assert sheets_called_with == [14]
     finally:
-        InMemoryObjectStorage.reset_all()
+        reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)
 
 
@@ -811,80 +793,154 @@ async def test_06_cross_tenant_isolation_and_rbac(
 
     job = await _create_job(async_client, ctx.company_a.owner.token)
     job_id = job["id"]
+    job_uuid = uuid.UUID(job_id)
+    tenant_a_uuid = uuid.UUID(ctx.company_a.tenant_id)
+    batch_id: str | None = None
 
-    up = await async_client.post(
-        f"/api/v1/jobs/{job_id}/cvs/upload",
-        headers=owner_a_headers,
-        files=[
-            ("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type)),
-            ("files", ("bad.pdf", b"corrupt", "application/pdf")),
-        ],
-    )
-    assert up.status_code == 202
-    batch_id = up.json()["batch_id"]
-    failure_id = up.json()["items"][1]["failure_id"]
-
-    # RBAC: employee gets 403 everywhere; manager read-only (200 on GET, 403 on mutations)
-    assert (
-        await async_client.post(
+    try:
+        up = await async_client.post(
             f"/api/v1/jobs/{job_id}/cvs/upload",
-            headers=emp_a_headers,
-            files=[("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type))],
+            headers=owner_a_headers,
+            files=[
+                ("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type)),
+                ("files", ("bad.pdf", b"corrupt", "application/pdf")),
+            ],
         )
-    ).status_code == 403
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=emp_a_headers)
-    ).status_code == 403
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=mgr_a_headers)
-    ).status_code == 200
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/ingestion-failures", headers=mgr_a_headers)
-    ).status_code == 200
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/merge-suggestions", headers=mgr_a_headers)
-    ).status_code == 200
-    assert (
-        await async_client.post(
-            f"/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/discard",
-            headers=mgr_a_headers,
-        )
-    ).status_code == 403
+        assert up.status_code == 202
+        batch_id = up.json()["batch_id"]
+        failure_id = up.json()["items"][1]["failure_id"]
 
-    # Cross-tenant Company B gets 404 across every endpoint
-    assert (
-        await async_client.post(
-            f"/api/v1/jobs/{job_id}/cvs/upload",
-            headers=owner_b_headers,
-            files=[("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type))],
-        )
-    ).status_code == 404
-    assert (
-        await async_client.get(
-            f"/api/v1/jobs/{job_id}/cv-batches/{batch_id}", headers=owner_b_headers
-        )
-    ).status_code == 404
-    assert (
-        await async_client.get(
-            f"/api/v1/jobs/{job_id}/cv-batches/{batch_id}/events", headers=owner_b_headers
-        )
-    ).status_code == 404
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=owner_b_headers)
-    ).status_code == 404
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/ingestion-failures", headers=owner_b_headers)
-    ).status_code == 404
-    assert (
-        await async_client.post(
-            f"/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/discard",
-            headers=owner_b_headers,
-        )
-    ).status_code == 404
-    assert (
-        await async_client.get(f"/api/v1/jobs/{job_id}/merge-suggestions", headers=owner_b_headers)
-    ).status_code == 404
-    InMemoryObjectStorage.reset_all()
+        # RBAC: employee gets 403 everywhere; manager read-only (200 on GET, 403 on mutations)
+        assert (
+            await async_client.post(
+                f"/api/v1/jobs/{job_id}/cvs/upload",
+                headers=emp_a_headers,
+                files=[("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type))],
+            )
+        ).status_code == 403
+        assert (
+            await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=emp_a_headers)
+        ).status_code == 403
+        assert (
+            await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=mgr_a_headers)
+        ).status_code == 200
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/ingestion-failures", headers=mgr_a_headers
+            )
+        ).status_code == 200
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/merge-suggestions", headers=mgr_a_headers
+            )
+        ).status_code == 200
+        assert (
+            await async_client.post(
+                f"/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/discard",
+                headers=mgr_a_headers,
+            )
+        ).status_code == 403
+
+        # Cross-tenant Company B gets 404 across every endpoint
+        assert (
+            await async_client.post(
+                f"/api/v1/jobs/{job_id}/cvs/upload",
+                headers=owner_b_headers,
+                files=[("files", (fx_clean.filename, fx_clean.content, fx_clean.mime_type))],
+            )
+        ).status_code == 404
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/cv-batches/{batch_id}", headers=owner_b_headers
+            )
+        ).status_code == 404
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/cv-batches/{batch_id}/events", headers=owner_b_headers
+            )
+        ).status_code == 404
+        assert (
+            await async_client.get(f"/api/v1/jobs/{job_id}/applications", headers=owner_b_headers)
+        ).status_code == 404
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/ingestion-failures", headers=owner_b_headers
+            )
+        ).status_code == 404
+        assert (
+            await async_client.post(
+                f"/api/v1/jobs/{job_id}/ingestion-failures/{failure_id}/discard",
+                headers=owner_b_headers,
+            )
+        ).status_code == 404
+        assert (
+            await async_client.get(
+                f"/api/v1/jobs/{job_id}/merge-suggestions", headers=owner_b_headers
+            )
+        ).status_code == 404
+    finally:
+        if batch_id is not None:
+            await clear_batch_progress(tenant_id=tenant_a_uuid, batch_id=batch_id)
+        reset_in_memory_storage()
+        conn = await asyncpg.connect(MIGRATION_DB_URL)
+        try:
+            cand_ids = [
+                row["candidate_id"]
+                for row in await conn.fetch(
+                    "SELECT candidate_id FROM public.applications "
+                    "WHERE tenant_id = $1 AND job_id = $2;",
+                    tenant_a_uuid,
+                    job_uuid,
+                )
+            ]
+            app_ids = [
+                str(row["id"])
+                for row in await conn.fetch(
+                    "SELECT id FROM public.applications WHERE tenant_id = $1 AND job_id = $2;",
+                    tenant_a_uuid,
+                    job_uuid,
+                )
+            ]
+            if app_ids:
+                await conn.execute(
+                    "DELETE FROM public.sheets_sync_queue "
+                    "WHERE tenant_id = $1 AND entity_type = 'application' "
+                    "AND entity_id = ANY($2::text[]);",
+                    tenant_a_uuid,
+                    app_ids,
+                )
+            if cand_ids:
+                await conn.execute(
+                    "DELETE FROM public.candidate_merge_suggestions "
+                    "WHERE tenant_id = $1 AND ("
+                    "source_candidate_id = ANY($2::uuid[]) OR "
+                    "target_candidate_id = ANY($2::uuid[]));",
+                    tenant_a_uuid,
+                    cand_ids,
+                )
+            await conn.execute(
+                "DELETE FROM public.ingestion_failures WHERE tenant_id = $1 AND job_id = $2;",
+                tenant_a_uuid,
+                job_uuid,
+            )
+            await conn.execute(
+                "DELETE FROM public.applications WHERE tenant_id = $1 AND job_id = $2;",
+                tenant_a_uuid,
+                job_uuid,
+            )
+            if cand_ids:
+                await conn.execute(
+                    "DELETE FROM public.candidates WHERE tenant_id = $1 AND id = ANY($2::uuid[]);",
+                    tenant_a_uuid,
+                    cand_ids,
+                )
+            await conn.execute(
+                "DELETE FROM public.jobs WHERE tenant_id = $1 AND id = $2;",
+                tenant_a_uuid,
+                job_uuid,
+            )
+        finally:
+            await conn.close()
 
 
 @pytest.mark.asyncio
@@ -959,5 +1015,5 @@ async def test_07_load_benchmark_500_synthetic_cvs(
     finally:
         if batch_id is not None:
             await clear_batch_progress(tenant_id=t_id, batch_id=batch_id)
-        InMemoryObjectStorage.reset_all()
+        reset_in_memory_storage()
         await _cleanup_ephemeral_tenant(t_id, u_id)

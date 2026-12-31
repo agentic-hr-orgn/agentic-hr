@@ -2,7 +2,7 @@
 Deterministic Synthetic CV Fixture Builder for Stage 8 Prompt 8.3 (ADR 019).
 
 Strictly uses RFC 2606 `.example` domains (`@acme-hiring.example`, `@globex-hiring.example`).
-Zero real PII, zero `@gmail.com`, zero personal identifiers.
+Zero real PII, zero consumer email domains, zero personal identifiers.
 
 Produces all 10 required fixtures:
 1. `01_clean.pdf` — Clean single-column PDF with overlapping roles (`4.0` merged years)

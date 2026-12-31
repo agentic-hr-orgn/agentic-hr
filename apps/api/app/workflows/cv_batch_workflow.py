@@ -106,6 +106,7 @@ class CVBatchIngestionWorkflow:
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         sheets_rows: list[dict[str, Any]] = []
+        candidate_ids: list[str] = []
         processed = 0
         failed = 0
         for result in results:
@@ -122,6 +123,9 @@ class CVBatchIngestionWorkflow:
                 raw_sheet_row = result.get("sheets_row")
                 if isinstance(raw_sheet_row, dict):
                     sheets_rows.append(raw_sheet_row)
+                raw_cand_id = result.get("candidate_id")
+                if raw_cand_id:
+                    candidate_ids.append(str(raw_cand_id))
             else:
                 failed += 1
 
@@ -132,6 +136,7 @@ class CVBatchIngestionWorkflow:
                 batch_id=payload.batch_id,
                 rows=sheets_rows,
                 chunk_size=50,
+                candidate_ids=candidate_ids,
             ),
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=CV_SHEETS_SYNC_RETRY_POLICY,

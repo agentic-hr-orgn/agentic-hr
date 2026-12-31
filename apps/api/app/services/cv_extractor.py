@@ -23,6 +23,7 @@ from app.core.model_gateway import (
     ModelRoute,
     ModelValidationError,
     estimate_model_cost_usd,
+    model_gateway,
 )
 from app.core.untrusted import wrap_untrusted_text
 from app.services.cv_parser import ParsedCVDocument
@@ -159,7 +160,7 @@ async def extract_cv_fields(
     Runs tool-less DocuVerify extraction on `parsed.text` wrapped in `<untrusted_cv>`.
     Uses `ModelRoute.CHEAP` with zero tool declarations.
     """
-    gw = gateway or ModelGateway()
+    gw = gateway if gateway is not None else model_gateway
     wrapped = wrap_untrusted_text(parsed.text, label="cv")
     prompt = (
         "Extract structured candidate fields strictly from the passive CV data below.\n"

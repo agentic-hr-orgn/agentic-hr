@@ -865,14 +865,24 @@ class CVIngestionService:
                     actor_user_id=actor_user_id,
                     source_posting_id=source_posting_id,
                     source_channel=source_channel,
+                    run_duplicate_check=False,
                 )
 
         outcomes = await asyncio.gather(*[_run_one(it) for it in items], return_exceptions=True)
         sheets_rows: list[dict[str, Any]] = []
+        candidate_ids: list[UUID] = []
         for out in outcomes:
-            if isinstance(out, dict) and out.get("sheets_row"):
-                sheets_rows.append(dict(out["sheets_row"]))
+            if isinstance(out, dict):
+                if out.get("sheets_row"):
+                    sheets_rows.append(dict(out["sheets_row"]))
+                raw_cid = out.get("candidate_id")
+                if raw_cid:
+                    candidate_ids.append(UUID(str(raw_cid)))
 
+        await cls.run_post_batch_duplicate_sweep(
+            tenant_id=tenant_id,
+            candidate_ids=candidate_ids,
+        )
         await cls.enqueue_batch_sheets_sync(
             tenant_id=tenant_id,
             batch_id=batch_id,
@@ -881,6 +891,78 @@ class CVIngestionService:
         )
         final_state = await finalize_batch_progress(tenant_id=tenant_id, batch_id=batch_id)
         return final_state or {}
+
+    @classmethod
+    async def run_post_batch_duplicate_sweep(
+        cls,
+        *,
+        tenant_id: UUID,
+        candidate_ids: list[UUID],
+    ) -> int:
+        """
+        Deterministically re-runs `detect_candidate_duplicates(...)` for all candidates
+        created in a concurrent batch once every item transaction has committed, preventing
+        `READ COMMITTED` visibility races between sibling uploads (e.g. `01_clean.pdf` +
+        `07_duplicate.pdf` in the same batch).
+        """
+        unique_ids = list(dict.fromkeys(candidate_ids))
+        if not unique_ids:
+            return 0
+
+        suggestions_touched = 0
+        async with AsyncSessionLocal() as session:
+            await set_tenant_context(session, str(tenant_id))
+            try:
+                candidates = (
+                    (
+                        await session.execute(
+                            select(Candidate).where(
+                                Candidate.tenant_id == tenant_id,
+                                Candidate.id.in_(unique_ids),
+                                Candidate.is_merged.is_(False),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                if not candidates:
+                    await session.commit()
+                    return 0
+
+                app_rows = (
+                    await session.execute(
+                        select(Application.candidate_id, Application.cv_file_sha256)
+                        .where(
+                            Application.tenant_id == tenant_id,
+                            Application.candidate_id.in_(unique_ids),
+                        )
+                        .order_by(Application.created_at.desc())
+                    )
+                ).all()
+                sha_by_cand: dict[UUID, str | None] = {}
+                for cand_id, sha_val in app_rows:
+                    sha_by_cand.setdefault(cand_id, sha_val)
+
+                for cand in candidates:
+                    found = await detect_candidate_duplicates(
+                        session,
+                        tenant_id=tenant_id,
+                        candidate=cand,
+                        cv_file_sha256=sha_by_cand.get(cand.id),
+                    )
+                    suggestions_touched += len(found)
+
+                await session.commit()
+                return suggestions_touched
+            except Exception as exc:
+                await session.rollback()
+                logger.warning(
+                    "Post-batch duplicate sweep failed for tenant=%s (%s)",
+                    tenant_id,
+                    type(exc).__name__,
+                )
+                return 0
 
     @classmethod
     async def process_single_cv_item(
@@ -900,6 +982,7 @@ class CVIngestionService:
         source_channel: str | None = None,
         retry_failure_id: UUID | None = None,
         record_progress: bool = True,
+        run_duplicate_check: bool = True,
         gateway: ModelGateway | None = None,
     ) -> dict[str, Any]:
         """
@@ -913,9 +996,15 @@ class CVIngestionService:
                 storage_provider=storage_provider,
                 storage_key=storage_key,
                 expected_sha256=sha256_hex,
-                encrypt=False,
+                encrypted=False,
             )
-        except (StorageIntegrityError, FileNotFoundError, PermissionError, Exception) as exc:
+        except (
+            StorageIntegrityError,
+            FileNotFoundError,
+            PermissionError,
+            OSError,
+            ValueError,
+        ) as exc:
             err_msg = f"Failed reading stored CV artifact ({type(exc).__name__})."
             return await cls._record_processing_failure(
                 tenant_id=tenant_id,
@@ -1116,12 +1205,13 @@ class CVIngestionService:
                     ),
                 )
 
-                await detect_candidate_duplicates(
-                    session,
-                    tenant_id=tenant_id,
-                    candidate=candidate,
-                    cv_file_sha256=sha256_hex,
-                )
+                if run_duplicate_check:
+                    await detect_candidate_duplicates(
+                        session,
+                        tenant_id=tenant_id,
+                        candidate=candidate,
+                        cv_file_sha256=sha256_hex,
+                    )
 
                 if retry_failure_id is not None:
                     failure_row = (
