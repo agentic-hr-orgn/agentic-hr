@@ -1234,3 +1234,292 @@ async def test_06_rbac_cross_tenant_forced_rls_suspended_tenant_and_prod_sandbox
     finally:
         await _cleanup_tenant_rows(tenant_a["tenant_id"], tenant_a["user_ids"])
         await _cleanup_tenant_rows(tenant_b["tenant_id"], tenant_b["user_ids"])
+
+
+@pytest.mark.asyncio
+async def test_07_sandbox_sentinel_anti_spoof_stream_cap_cancellation_and_post_submit_guards(
+    async_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import json
+
+    from fastapi import HTTPException
+
+    from app.schemas.recruitment import PublicCodeTestRunRequest
+    from app.services.code_sandbox_runner import _strict_json_equal
+    from app.services.code_task_bank import CodeTestCase
+
+    # 1. Strict type-aware JSON equality (True != 1, False != 0)
+    assert _strict_json_equal(True, True) is True
+    assert _strict_json_equal(False, False) is True
+    assert _strict_json_equal(1, True) is False
+    assert _strict_json_equal(True, 1) is False
+    assert _strict_json_equal(0, False) is False
+    assert _strict_json_equal([1, False], [True, 0]) is False
+    assert _strict_json_equal({"ok": 1}, {"ok": True}) is False
+
+    # 2. DockerGVisorSandboxRunner anti-spoof, no expected_output, stream cap & cancellation cleanup
+    spec = get_task_spec("str_balanced_brackets")
+    bool_case = CodeTestCase(
+        case_id="vis_bool",
+        input_args=["({[]})"],
+        expected_output=True,
+        description="Boolean equality guard",
+        is_hidden=False,
+    )
+
+    captured_stdin: list[dict[str, Any]] = []
+    removed_containers: list[str] = []
+    scenario_mode: dict[str, Any] = {"mode": "spoof"}
+
+    class _FakeStdin:
+        def __init__(self) -> None:
+            self._buf = bytearray()
+
+        def write(self, data: bytes) -> None:
+            self._buf.extend(data)
+
+        async def drain(self) -> None:
+            return None
+
+        def close(self) -> None:
+            captured_stdin.append(json.loads(self._buf.decode("utf-8")))
+
+    class _FakeProc:
+        def __init__(self, *, is_rm: bool = False) -> None:
+            self.stdin = _FakeStdin()
+            self.returncode: int | None = 0
+            self.stdout = asyncio.StreamReader()
+            self.stderr = asyncio.StreamReader()
+            self._killed = False
+            self._is_rm = is_rm
+
+        async def wait(self) -> int:
+            if self._is_rm:
+                self.returncode = 0
+                return 0
+            mode = scenario_mode["mode"]
+            if mode == "cancel":
+                self.returncode = None
+                raise asyncio.CancelledError()
+            sentinel = captured_stdin[-1]["sentinel"]
+            if mode == "spoof":
+                self.stdout.feed_data(b'{"ok": true}\n')
+            elif mode == "bool_coerce":
+                self.stdout.feed_data(f"{sentinel}{json.dumps({'actual': 1})}\n".encode())
+            elif mode == "exact_pass":
+                self.stdout.feed_data(f"{sentinel}{json.dumps({'actual': True})}\n".encode())
+            elif mode == "oversized":
+                noisy = ("x" * 10000) + "\n"
+                self.stdout.feed_data(f"{noisy}{sentinel}{json.dumps({'actual': True})}\n".encode())
+            self.stdout.feed_eof()
+            self.stderr.feed_eof()
+            self.returncode = 0
+            return 0
+
+        def kill(self) -> None:
+            self._killed = True
+            self.returncode = -9
+
+    async def _fake_create_subprocess_exec(*cmd: str, **kwargs: Any) -> _FakeProc:
+        _ = kwargs
+        if len(cmd) >= 4 and cmd[0] == "docker" and cmd[1] == "rm" and cmd[2] == "-f":
+            removed_containers.append(cmd[3])
+            p = _FakeProc(is_rm=True)
+            p.stdout.feed_eof()
+            p.stderr.feed_eof()
+            return p
+        return _FakeProc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
+    docker_runner = DockerGVisorSandboxRunner()
+
+    # Spoofed {"ok": true} without sentinel -> runtime_error; expected_output NEVER transmitted
+    scenario_mode["mode"] = "spoof"
+    spoof_res = await docker_runner.run_cases(
+        task_spec=spec,
+        language="python",
+        code="def is_balanced_brackets(expr): print('{\"ok\": true}')",
+        test_cases=[bool_case],
+    )
+    assert spoof_res.case_results[0].passed is False
+    assert spoof_res.case_results[0].status == "runtime_error"
+    assert "expected_output" not in captured_stdin[-1]
+    assert str(captured_stdin[-1]["sentinel"]).startswith("__AHR_RES_")
+
+    # Sentinel returns int 1 when expected is bool True -> wrong_answer (True != 1)
+    scenario_mode["mode"] = "bool_coerce"
+    coerce_res = await docker_runner.run_cases(
+        task_spec=spec,
+        language="python",
+        code="def is_balanced_brackets(expr): return 1",
+        test_cases=[bool_case],
+    )
+    assert coerce_res.case_results[0].passed is False
+    assert coerce_res.case_results[0].status == "wrong_answer"
+
+    # Exact bool True -> passed
+    scenario_mode["mode"] = "exact_pass"
+    pass_res = await docker_runner.run_cases(
+        task_spec=spec,
+        language="python",
+        code="def is_balanced_brackets(expr): return True",
+        test_cases=[bool_case],
+    )
+    assert pass_res.case_results[0].passed is True
+    assert pass_res.case_results[0].status == "passed"
+
+    # Oversized stream -> truncated cleanly inside bounded reader
+    scenario_mode["mode"] = "oversized"
+    cap_res = await docker_runner.run_cases(
+        task_spec=spec,
+        language="python",
+        code="def is_balanced_brackets(expr): return True",
+        test_cases=[bool_case],
+        max_output_bytes=2048,
+    )
+    assert cap_res.output_truncated is True
+    assert len(cap_res.case_results[0].stdout.encode("utf-8")) <= 2048
+
+    # Cancellation during execution -> force-removes container in finally
+    scenario_mode["mode"] = "cancel"
+    with pytest.raises(asyncio.CancelledError):
+        await docker_runner.run_cases(
+            task_spec=spec,
+            language="python",
+            code="def is_balanced_brackets(expr): return True",
+            test_cases=[bool_case],
+        )
+    assert len(removed_containers) == 1
+    assert removed_containers[0].startswith("ahr-sbx-")
+
+    # 3. Post-submit telemetry immutability, run_visible_tests Phase 3 race guard & WITHDRAWN retry 409
+    tenant = await _create_ephemeral_tenant_with_roles()
+    try:
+        owner_headers = tenant["users"]["owner"]["headers"]
+
+        # Scored app: telemetry returns recorded=False without mutating counts
+        app_scored = await _seed_application(
+            tenant_id=tenant["tenant_id"],
+            owner_id=tenant["users"]["owner"]["user_id"],
+        )
+        inv_s = await async_client.post(
+            f"/api/v1/applications/{app_scored['application_id']}/code-test/invite",
+            headers=owner_headers,
+            json={"task_key": "arr_two_sum_indices", "task_variant": "v1", "send_email": False},
+        )
+        start_s = await async_client.post(
+            f"/api/v1/portal/code-test/invite/{_extract_invite_token(inv_s.json()['portal_url'])}/start"
+        )
+        s_session = start_s.json()["session_token"]
+        s_headers = {"X-Portal-Session": s_session}
+
+        assert (
+            await async_client.post(
+                "/api/v1/portal/code-test/session/telemetry",
+                headers=s_headers,
+                json={"event_type": "tab_switch"},
+            )
+        ).json()["recorded"] is True
+
+        sub_s = await async_client.post(
+            "/api/v1/portal/code-test/session/submit",
+            headers=s_headers,
+            json={"language": "python", "code": _PY_FAST_TWO_SUM},
+        )
+        assert sub_s.status_code == 200
+
+        post_tel = await async_client.post(
+            "/api/v1/portal/code-test/session/telemetry",
+            headers=s_headers,
+            json={"event_type": "paste", "char_count": 99},
+        )
+        assert post_tel.status_code == 200
+        assert post_tel.json()["recorded"] is False
+        assert post_tel.json()["tab_switch_count"] == 1
+        assert post_tel.json()["paste_count"] == 0
+
+        # run_visible_tests Phase 3 race guard: status becomes scored mid-sandbox-run -> 409
+        app_race = await _seed_application(
+            tenant_id=tenant["tenant_id"],
+            owner_id=tenant["users"]["owner"]["user_id"],
+        )
+        inv_r = await async_client.post(
+            f"/api/v1/applications/{app_race['application_id']}/code-test/invite",
+            headers=owner_headers,
+            json={"task_key": "arr_two_sum_indices", "task_variant": "v1", "send_email": False},
+        )
+        start_r = await async_client.post(
+            f"/api/v1/portal/code-test/invite/{_extract_invite_token(inv_r.json()['portal_url'])}/start"
+        )
+        r_session = start_r.json()["session_token"]
+
+        class _RacingRunner:
+            provider = "fake"
+
+            async def run_cases(self, **kwargs: Any) -> Any:
+                async with AsyncSessionLocal() as side_db:
+                    await set_tenant_context(side_db, str(tenant["tenant_id"]))
+                    ct_side = (
+                        await side_db.execute(
+                            select(CodeTest).where(
+                                CodeTest.application_id == app_race["application_id"]
+                            )
+                        )
+                    ).scalar_one()
+                    ct_side.status = "scored"
+                    ct_side.visible_results = [{"case_id": "locked", "passed": True}]
+                    await side_db.commit()
+                return await FakeCodeSandboxRunner().run_cases(**kwargs)
+
+        async with AsyncSessionLocal() as db:
+            with pytest.raises(HTTPException) as exc_info:
+                await CodeTestService.run_visible_tests(
+                    db,
+                    session_token=r_session,
+                    payload=PublicCodeTestRunRequest(language="python", code=_PY_FAST_TWO_SUM),
+                    sandbox_runner=_RacingRunner(),
+                )
+            assert exc_info.value.status_code == 409
+            assert "CODE_TEST_ALREADY_SUBMITTED" in str(exc_info.value.detail)
+
+        async with AsyncSessionLocal() as db:
+            await set_tenant_context(db, str(tenant["tenant_id"]))
+            ct_check = (
+                await db.execute(
+                    select(CodeTest).where(CodeTest.application_id == app_race["application_id"])
+                )
+            ).scalar_one()
+            assert ct_check.visible_results == [{"case_id": "locked", "passed": True}]
+            assert int(ct_check.advisory_telemetry.get("visible_run_count") or 0) == 0
+
+        # HR retry_code_test on WITHDRAWN application -> 409 APPLICATION_NOT_RETRYABLE
+        app_wd = await _seed_application(
+            tenant_id=tenant["tenant_id"],
+            owner_id=tenant["users"]["owner"]["user_id"],
+        )
+        inv_w = await async_client.post(
+            f"/api/v1/applications/{app_wd['application_id']}/code-test/invite",
+            headers=owner_headers,
+            json={"task_key": "arr_two_sum_indices", "task_variant": "v1", "send_email": False},
+        )
+        start_w = await async_client.post(
+            f"/api/v1/portal/code-test/invite/{_extract_invite_token(inv_w.json()['portal_url'])}/start"
+        )
+        wd_resp = await async_client.post(
+            "/api/v1/portal/code-test/session/withdraw",
+            headers={"X-Portal-Session": start_w.json()["session_token"]},
+            json={"reason": "Withdrew before submitting"},
+        )
+        assert wd_resp.status_code == 200
+
+        retry_wd = await async_client.post(
+            f"/api/v1/applications/{app_wd['application_id']}/code-test/retry",
+            headers=owner_headers,
+            json={"reset_session": True},
+        )
+        assert retry_wd.status_code == 409
+        assert "APPLICATION_NOT_RETRYABLE" in retry_wd.text
+    finally:
+        await _cleanup_tenant_rows(tenant["tenant_id"], tenant["user_ids"])

@@ -625,7 +625,17 @@ class CodeTestService:
     ) -> CodeTestDetailResponse:
         tenant_id = UUID(str(current_user.tenant_id))
         actor_id = UUID(str(current_user.user_id))
-        await _load_app_bundle_or_404(db, tenant_id=tenant_id, application_id=application_id)
+        application, _, _ = await _load_app_bundle_or_404(
+            db, tenant_id=tenant_id, application_id=application_id
+        )
+        if application.status != ApplicationStatus.CODE_TEST_INVITED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"APPLICATION_NOT_RETRYABLE: Cannot retry code test while application "
+                    f"is in status '{application.status}'."
+                ),
+            )
 
         code_test = await _load_latest_code_test(
             db, tenant_id=tenant_id, application_id=application_id, for_update=True
@@ -1013,6 +1023,14 @@ class CodeTestService:
                 .execution_options(populate_existing=True)
             )
         ).scalar_one()
+        if code_test.status not in ("in_progress", "infrastructure_error"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "CODE_TEST_ALREADY_SUBMITTED: Cannot persist visible run after "
+                    f"code test moved to '{code_test.status}'."
+                ),
+            )
         refreshed_telemetry = _normalize_telemetry(code_test.advisory_telemetry)
         if run_result.overall_status != "infrastructure_error":
             refreshed_telemetry["visible_run_count"] = (
@@ -1316,6 +1334,14 @@ class CodeTestService:
             )
 
         telemetry = _normalize_telemetry(code_test.advisory_telemetry)
+        if code_test.status in ("submitted", "scored", "expired"):
+            return PublicCodeTestTelemetryResponse(
+                recorded=False,
+                advisory_only=True,
+                never_penalizes_score=True,
+                tab_switch_count=int(telemetry["tab_switch_count"]),
+                paste_count=int(telemetry["paste_count"]),
+            )
         if payload.event_type == "tab_switch":
             telemetry["tab_switch_count"] = int(telemetry["tab_switch_count"]) + 1
         elif payload.event_type == "paste":

@@ -27,6 +27,7 @@ import importlib
 import json
 import logging
 import re
+import secrets
 import time
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
@@ -726,6 +727,72 @@ class FakeCodeSandboxRunner:
         )
 
 
+def _strict_json_equal(actual: Any, expected: Any) -> bool:
+    """
+    Type-aware JSON equality preventing Python's `True == 1` / `False == 0` coercion.
+    """
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return isinstance(actual, bool) and isinstance(expected, bool) and actual == expected
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            _strict_json_equal(a, e) for a, e in zip(actual, expected, strict=True)
+        )
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        if actual.keys() != expected.keys():
+            return False
+        return all(_strict_json_equal(actual[k], expected[k]) for k in expected)
+    return bool(actual == expected)
+
+
+def _extract_sentinel_actual(raw_stdout: str, sentinel: str) -> tuple[bool, Any, str]:
+    """
+    Locates the final line prefixed with the unguessable per-run `sentinel` and
+    parses `{"actual": ...}`. Returns `(found_valid, actual_value, cleaned_stdout)`.
+    """
+    lines = raw_stdout.splitlines()
+    for idx in range(len(lines) - 1, -1, -1):
+        line = lines[idx]
+        if line.startswith(sentinel):
+            body = line[len(sentinel) :]
+            try:
+                parsed = json.loads(body)
+            except (ValueError, TypeError):
+                return False, None, raw_stdout
+            if not isinstance(parsed, dict) or "actual" not in parsed:
+                return False, None, raw_stdout
+            cleaned_lines = lines[:idx] + lines[idx + 1 :]
+            return True, parsed["actual"], "\n".join(cleaned_lines)
+    return False, None, raw_stdout
+
+
+async def _read_stream_capped(
+    stream: asyncio.StreamReader | None,
+    max_bytes: int,
+) -> tuple[bytes, bool]:
+    """
+    Reads an asyncio stream in bounded chunks up to `max_bytes`, draining and
+    discarding overflow bytes so noisy candidate output cannot exhaust host RAM.
+    """
+    if stream is None:
+        return b"", False
+    limit = max(0, int(max_bytes))
+    buf = bytearray()
+    truncated = False
+    chunk_size = 4096
+    while True:
+        chunk = await stream.read(chunk_size)
+        if not chunk:
+            break
+        remaining = limit - len(buf)
+        if remaining > 0:
+            buf.extend(chunk[:remaining])
+            if len(chunk) > remaining:
+                truncated = True
+        else:
+            truncated = True
+    return bytes(buf), truncated
+
+
 def _build_python_harness() -> str:
     return (
         "import json, sys\n"
@@ -734,7 +801,8 @@ def _build_python_harness() -> str:
         "exec(compile(payload['code'], '<candidate>', 'exec'), ns)\n"
         "fn = ns[payload['function_name']]\n"
         "actual = fn(*payload['input_args'])\n"
-        "print(json.dumps({'ok': actual == payload['expected_output']}))\n"
+        "sys.stdout.write('\\n' + payload['sentinel'] + json.dumps({'actual': actual}) + '\\n')\n"
+        "sys.stdout.flush()\n"
     )
 
 
@@ -744,8 +812,7 @@ def _build_node_harness() -> str:
         "const payload = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
         "const fn = new Function(payload.code + '; return ' + payload.function_name + ';')();\n"
         "const actual = fn(...payload.input_args);\n"
-        "const ok = JSON.stringify(actual) === JSON.stringify(payload.expected_output);\n"
-        "process.stdout.write(JSON.stringify({ ok }));\n"
+        "process.stdout.write('\\n' + payload.sentinel + JSON.stringify({ actual }) + '\\n');\n"
     )
 
 
@@ -853,22 +920,23 @@ class DockerGVisorSandboxRunner:
 
         for tc in test_cases:
             container_name = f"ahr-sbx-{uuid.uuid4().hex[:16]}"
+            sentinel = f"__AHR_RES_{secrets.token_hex(12)}__:"
             cmd = self._build_docker_cmd(
                 container_name=container_name,
                 language=language,
                 memory_limit_mb=eff_memory,
             )
+            # NEVER transmit expected_output into the untrusted container
             stdin_payload = json.dumps(
                 {
                     "code": code,
                     "function_name": task_spec.function_name,
                     "input_args": tc.input_args,
-                    "expected_output": tc.expected_output,
+                    "sentinel": sentinel,
                 }
             ).encode("utf-8")
 
             started = time.monotonic()
-            timed_out = False
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
@@ -886,15 +954,35 @@ class DockerGVisorSandboxRunner:
                     infrastructure_error_detail=f"Docker runtime unavailable ({type(exc).__name__})",
                 )
 
+            timed_out = False
+            raw_out = b""
+            raw_err = b""
+            out_stream_trunc = False
+            err_stream_trunc = False
             try:
-                raw_out, raw_err = await asyncio.wait_for(
-                    proc.communicate(stdin_payload),
+                if proc.stdin is not None:
+                    try:
+                        proc.stdin.write(stdin_payload)
+                        await proc.stdin.drain()
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    finally:
+                        proc.stdin.close()
+
+                (
+                    (raw_out, out_stream_trunc),
+                    (raw_err, err_stream_trunc),
+                    _,
+                ) = await asyncio.wait_for(
+                    asyncio.gather(
+                        _read_stream_capped(proc.stdout, eff_max_output),
+                        _read_stream_capped(proc.stderr, eff_max_output),
+                        proc.wait(),
+                    ),
                     timeout=float(eff_timeout),
                 )
             except TimeoutError:
                 timed_out = True
-                proc.kill()
-                await proc.wait()
                 elapsed_ms = eff_timeout * 1000
                 results.append(
                     SandboxCaseResult(
@@ -905,10 +993,32 @@ class DockerGVisorSandboxRunner:
                         error_message=f"Execution timed out after {elapsed_ms}ms and was killed.",
                     )
                 )
-                continue
             finally:
-                if timed_out:
-                    await self._force_remove_container(container_name)
+                if timed_out or proc.returncode is None:
+                    try:
+                        if proc.returncode is None:
+                            try:
+                                proc.kill()
+                            except ProcessLookupError:
+                                pass
+                            try:
+                                await asyncio.wait_for(proc.wait(), timeout=2.0)
+                            except (Exception, asyncio.CancelledError) as wait_exc:
+                                logger.debug(
+                                    "Docker process wait cleanup failed (%s)",
+                                    type(wait_exc).__name__,
+                                )
+                    finally:
+                        try:
+                            await asyncio.shield(self._force_remove_container(container_name))
+                        except (Exception, asyncio.CancelledError) as rm_exc:
+                            logger.debug(
+                                "Docker container force-remove failed (%s)",
+                                type(rm_exc).__name__,
+                            )
+
+            if timed_out:
+                continue
 
             elapsed_ms = max(1, int((time.monotonic() - started) * 1000))
             out_text, out_trunc = _truncate_utf8(
@@ -917,7 +1027,9 @@ class DockerGVisorSandboxRunner:
             err_text, err_trunc = _truncate_utf8(
                 raw_err.decode("utf-8", errors="replace"), eff_max_output
             )
-            any_truncated = any_truncated or out_trunc or err_trunc
+            any_truncated = (
+                any_truncated or out_stream_trunc or err_stream_trunc or out_trunc or err_trunc
+            )
 
             if proc.returncode == 137:
                 results.append(
@@ -958,10 +1070,8 @@ class DockerGVisorSandboxRunner:
                 )
                 continue
 
-            try:
-                parsed = json.loads(out_text.strip().splitlines()[-1])
-                ok = bool(parsed.get("ok"))
-            except (IndexError, ValueError, TypeError):
+            found_valid, actual, cleaned_out = _extract_sentinel_actual(out_text, sentinel)
+            if not found_valid:
                 results.append(
                     SandboxCaseResult(
                         case_id=tc.case_id,
@@ -970,18 +1080,19 @@ class DockerGVisorSandboxRunner:
                         execution_ms=elapsed_ms,
                         stdout=out_text,
                         stderr=err_text,
-                        error_message="Invalid harness output.",
+                        error_message="Missing or invalid sandbox result sentinel.",
                     )
                 )
                 continue
 
+            ok = _strict_json_equal(actual, tc.expected_output)
             results.append(
                 SandboxCaseResult(
                     case_id=tc.case_id,
                     passed=ok,
                     status="passed" if ok else "wrong_answer",
                     execution_ms=elapsed_ms,
-                    stdout=out_text if not ok else "",
+                    stdout=cleaned_out if not ok else "",
                     stderr=err_text,
                     error_message=None if ok else "Output did not match expected result.",
                 )
@@ -1051,22 +1162,23 @@ class E2BSandboxRunner:
                 allow_internet_access=False,
             )
             for tc in test_cases:
+                sentinel = f"__AHR_RES_{secrets.token_hex(12)}__:"
                 started = time.monotonic()
+                # NEVER embed expected_output inside the untrusted microVM snippet
                 if language == "python":
                     snippet = (
                         f"{code}\n"
-                        f"import json\n"
+                        f"import json, sys\n"
                         f"_res = {task_spec.function_name}(*{json.dumps(tc.input_args)})\n"
-                        f"print(json.dumps({{'ok': _res == {json.dumps(tc.expected_output)}}}))\n"
+                        f"sys.stdout.write('\\n{sentinel}' + json.dumps({{'actual': _res}}) + '\\n')\n"
+                        f"sys.stdout.flush()\n"
                     )
                     execution = sandbox.run_code(snippet, timeout=timeout_seconds)
                 else:
                     snippet = (
                         f"{code}\n"
                         f"const _res = {task_spec.function_name}(...{json.dumps(tc.input_args)});\n"
-                        f"const _ok = JSON.stringify(_res) === "
-                        f"JSON.stringify({json.dumps(tc.expected_output)});\n"
-                        f"console.log(JSON.stringify({{ ok: _ok }}));\n"
+                        f"process.stdout.write('\\n{sentinel}' + JSON.stringify({{ actual: _res }}) + '\\n');\n"
                     )
                     execution = sandbox.run_code(
                         snippet,
@@ -1101,10 +1213,8 @@ class E2BSandboxRunner:
                     )
                     continue
 
-                try:
-                    parsed = json.loads(out_text.strip().splitlines()[-1])
-                    ok = bool(parsed.get("ok"))
-                except (IndexError, ValueError, TypeError):
+                found_valid, actual, cleaned_out = _extract_sentinel_actual(out_text, sentinel)
+                if not found_valid:
                     results.append(
                         SandboxCaseResult(
                             case_id=tc.case_id,
@@ -1113,18 +1223,19 @@ class E2BSandboxRunner:
                             execution_ms=elapsed_ms,
                             stdout=out_text,
                             stderr=err_text,
-                            error_message="Invalid E2B harness output.",
+                            error_message="Missing or invalid sandbox result sentinel.",
                         )
                     )
                     continue
 
+                ok = _strict_json_equal(actual, tc.expected_output)
                 results.append(
                     SandboxCaseResult(
                         case_id=tc.case_id,
                         passed=ok,
                         status="passed" if ok else "wrong_answer",
                         execution_ms=elapsed_ms,
-                        stdout=out_text if not ok else "",
+                        stdout=cleaned_out if not ok else "",
                         stderr=err_text,
                         error_message=None if ok else "Output did not match expected result.",
                     )
