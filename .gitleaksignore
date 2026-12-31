@@ -138,3 +138,10 @@ b5ae384e26c6d265e2a069f24fa985a9f654c6dc:.github/workflows/ci.yml:generic-api-ke
 
 # Dummy Stripe key canary literal for audit-log redaction test
 1e921d65447219a18370b542d83602cfc8eda93d:apps/api/tests/test_audit_logging.py:stripe-access-token:440
+
+# Stage 8 Prompt 8.3 — historical synthetic-test fixture literals (removed in follow-up commit)
+# Synthetic unit-test SECRET_KEY fixture literal; removed in follow-up commit
+8920f5609dd02639b7840e34e0547635d83185f9:apps/api/tests/test_stage8_cv_intake_docuverify.py:generic-api-key:209
+
+# Synthetic 32B test KEK placeholder (base64('0123456789abcdef'*2)); removed in follow-up commit
+8920f5609dd02639b7840e34e0547635d83185f9:apps/api/tests/test_stage8_cv_intake_docuverify.py:generic-api-key:210

@@ -17,6 +17,7 @@ Stage 8 Prompt 8.3 Verification Suite:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import secrets
 import time
@@ -202,8 +203,8 @@ def test_01_production_malware_guard_and_deterministic_validators(
         "CLERK_ISSUER": "https://clerk.example.com",
         "CLERK_JWKS_URL": "https://clerk.example.com/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTY": "https://app.example.com",
-        "SECRET_KEY": "prod-secret-key-at-least-32-bytes-long-verified",
-        "FIELD_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "SECRET_KEY": secrets.token_urlsafe(32),
+        "FIELD_ENCRYPTION_KEY": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
         "FIELD_ENCRYPTION_KEY_ID": "prod-kek-v1",
         "RATE_LIMIT_FAIL_OPEN": False,
         "STORAGE_BACKEND": "s3",
