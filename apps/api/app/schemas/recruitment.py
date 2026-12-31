@@ -563,3 +563,282 @@ class MergeSuggestionDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: MergeDecisionLiteral
+
+
+# -------------------------------------------------------------------------
+# Stage 8 Prompt 8.4: HR Screener Agent, Portal Sessions & Scorecards
+# -------------------------------------------------------------------------
+InterviewStatusLiteral = Literal[
+    "planned",
+    "invited",
+    "in_progress",
+    "completed",
+    "human_requested",
+    "scheduled",
+    "rescheduled",
+    "cancelled",
+    "expired",
+]
+AdvisoryRecommendationLiteral = Literal["strong_yes", "yes", "maybe", "no"]
+
+
+class ScreeningQuestionDTO(BaseModel):
+    """Single rubric-mapped interview screening question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: str = Field(..., pattern=r"^q(?:[1-9]|10)$")
+    criterion_key: str = Field(..., min_length=1, max_length=48)
+    question_text: str = Field(..., min_length=10, max_length=600)
+    intent: str = Field(..., min_length=5, max_length=300)
+    probing_hints: list[str] = Field(default_factory=list, max_length=4)
+
+
+class ScreeningPlanGenerateRequest(BaseModel):
+    """HR request to generate or fetch the AI screener question plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    regenerate: bool = False
+
+
+class ScreeningPlanUpdateRequest(BaseModel):
+    """HR edit/approval request for the 8..10 question screening plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[ScreeningQuestionDTO] = Field(..., min_length=8, max_length=10)
+    approve: bool = True
+
+
+class ScreeningPlanResponse(BaseModel):
+    """HR view of a job application's AI screener question plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    interview_id: UUID
+    application_id: UUID
+    status: InterviewStatusLiteral
+    question_plan: list[ScreeningQuestionDTO]
+    question_plan_approved_by: UUID | None = None
+    updated_at: datetime
+
+
+class ScreeningInviteRequest(BaseModel):
+    """HR request to invite a candidate to the AI-assisted initial screening."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    resend: bool = False
+    send_email: bool = True
+    ttl_hours: StrictInt | None = Field(default=None, ge=1, le=336)
+
+
+class ScreeningInviteResponse(BaseModel):
+    """HR response after minting a single-use 72h screening invitation link."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    interview_id: UUID
+    application_id: UUID
+    application_status: str
+    interview_status: InterviewStatusLiteral
+    portal_url: str
+    expires_at: datetime
+    expires_hours: StrictInt
+    email_dispatched: bool
+    email_skip_reason: str | None = None
+    question_count: StrictInt
+
+
+class ScorecardCriterionResponse(BaseModel):
+    """Per-criterion scorecard breakdown with highlighted verbatim evidence quotes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    criterion_key: str
+    label: str
+    weight: StrictInt
+    score: float
+    weighted_points: float
+    reason: str
+    evidence_quotes: list[str] = Field(default_factory=list)
+
+
+class ScorecardResponse(BaseModel):
+    """HR-only AI screener or human rubric scorecard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    application_id: UUID
+    interview_id: UUID | None = None
+    evaluator_type: Literal["ai_screener", "human"]
+    evaluator_user_id: UUID | None = None
+    criteria_scores: list[ScorecardCriterionResponse] = Field(default_factory=list)
+    overall_score: float
+    advisory_recommendation: AdvisoryRecommendationLiteral
+    advisory_banner: str
+    evidence_verified: bool
+    verification_attempts: StrictInt
+    needs_human_review: bool
+    guardrail_flags: list[str] = Field(default_factory=list)
+    redacted_profile_hash: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class InterviewDetailResponse(BaseModel):
+    """HR-only view of an AI screener interview record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    application_id: UUID
+    interview_type: Literal["ai_screener", "human_panel"]
+    status: InterviewStatusLiteral
+    question_plan: list[dict[str, Any]] = Field(default_factory=list)
+    question_plan_approved_by: UUID | None = None
+    transcript: list[dict[str, Any]] = Field(default_factory=list)
+    current_question_index: StrictInt
+    followups_used_current: StrictInt
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    expires_at: datetime | None = None
+    human_fallback_requested: bool
+    guardrail_events: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApplicationScreeningDetailResponse(BaseModel):
+    """Complete HR-only screening detail response for an application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application_id: UUID
+    application_status: str
+    screener_score: float | None = None
+    interview: InterviewDetailResponse | None = None
+    scorecards: list[ScorecardResponse] = Field(default_factory=list)
+
+
+# Public Zero-Trust Candidate Portal DTOs (strictly ZERO PII / ZERO internal scores)
+class PublicScreeningLandingResponse(BaseModel):
+    """Pre-consent public screening landing payload (zero PII, zero interview questions)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_name: str
+    role_title: str
+    ai_disclosure: str
+    consent_version: str
+    consent_text: str
+    retention_days: StrictInt
+    estimated_minutes: StrictInt
+    question_count: StrictInt
+    expires_at: datetime
+    human_interview_option_available: bool = True
+
+
+class PublicScreeningStartRequest(BaseModel):
+    """Candidate consent acceptance payload to redeem a single-use invite token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    consent_accepted: bool
+    consent_version: str = Field(..., min_length=1, max_length=32)
+
+
+class PublicScreeningMessageItem(BaseModel):
+    """Single candidate-visible transcript message (never includes scores or guardrail flags)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["assistant", "candidate"]
+    content: str
+    message_type: str | None = None
+    timestamp: str | None = None
+
+
+class PublicScreeningQuestionView(BaseModel):
+    """Candidate-visible active screening question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: str
+    index: StrictInt
+    total: StrictInt
+    question_text: str
+
+
+class PublicScreeningSessionResponse(BaseModel):
+    """Candidate-visible active/resumed screening session snapshot (zero scores/rubrics)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_token: str | None = None
+    status: InterviewStatusLiteral
+    role_title: str
+    company_name: str
+    current_question: PublicScreeningQuestionView | None = None
+    current_question_index: StrictInt
+    total_questions: StrictInt
+    followups_used_current: StrictInt
+    max_followups_per_question: StrictInt
+    remaining_seconds: StrictInt
+    messages: list[PublicScreeningMessageItem] = Field(default_factory=list)
+    checkpoint_id: str | None = None
+    completed: bool = False
+    completion_message: str | None = None
+
+
+class PublicScreeningAnswerRequest(BaseModel):
+    """Candidate answer submission payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer_text: str = Field(..., min_length=1, max_length=4000)
+
+
+class PublicScreeningAnswerResponse(BaseModel):
+    """Candidate-visible response after submitting a screening answer (zero scores)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: InterviewStatusLiteral
+    assistant_reply: str
+    current_question: PublicScreeningQuestionView | None = None
+    current_question_index: StrictInt
+    total_questions: StrictInt
+    followups_used_current: StrictInt
+    max_followups_per_question: StrictInt
+    remaining_seconds: StrictInt
+    checkpoint_id: str | None = None
+    completed: bool = False
+    completion_message: str | None = None
+
+
+class PublicRequestHumanRequest(BaseModel):
+    """Optional candidate note when requesting a human interviewer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=500)
+
+
+class PublicWithdrawRequest(BaseModel):
+    """Optional candidate reason when withdrawing from screening."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class PublicPortalActionResponse(BaseModel):
+    """Confirmation returned for human-fallback request or candidate withdrawal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    message: str

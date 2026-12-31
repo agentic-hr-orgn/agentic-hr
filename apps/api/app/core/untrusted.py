@@ -18,9 +18,12 @@ import re
 UNTRUSTED_LABELS: frozenset[str] = frozenset(
     {
         "cv",
+        "job",
         "policy",
         "email",
         "interview_answer",
+        "candidate_answer",
+        "interview_transcript",
         "user_document",
         "document",
     }

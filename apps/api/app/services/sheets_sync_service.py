@@ -736,10 +736,11 @@ class SheetsSyncService:
             if not entity_ids:
                 continue
 
-            existing_ids = set(
-                (
+            existing_rows_by_id = {
+                row.entity_id: row
+                for row in (
                     await session.execute(
-                        select(SheetsSyncQueue.entity_id).where(
+                        select(SheetsSyncQueue).where(
                             SheetsSyncQueue.tenant_id == t_id,
                             SheetsSyncQueue.entity_type == "application",
                             SheetsSyncQueue.purpose == PURPOSE_RECRUITMENT_PIPELINE,
@@ -750,12 +751,13 @@ class SheetsSyncService:
                 )
                 .scalars()
                 .all()
-            )
+            }
 
+            now_utc = datetime.now(UTC)
             seen_in_chunk: set[str] = set()
             for raw_row in chunk:
                 app_id = str(raw_row.get("application_id") or "").strip()
-                if not app_id or app_id in existing_ids or app_id in seen_in_chunk:
+                if not app_id or app_id in seen_in_chunk:
                     continue
                 seen_in_chunk.add(app_id)
 
@@ -767,6 +769,11 @@ class SheetsSyncService:
                     "status": str(raw_row.get("status") or "NEW"),
                     "quick_match_score": raw_row.get("quick_match_score"),
                 }
+                existing_row = existing_rows_by_id.get(app_id)
+                if existing_row is not None:
+                    existing_row.payload = safe_payload
+                    existing_row.updated_at = now_utc
+                    continue
                 item = SheetsSyncQueue(
                     tenant_id=t_id,
                     credential_id=None,

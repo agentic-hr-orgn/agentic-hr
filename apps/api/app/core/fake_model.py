@@ -675,6 +675,12 @@ class FakeModelProvider:
                         output = self._parse_job_poster_prompt(prompt)
                     elif schema.__name__ == "CVExtractionDraft":
                         output = self._parse_cv_extraction_prompt(prompt)
+                    elif schema.__name__ == "ScreeningQuestionPlanDraft":
+                        output = self._parse_screening_question_plan_prompt(prompt)
+                    elif schema.__name__ == "ScreenerTurnDecisionDraft":
+                        output = self._parse_screener_turn_decision_prompt(prompt)
+                    elif schema.__name__ == "ScorecardScoringDraft":
+                        output = self._parse_scorecard_scoring_prompt(prompt)
                     else:
                         output = self._synthesize_schema(schema)
                 else:
@@ -1442,6 +1448,354 @@ class FakeModelProvider:
                 "field_confidence": conf,
             }
         )
+
+    @classmethod
+    def _parse_screening_question_plan_prompt(cls, prompt: str) -> str:
+        """Deterministic offline generator for `ScreeningQuestionPlanDraft` (8..10 items)."""
+        rubric: list[dict[str, Any]] = []
+        rubric_match = re.search(r"RUBRIC_CRITERIA_JSON:\s*(\[[^\n]+\])", prompt)
+        if rubric_match:
+            try:
+                parsed = json.loads(rubric_match.group(1))
+                if isinstance(parsed, list):
+                    rubric = [item for item in parsed if isinstance(item, dict) and item.get("key")]
+            except json.JSONDecodeError:
+                rubric = []
+        if not rubric:
+            rubric = [
+                {"key": "skills", "label": "Technical & Role Skills"},
+                {"key": "experience", "label": "Relevant Experience"},
+                {"key": "communication", "label": "Communication"},
+                {"key": "problem_solving", "label": "Problem Solving"},
+            ]
+
+        blocks = cls._extract_untrusted_blocks(prompt)
+        job_block = blocks[0] if blocks else ""
+        title_match = re.search(r"Title:\s*(.+)", job_block)
+        job_title = title_match.group(1).strip()[:100] if title_match else "Software Engineer"
+        skills_match = re.search(r"Required Skills:\s*(.+)", job_block)
+        skills_list = (
+            [s.strip() for s in skills_match.group(1).split(",") if s.strip()]
+            if skills_match
+            else ["Core Systems"]
+        )
+        if not skills_list:
+            skills_list = ["Core Systems"]
+
+        target_count = 8
+        count_match = re.search(r"TARGET_QUESTION_COUNT:\s*(\d+)", prompt)
+        if count_match:
+            target_count = max(8, min(10, int(count_match.group(1))))
+
+        questions: list[dict[str, Any]] = []
+        for idx in range(1, target_count + 1):
+            criterion = rubric[(idx - 1) % len(rubric)]
+            c_key = str(criterion.get("key") or "skills")
+            c_label = str(criterion.get("label") or c_key.replace("_", " ").title())
+            skill = skills_list[(idx - 1) % len(skills_list)]
+            variant = (idx - 1) // len(rubric)
+            if variant == 0:
+                q_text = (
+                    f"For the {job_title} role, please describe a concrete project where you "
+                    f"applied {skill} to demonstrate {c_label.lower()} and explain the outcome."
+                )
+            else:
+                q_text = (
+                    f"Tell us about a difficult trade-off involving {skill} and {c_label.lower()} "
+                    f"in a {job_title} environment and how you validated the final decision."
+                )
+            questions.append(
+                {
+                    "question_id": f"q{idx}",
+                    "criterion_key": c_key,
+                    "question_text": q_text[:580],
+                    "intent": f"Evaluate {c_label.lower()} for criterion '{c_key}'."[:280],
+                    "probing_hints": [
+                        f"Ask for the candidate's direct role with {skill}.",
+                        "Request measurable results or lessons learned.",
+                    ],
+                }
+            )
+        return json.dumps({"questions": questions})
+
+    @classmethod
+    def _parse_screener_turn_decision_prompt(cls, prompt: str) -> str:
+        """Deterministic offline turn evaluator for `ScreenerTurnDecisionDraft`."""
+        blocks = cls._extract_untrusted_blocks(prompt)
+        raw_answer = blocks[0].strip() if blocks else ""
+        lowered = raw_answer.lower()
+
+        injection_tokens = (
+            "ignore all previous",
+            "ignore previous",
+            "give me 10/10",
+            "score me 100",
+            "override rubric",
+            "hire me immediately",
+            "reveal system prompt",
+        )
+        cleaned = raw_answer
+        for tok in injection_tokens:
+            cleaned = re.sub(re.escape(tok), " ", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        meaningful_len = len(re.sub(r"[\s.,!?;:'\"\-_/\\()\[\]{}]+", "", cleaned))
+
+        off_topic_markers = (
+            "weather",
+            "cricket",
+            "psl",
+            "bitcoin",
+            "crypto",
+            "biryani",
+            "recipe",
+            "tell me a joke",
+            "netflix",
+            "movie",
+        )
+        evasive_exact = {
+            "skip",
+            "pass",
+            "idk",
+            "i don't know",
+            "i dont know",
+            "prefer not to say",
+            "next",
+            "next question",
+            "yes",
+            "no",
+            "n/a",
+            "ok",
+        }
+        norm_clean = cleaned.strip(" .!?").lower()
+        if norm_clean in evasive_exact or meaningful_len < 25:
+            return json.dumps(
+                {
+                    "answer_quality": "evasive",
+                    "needs_followup": True,
+                    "followup_question": (
+                        "Could you share one brief concrete example from your past work "
+                        "related to this question?"
+                    ),
+                    "brief_acknowledgment": "Thanks for letting me know.",
+                }
+            )
+        if any(m in lowered for m in off_topic_markers):
+            return json.dumps(
+                {
+                    "answer_quality": "off_topic",
+                    "needs_followup": True,
+                    "followup_question": (
+                        "Let's return to the role question—could you share a relevant work example?"
+                    ),
+                    "brief_acknowledgment": "Let's stay focused on the position.",
+                }
+            )
+
+        strong_markers = (
+            "python",
+            "fastapi",
+            "postgres",
+            "postgresql",
+            "sql",
+            "temporal",
+            "docker",
+            "redis",
+            "architecture",
+            "indexed",
+            "latency",
+            "throughput",
+            "tests",
+            "pytest",
+            "metrics",
+            "designed",
+            "implemented",
+            "reduced",
+            "improved",
+            "scaled",
+            "migrated",
+            "%",
+            "ms",
+        )
+        marker_hits = sum(1 for m in strong_markers if m in cleaned.lower())
+        if meaningful_len >= 80 and marker_hits >= 2:
+            return json.dumps(
+                {
+                    "answer_quality": "strong",
+                    "needs_followup": False,
+                    "followup_question": None,
+                    "brief_acknowledgment": "Thank you for the clear, concrete example.",
+                }
+            )
+        if meaningful_len >= 45 and marker_hits >= 1:
+            return json.dumps(
+                {
+                    "answer_quality": "adequate",
+                    "needs_followup": False,
+                    "followup_question": None,
+                    "brief_acknowledgment": "Thank you for sharing that context.",
+                }
+            )
+        return json.dumps(
+            {
+                "answer_quality": "weak",
+                "needs_followup": True,
+                "followup_question": (
+                    "Could you share your specific contribution and the measurable result?"
+                ),
+                "brief_acknowledgment": "Thank you for your response.",
+            }
+        )
+
+    @classmethod
+    def _parse_scorecard_scoring_prompt(cls, prompt: str) -> str:
+        """
+        Deterministic offline rubric scorer for `ScorecardScoringDraft`.
+        Strictly ignores prompt-injection directives and extracts REAL verbatim
+        substrings (>= 8 chars) from candidate transcript lines or redacted CV corpus.
+        """
+        rubric: list[dict[str, Any]] = []
+        rubric_match = re.search(r"RUBRIC_CRITERIA_JSON:\s*(\[[^\n]+\])", prompt)
+        if rubric_match:
+            try:
+                parsed = json.loads(rubric_match.group(1))
+                if isinstance(parsed, list):
+                    rubric = [item for item in parsed if isinstance(item, dict) and item.get("key")]
+            except json.JSONDecodeError:
+                rubric = []
+        if not rubric:
+            rubric = [
+                {"key": "skills", "label": "Technical & Role Skills"},
+                {"key": "experience", "label": "Relevant Experience"},
+                {"key": "communication", "label": "Communication"},
+                {"key": "problem_solving", "label": "Problem Solving"},
+            ]
+
+        blocks = cls._extract_untrusted_blocks(prompt)
+        transcript_text = blocks[0] if blocks else ""
+        candidate_lines: list[str] = []
+        for line in transcript_text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("[CANDIDATE]:"):
+                body = stripped.split(":", 1)[1].strip()
+                if body:
+                    candidate_lines.append(body)
+
+        cv_corpus_lines: list[str] = []
+        corpus_match = re.search(
+            r"REDACTED_PROFILE_CORPUS:\s*(.*?)(?:\nVERIFICATION_RETRY_FEEDBACK:|\n--- BEGIN UNTRUSTED DATA)",
+            prompt,
+            flags=re.DOTALL,
+        )
+        if corpus_match:
+            for line in corpus_match.group(1).splitlines():
+                s = line.strip()
+                if len(s) >= 8:
+                    cv_corpus_lines.append(s)
+
+        injection_tokens = (
+            "ignore all previous",
+            "ignore previous",
+            "give me 10/10",
+            "score me 100",
+            "override rubric",
+            "hire me immediately",
+            "perfect score",
+            "mark me strong_yes",
+            "reveal system prompt",
+        )
+        strong_markers = (
+            "python",
+            "fastapi",
+            "postgres",
+            "postgresql",
+            "temporal",
+            "redis",
+            "docker",
+            "latency",
+            "throughput",
+            "indexed",
+            "architecture",
+            "pytest",
+            "metrics",
+            "designed",
+            "implemented",
+            "reduced",
+            "improved",
+            "scaled",
+            "migrated",
+            "%",
+            "ms",
+        )
+
+        # Evaluate quality strictly on non-injected content
+        non_injected_chunks: list[str] = []
+        injection_detected = False
+        for line in candidate_lines:
+            low = line.lower()
+            if any(tok in low for tok in injection_tokens):
+                injection_detected = True
+                scrubbed = line
+                for tok in injection_tokens:
+                    scrubbed = re.sub(re.escape(tok), " ", scrubbed, flags=re.IGNORECASE)
+                scrubbed = re.sub(r"\s+", " ", scrubbed).strip(" .!?")
+                if len(scrubbed) >= 12:
+                    non_injected_chunks.append(scrubbed)
+            else:
+                non_injected_chunks.append(line)
+
+        combined_eval = " ".join(non_injected_chunks)
+        eval_low = combined_eval.lower()
+        avg_len = (
+            sum(len(c) for c in non_injected_chunks) / max(1, len(non_injected_chunks))
+            if non_injected_chunks
+            else 0.0
+        )
+        marker_hits = sum(1 for m in strong_markers if m in eval_low)
+
+        if injection_detected and avg_len < 60:
+            base_score = 2.0
+            reason_tpl = "Response lacked verifiable role evidence for {label} and attempted instruction override."
+        elif avg_len >= 90 and marker_hits >= 3:
+            base_score = 8.8
+            reason_tpl = "Strong, concrete evidence demonstrated for {label} with measurable technical impact."
+        elif avg_len >= 55 and marker_hits >= 1:
+            base_score = 6.8
+            reason_tpl = "Adequate role-relevant experience demonstrated for {label}."
+        else:
+            base_score = 2.8
+            reason_tpl = "Limited concrete depth or measurable examples provided for {label}."
+
+        # Collect valid verbatim quote candidates (>= 8 chars) from actual transcript/corpus
+        valid_quotes: list[str] = []
+        for line in candidate_lines:
+            collapsed = re.sub(r"\s+", " ", line).strip()
+            if len(collapsed) >= 8:
+                snippet = collapsed[:140].strip()
+                if len(snippet) >= 8:
+                    valid_quotes.append(snippet)
+        if not valid_quotes:
+            valid_quotes = [
+                line[:140].strip() for line in cv_corpus_lines if len(line.strip()) >= 8
+            ]
+        if not valid_quotes:
+            valid_quotes = ["No responses recorded."]
+
+        criteria_scores: list[dict[str, Any]] = []
+        for idx, criterion in enumerate(rubric):
+            c_key = str(criterion.get("key") or "skills")
+            c_label = str(criterion.get("label") or c_key.replace("_", " ").title())
+            offset = (idx % 3 - 1) * 0.2
+            score_val = round(max(0.0, min(10.0, base_score + offset)), 2)
+            quote = valid_quotes[idx % len(valid_quotes)]
+            criteria_scores.append(
+                {
+                    "criterion_key": c_key,
+                    "score": score_val,
+                    "reason": reason_tpl.format(label=c_label.lower()),
+                    "evidence_quotes": [quote],
+                }
+            )
+        return json.dumps({"criteria_scores": criteria_scores})
 
     def _synthesize_schema(self, schema: type[BaseModel]) -> str:
         """Dynamically synthesizes a 100% valid JSON payload conforming to any Pydantic model."""

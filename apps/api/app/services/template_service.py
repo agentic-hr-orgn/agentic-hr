@@ -332,6 +332,35 @@ Reminder: Ticket {ticket_number} ({subject}) is approaching its SLA deadline ({s
 
 Escalation: Ticket {ticket_number} ({subject}, {category}, priority: {priority}) breached its SLA deadline at {sla_due_pkt} PKT.""",
     },
+    "candidate_screening_invite": {
+        "subject": "Initial Screening Invitation: {role_title} at {company_name}",
+        "html": """<div style="font-family: Arial, sans-serif; color: #102C54; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #FFFFFF;">
+    <h2 style="color: #2A5BDB; margin-top: 0;">Initial Screening Interview Invitation</h2>
+    <p>Dear {candidate_name},</p>
+    <p>Thank you for applying for the <strong>{role_title}</strong> position at <strong>{company_name}</strong>. We invite you to complete an <strong>AI-assisted initial screening interview</strong>.</p>
+    <div style="background-color: #F8F9FD; border-left: 4px solid #2A5BDB; padding: 14px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Estimated Duration:</strong> {estimated_minutes} minutes</p>
+        <p style="margin: 4px 0;"><strong>Link Validity:</strong> Single-use link, expires in {expires_hours} hours</p>
+        <p style="margin: 8px 0 0 0;"><a href="{portal_url}" style="background-color: #2A5BDB; color: #FFFFFF; padding: 10px 18px; text-decoration: none; border-radius: 6px; display: inline-block;">Open Screening Portal</a></p>
+    </div>
+    <p style="font-size: 13px; color: #102C54;">This screening uses an AI interviewer to ask structured, role-related questions. Final hiring decisions are always made by human reviewers. Prefer not to use the AI interviewer? You may select <strong>Request Human Interview</strong> on the first page before starting.</p>
+    <p style="font-size: 12px; color: #102C54;">Direct link: <a href="{portal_url}" style="color: #2A5BDB;">{portal_url}</a></p>
+    <p>Best regards,<br/><strong>{company_name} Recruitment Team</strong></p>
+</div>""",
+        "text": """Dear {candidate_name},
+
+Thank you for applying for the {role_title} position at {company_name}.
+You are invited to complete an AI-assisted initial screening interview.
+
+Estimated Duration: {estimated_minutes} minutes
+Link Validity: Single-use link, expires in {expires_hours} hours
+Screening Portal: {portal_url}
+
+This screening uses an AI interviewer to ask structured, role-related questions. Final hiring decisions are always made by human reviewers. If you prefer a human interviewer, select "Request Human Interview" on the first page before starting.
+
+Best regards,
+{company_name} Recruitment Team""",
+    },
 }
 
 

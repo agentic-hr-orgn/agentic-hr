@@ -3011,6 +3011,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{application_id}/screening/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Screening Plan
+         * @description Generates or returns the 8..10 rubric-mapped AI screening question plan.
+         */
+        post: operations["generate_screening_plan_api_v1_applications__application_id__screening_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Screening Plan
+         * @description Updates and optionally approves the screening question plan (rejects biased edits).
+         */
+        patch: operations["update_screening_plan_api_v1_applications__application_id__screening_plan_patch"];
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/screening/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite To Screening
+         * @description Mints a single-use 72h screening link, transitions to `SCREENING_INVITED`, and emails.
+         */
+        post: operations["invite_to_screening_api_v1_applications__application_id__screening_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/screening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Application Screening
+         * @description Returns screening interview state, transcript, guardrail events, and scorecards.
+         */
+        get: operations["get_application_screening_api_v1_applications__application_id__screening_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/invite/{invite_token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Screening Invite Landing
+         * @description Pre-consent AI interview notice (zero PII, zero interview questions).
+         */
+        get: operations["get_screening_invite_landing_api_v1_portal_screening_invite__invite_token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/invite/{invite_token}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Screening
+         * @description Records consent, redeems single-use invite atomically, and sets `HttpOnly` session.
+         */
+        post: operations["start_screening_api_v1_portal_screening_invite__invite_token__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/invite/{invite_token}/request-human": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Human From Invite
+         * @description Pre-consent opt-out requesting a human interview; revokes token & alerts HR.
+         */
+        post: operations["request_human_from_invite_api_v1_portal_screening_invite__invite_token__request_human_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Screening Session
+         * @description Resumes an active screening session from its latest PostgreSQL checkpoint.
+         */
+        get: operations["get_screening_session_api_v1_portal_screening_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/session/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Screening Answer
+         * @description Submits one candidate answer through the durable LangGraph screener engine.
+         */
+        post: operations["submit_screening_answer_api_v1_portal_screening_session_answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/session/request-human": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Human From Session
+         * @description Mid-session opt-out requesting a human interview; revokes token & clears cookie.
+         */
+        post: operations["request_human_from_session_api_v1_portal_screening_session_request_human_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/screening/session/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Screening
+         * @description Candidate-initiated withdrawal (`WITHDRAWN`, `actor=CANDIDATE`); clears session cookie.
+         */
+        post: operations["withdraw_screening_api_v1_portal_screening_session_withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/synthetic/company": {
         parameters: {
             query?: never;
@@ -3253,6 +3457,24 @@ export interface components {
              */
             created_at: string;
             candidate: components["schemas"]["CandidateSummaryResponse"];
+        };
+        /**
+         * ApplicationScreeningDetailResponse
+         * @description Complete HR-only screening detail response for an application.
+         */
+        ApplicationScreeningDetailResponse: {
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /** Screener Score */
+            screener_score?: number | null;
+            interview?: components["schemas"]["InterviewDetailResponse"] | null;
+            /** Scorecards */
+            scorecards?: components["schemas"]["ScorecardResponse"][];
         };
         /**
          * ApprovalCreateRequest
@@ -5676,6 +5898,68 @@ export interface components {
             error_message?: string | null;
         };
         /**
+         * InterviewDetailResponse
+         * @description HR-only view of an AI screener interview record.
+         */
+        InterviewDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /**
+             * Interview Type
+             * @enum {string}
+             */
+            interview_type: "ai_screener" | "human_panel";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "invited" | "in_progress" | "completed" | "human_requested" | "scheduled" | "rescheduled" | "cancelled" | "expired";
+            /** Question Plan */
+            question_plan?: {
+                [key: string]: unknown;
+            }[];
+            /** Question Plan Approved By */
+            question_plan_approved_by?: string | null;
+            /** Transcript */
+            transcript?: {
+                [key: string]: unknown;
+            }[];
+            /** Current Question Index */
+            current_question_index: number;
+            /** Followups Used Current */
+            followups_used_current: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Human Fallback Requested */
+            human_fallback_requested: boolean;
+            /** Guardrail Events */
+            guardrail_events?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * JobAcknowledgeWarningsRequest
          * @description Optional note recorded when HR acknowledges discrimination-wording warnings.
          */
@@ -7209,6 +7493,177 @@ export interface components {
             embedding_dim: number;
         };
         /**
+         * PublicPortalActionResponse
+         * @description Confirmation returned for human-fallback request or candidate withdrawal.
+         */
+        PublicPortalActionResponse: {
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * PublicRequestHumanRequest
+         * @description Optional candidate note when requesting a human interviewer.
+         */
+        PublicRequestHumanRequest: {
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * PublicScreeningAnswerRequest
+         * @description Candidate answer submission payload.
+         */
+        PublicScreeningAnswerRequest: {
+            /** Answer Text */
+            answer_text: string;
+        };
+        /**
+         * PublicScreeningAnswerResponse
+         * @description Candidate-visible response after submitting a screening answer (zero scores).
+         */
+        PublicScreeningAnswerResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "invited" | "in_progress" | "completed" | "human_requested" | "scheduled" | "rescheduled" | "cancelled" | "expired";
+            /** Assistant Reply */
+            assistant_reply: string;
+            current_question?: components["schemas"]["PublicScreeningQuestionView"] | null;
+            /** Current Question Index */
+            current_question_index: number;
+            /** Total Questions */
+            total_questions: number;
+            /** Followups Used Current */
+            followups_used_current: number;
+            /** Max Followups Per Question */
+            max_followups_per_question: number;
+            /** Remaining Seconds */
+            remaining_seconds: number;
+            /** Checkpoint Id */
+            checkpoint_id?: string | null;
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+            /** Completion Message */
+            completion_message?: string | null;
+        };
+        /**
+         * PublicScreeningLandingResponse
+         * @description Pre-consent public screening landing payload (zero PII, zero interview questions).
+         */
+        PublicScreeningLandingResponse: {
+            /** Company Name */
+            company_name: string;
+            /** Role Title */
+            role_title: string;
+            /** Ai Disclosure */
+            ai_disclosure: string;
+            /** Consent Version */
+            consent_version: string;
+            /** Consent Text */
+            consent_text: string;
+            /** Retention Days */
+            retention_days: number;
+            /** Estimated Minutes */
+            estimated_minutes: number;
+            /** Question Count */
+            question_count: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Human Interview Option Available
+             * @default true
+             */
+            human_interview_option_available: boolean;
+        };
+        /**
+         * PublicScreeningMessageItem
+         * @description Single candidate-visible transcript message (never includes scores or guardrail flags).
+         */
+        PublicScreeningMessageItem: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "assistant" | "candidate";
+            /** Content */
+            content: string;
+            /** Message Type */
+            message_type?: string | null;
+            /** Timestamp */
+            timestamp?: string | null;
+        };
+        /**
+         * PublicScreeningQuestionView
+         * @description Candidate-visible active screening question.
+         */
+        PublicScreeningQuestionView: {
+            /** Question Id */
+            question_id: string;
+            /** Index */
+            index: number;
+            /** Total */
+            total: number;
+            /** Question Text */
+            question_text: string;
+        };
+        /**
+         * PublicScreeningSessionResponse
+         * @description Candidate-visible active/resumed screening session snapshot (zero scores/rubrics).
+         */
+        PublicScreeningSessionResponse: {
+            /** Session Token */
+            session_token?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "invited" | "in_progress" | "completed" | "human_requested" | "scheduled" | "rescheduled" | "cancelled" | "expired";
+            /** Role Title */
+            role_title: string;
+            /** Company Name */
+            company_name: string;
+            current_question?: components["schemas"]["PublicScreeningQuestionView"] | null;
+            /** Current Question Index */
+            current_question_index: number;
+            /** Total Questions */
+            total_questions: number;
+            /** Followups Used Current */
+            followups_used_current: number;
+            /** Max Followups Per Question */
+            max_followups_per_question: number;
+            /** Remaining Seconds */
+            remaining_seconds: number;
+            /** Messages */
+            messages?: components["schemas"]["PublicScreeningMessageItem"][];
+            /** Checkpoint Id */
+            checkpoint_id?: string | null;
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+            /** Completion Message */
+            completion_message?: string | null;
+        };
+        /**
+         * PublicScreeningStartRequest
+         * @description Candidate consent acceptance payload to redeem a single-use invite token.
+         */
+        PublicScreeningStartRequest: {
+            /** Consent Accepted */
+            consent_accepted: boolean;
+            /** Consent Version */
+            consent_version: string;
+        };
+        /**
          * PublicTrackedJobResponse
          * @description Strictly minimized public response for unauthenticated tracking links.
          *     Excludes tenant_id, rubric_criteria, discrimination_warnings, and hiring-manager PII.
@@ -7252,6 +7707,14 @@ export interface components {
             required_skills: string[];
             /** Requires Code Test */
             requires_code_test: boolean;
+        };
+        /**
+         * PublicWithdrawRequest
+         * @description Optional candidate reason when withdrawing from screening.
+         */
+        PublicWithdrawRequest: {
+            /** Reason */
+            reason?: string | null;
         };
         /** ReadOnlyToggleRequest */
         ReadOnlyToggleRequest: {
@@ -7341,6 +7804,208 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /**
+         * ScorecardCriterionResponse
+         * @description Per-criterion scorecard breakdown with highlighted verbatim evidence quotes.
+         */
+        ScorecardCriterionResponse: {
+            /** Criterion Key */
+            criterion_key: string;
+            /** Label */
+            label: string;
+            /** Weight */
+            weight: number;
+            /** Score */
+            score: number;
+            /** Weighted Points */
+            weighted_points: number;
+            /** Reason */
+            reason: string;
+            /** Evidence Quotes */
+            evidence_quotes?: string[];
+        };
+        /**
+         * ScorecardResponse
+         * @description HR-only AI screener or human rubric scorecard.
+         */
+        ScorecardResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Interview Id */
+            interview_id?: string | null;
+            /**
+             * Evaluator Type
+             * @enum {string}
+             */
+            evaluator_type: "ai_screener" | "human";
+            /** Evaluator User Id */
+            evaluator_user_id?: string | null;
+            /** Criteria Scores */
+            criteria_scores?: components["schemas"]["ScorecardCriterionResponse"][];
+            /** Overall Score */
+            overall_score: number;
+            /**
+             * Advisory Recommendation
+             * @enum {string}
+             */
+            advisory_recommendation: "strong_yes" | "yes" | "maybe" | "no";
+            /** Advisory Banner */
+            advisory_banner: string;
+            /** Evidence Verified */
+            evidence_verified: boolean;
+            /** Verification Attempts */
+            verification_attempts: number;
+            /** Needs Human Review */
+            needs_human_review: boolean;
+            /** Guardrail Flags */
+            guardrail_flags?: string[];
+            /** Redacted Profile Hash */
+            redacted_profile_hash?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ScreeningInviteRequest
+         * @description HR request to invite a candidate to the AI-assisted initial screening.
+         */
+        ScreeningInviteRequest: {
+            /**
+             * Resend
+             * @default false
+             */
+            resend: boolean;
+            /**
+             * Send Email
+             * @default true
+             */
+            send_email: boolean;
+            /** Ttl Hours */
+            ttl_hours?: number | null;
+        };
+        /**
+         * ScreeningInviteResponse
+         * @description HR response after minting a single-use 72h screening invitation link.
+         */
+        ScreeningInviteResponse: {
+            /**
+             * Interview Id
+             * Format: uuid
+             */
+            interview_id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Application Status */
+            application_status: string;
+            /**
+             * Interview Status
+             * @enum {string}
+             */
+            interview_status: "planned" | "invited" | "in_progress" | "completed" | "human_requested" | "scheduled" | "rescheduled" | "cancelled" | "expired";
+            /** Portal Url */
+            portal_url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Expires Hours */
+            expires_hours: number;
+            /** Email Dispatched */
+            email_dispatched: boolean;
+            /** Email Skip Reason */
+            email_skip_reason?: string | null;
+            /** Question Count */
+            question_count: number;
+        };
+        /**
+         * ScreeningPlanGenerateRequest
+         * @description HR request to generate or fetch the AI screener question plan.
+         */
+        ScreeningPlanGenerateRequest: {
+            /**
+             * Regenerate
+             * @default false
+             */
+            regenerate: boolean;
+        };
+        /**
+         * ScreeningPlanResponse
+         * @description HR view of a job application's AI screener question plan.
+         */
+        ScreeningPlanResponse: {
+            /**
+             * Interview Id
+             * Format: uuid
+             */
+            interview_id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "invited" | "in_progress" | "completed" | "human_requested" | "scheduled" | "rescheduled" | "cancelled" | "expired";
+            /** Question Plan */
+            question_plan: components["schemas"]["ScreeningQuestionDTO"][];
+            /** Question Plan Approved By */
+            question_plan_approved_by?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ScreeningPlanUpdateRequest
+         * @description HR edit/approval request for the 8..10 question screening plan.
+         */
+        ScreeningPlanUpdateRequest: {
+            /** Questions */
+            questions: components["schemas"]["ScreeningQuestionDTO"][];
+            /**
+             * Approve
+             * @default true
+             */
+            approve: boolean;
+        };
+        /**
+         * ScreeningQuestionDTO
+         * @description Single rubric-mapped interview screening question.
+         */
+        ScreeningQuestionDTO: {
+            /** Question Id */
+            question_id: string;
+            /** Criterion Key */
+            criterion_key: string;
+            /** Question Text */
+            question_text: string;
+            /** Intent */
+            intent: string;
+            /** Probing Hints */
+            probing_hints?: string[];
         };
         /** SendEmailRequest */
         SendEmailRequest: {
@@ -13392,6 +14057,379 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandidateMergeSuggestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_screening_plan_api_v1_applications__application_id__screening_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ScreeningPlanGenerateRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningPlanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_screening_plan_api_v1_applications__application_id__screening_plan_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreeningPlanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningPlanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_to_screening_api_v1_applications__application_id__screening_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ScreeningInviteRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningInviteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_application_screening_api_v1_applications__application_id__screening_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationScreeningDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_screening_invite_landing_api_v1_portal_screening_invite__invite_token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicScreeningLandingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_screening_api_v1_portal_screening_invite__invite_token__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicScreeningStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicScreeningSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_human_from_invite_api_v1_portal_screening_invite__invite_token__request_human_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublicRequestHumanRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPortalActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_screening_session_api_v1_portal_screening_session_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicScreeningSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_screening_answer_api_v1_portal_screening_session_answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicScreeningAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicScreeningAnswerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_human_from_session_api_v1_portal_screening_session_request_human_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublicRequestHumanRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPortalActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_screening_api_v1_portal_screening_session_withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Portal-Session"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublicWithdrawRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPortalActionResponse"];
                 };
             };
             /** @description Validation Error */

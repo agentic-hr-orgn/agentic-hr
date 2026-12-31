@@ -167,6 +167,14 @@ class Settings(BaseSettings):
     CV_PARSE_MAX_MEMORY_MB: int = Field(default=512, ge=64, le=4096)
     CV_PARSE_MAX_CONCURRENCY: int = Field(default=10, ge=1, le=32)
 
+    # Stage 8 Prompt 8.4: Enterprise HR Screener & Candidate Portal Lifecycle
+    SCREENER_INVITE_TTL_HOURS: int = Field(default=72, ge=1, le=336)
+    SCREENER_SESSION_TTL_HOURS: int = Field(default=24, ge=1, le=72)
+    SCREENER_MAX_DURATION_MINUTES: int = Field(default=30, ge=5, le=120)
+    SCREENER_MAX_FOLLOWUPS_PER_QUESTION: int = Field(default=2, ge=0, le=3)
+    SCREENER_CONSENT_VERSION: str = Field(default="v1.0-2026")
+    CANDIDATE_DATA_RETENTION_DAYS: int = Field(default=180, ge=30, le=1825)
+
     # Google OAuth (Send, Drive File, Calendar Events)
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
