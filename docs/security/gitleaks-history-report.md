@@ -73,3 +73,17 @@
 - `.gitleaks.toml` contains **zero** path-wide, file-wide, or rule-wide allowlists.
 - Future PRs may **not** add blanket ignores or new synthetic strings that trigger `gitleaks`; generate test secrets dynamically (`secrets.token_bytes(32)`, `secrets.token_urlsafe(...)`).
 - `.github/workflows/security-scan.yml` runs on every PR (base..head range) and weekly on full history (`fetch-depth: 0`).
+
+## Addendum — 2026-12-31 (Stage 8 Prompt 8.3)
+
+- **Scope:** Follow-up `gitleaks v8.30.1` finding on commit `8920f560` (`feat(recruitment): implement bulk CV intake, DocuVerify subprocess pipeline, dedup, failure queue, and 500-CV benchmark`).
+- **Findings:** `3` raw hits across **`2` unique fingerprints** (`generic-api-key` emits two identical-fingerprint records on the base64-decoded `FIELD_ENCRYPTION_KEY` line).
+- **Live / unrotated secrets found:** **`0`**. Both values are synthetic unit-test literals (`SECRET_KEY` and the standard 32B test KEK placeholder) inside `apps/api/tests/test_stage8_cv_intake_docuverify.py`.
+- **Owner Decision (Option B):** Pinned strictly the 2 exact fingerprints below in `.gitleaksignore` with zero path-wide, file-wide, or rule-wide ignores (`.gitleaks.toml` unchanged).
+
+| Rule ID | Commit | File & Line | Exact Fingerprint | Classification | Remediation |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `generic-api-key` | `8920f560` | `apps/api/tests/test_stage8_cv_intake_docuverify.py:209` | `8920f5609dd02639b7840e34e0547635d83185f9:apps/api/tests/test_stage8_cv_intake_docuverify.py:generic-api-key:209` | Synthetic unit-test SECRET_KEY literal | Replaced in `HEAD` with `secrets.token_urlsafe(32)` |
+| `generic-api-key` | `8920f560` | `apps/api/tests/test_stage8_cv_intake_docuverify.py:210` | `8920f5609dd02639b7840e34e0547635d83185f9:apps/api/tests/test_stage8_cv_intake_docuverify.py:generic-api-key:210` | Synthetic 32B test KEK placeholder | Replaced in `HEAD` with `base64.b64encode(secrets.token_bytes(32)).decode("ascii")` |
+
+- **CI Guard Fix:** Expanded `.github/workflows/security-scan.yml` `on.push.branches` from `["main"]` to `["main", "feat/**", "fix/**"]` so `gitleaks` executes on every feature and fix branch push before merging into `main`.
